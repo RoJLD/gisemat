@@ -1,0 +1,20 @@
+{
+  "name": "uberwaste",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Location et suivi de bennes, de la commande au bon de pesée",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/serveur.js",
+    "demo": "node scripts/demo.js",
+    "lien": "node scripts/lien.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.0.0",
+    "@fontsource/saira-stencil-one": "^5.0.0",
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^2.0.0"
+  }
+}
