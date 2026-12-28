@@ -365,6 +365,11 @@ ALTER TABLE sorties ADD COLUMN camion TEXT REFERENCES camions(id);
 `, `
 -- Ce que le registre des déchets dit du loueur, en JSON : raison, siret, adresse, recepisse, traitement au dépôt.
 ALTER TABLE organisations ADD COLUMN registre TEXT NOT NULL DEFAULT '{}';
+`, `
+-- La vente d'où vient une sortie, pour connaître le statut de la matière. Les ventes déjà conclues se retrouvent par leur vendeur, leur poids et leur heure.
+ALTER TABLE sorties ADD COLUMN lot TEXT REFERENCES lots(id);
+UPDATE sorties SET lot=(SELECT l.id FROM lots l WHERE l.objet='matiere' AND l.statut='conclu' AND l.dechet=sorties.dechet AND l.kgReel=sorties.kg AND l.concluLe=sorties.le
+  AND CASE l.sens WHEN 'offre' THEN l.organisation ELSE l.preneur END=sorties.prestataire);
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

@@ -1,6 +1,11 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { lance, demande, demain, MDP } from './outils.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ouvreBase } from '../src/base.js';
+import { jourDe } from '../src/metier.js';
 
 let A, op;
 const monteOp = async S => {
@@ -164,4 +169,23 @@ test('marché fermé par défaut : rien ne se publie, mais une réservation se t
   assert.equal((await s.agit('reserverLot', { id: deux })).code, 409); assert.deepEqual((await lit(s)).lots, []);
   assert.equal((await r.etat()).marche.aConfirmer, 1); assert.equal((await r.agit('conclureLot', { id, kg: 2000 })).code, 200);
   await B.ferme();
+});
+
+test('une matière vendue comme produit n’apparaît pas dans les sorties du registre, un déchet si', async () => {
+  const v = await loueur(), r = await recyclerie(), an = jourDe(Date.now()).slice(0, 4), sortants = async () => (await v.appel('GET', `/api/registre?type=sortants&periode=${an}`)).lignes.length;
+  for (const [regime, n] of [['produit', 0], ['dechet', 1], ['inconnu', 2]]) {
+    const { id } = await v.agit('publierLot', lot({ kg: 500, regime })); await r.agit('reserverLot', { id }); assert.equal((await v.agit('conclureLot', { id, kg: 500 })).code, 200);
+    assert.equal(await sortants(), n, regime);
+  }
+  assert.equal((await v.etat()).stock.bois.sorti, 1500, 'le stock compte toutes les ventes');
+});
+
+test('une ancienne base retrouve la vente de chaque sortie', () => {
+  const d = mkdtempSync(join(tmpdir(), 'uw-')), chemin = join(d, 'x.db'), ancienne = ouvreBase(chemin, 25);
+  for (const id of ['a', 'b']) { ancienne.ajoute('organisations', { id, nom: id, cree: 1 }); ancienne.ajoute('roles', { organisation: id, role: 'loueur' }); ancienne.ajoute('utilisateurs', { id, organisation: id, role: 'loueur', nom: id, email: id + '@exemple.fr', profils: '[]', cree: 1 }); }
+  const l = { organisation: 'a', auteur: 'a', objet: 'matiere', dechet: 'bois', kg: 500, ville: '69200 Vénissieux', note: '', tel: '', prix: 1, portee: 'tous', statut: 'conclu', preneur: 'b', preneurPar: 'b', kgReel: 500, cree: 1 };
+  ancienne.ajoute('lots', { id: 'offre', sens: 'offre', regime: 'produit', concluLe: 10, ...l }); ancienne.ajoute('lots', { id: 'recherche', sens: 'recherche', concluLe: 20, ...l });
+  for (const [prestataire, le] of [['a', 10], ['b', 20], ['a', 30]]) ancienne.ajoute('sorties', { prestataire, dechet: 'bois', kg: 500, vers: 'X', par: 'P', le });
+  ancienne.ferme(); const db = ouvreBase(chemin);
+  assert.deepEqual(db.tous('SELECT lot FROM sorties ORDER BY le').map(s => s.lot), ['offre', 'recherche', null]); db.ferme(); rmSync(d, { recursive: true });
 });
