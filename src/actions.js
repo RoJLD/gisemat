@@ -20,6 +20,8 @@ import * as m from './metier.js';
 
 const OPPOSEE = 'Cette entreprise refuse le démarchage dans la base officielle des entreprises.';
 const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
+/** SMS d'un loueur par 24 heures : vers un même numéro, et en tout. */
+const SMS_NUMERO = 30, SMS_LOUEUR = 500;
 const parmi = (v, liste, quoi) => { if (!liste.includes(v)) throw new Refus(`Choisis ${quoi}.`); return v; };
 const entier = (v, min, max, quoi) => { if (!Number.isInteger(v) || v < min || v > max) throw new Refus(`Vérifie ${quoi}.`); return v; };
 const libre = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -120,7 +122,9 @@ export function actions(db, comptes, bascule, positions, identite) {
     // Un message arrivé longtemps après, à cause d'une coupure réseau, tromperait le chantier.
     if (!vers || x.t - x.le > FRAIS || !reglagesDe(db, c.prestataire).sms) return;
     const nom = db.un('SELECT nom FROM organisations WHERE id=?', c.prestataire).nom;
-    db.ajoute('sms', { prestataire: c.prestataire, commande: c.id, vers, texte: `${nom} : ${message} Commande ${c.ref}.`, cree: x.t });
+    const { tous, ici } = db.un("SELECT count(*) AS tous, coalesce(sum(vers=?),0) AS ici FROM sms WHERE prestataire=? AND cree>? AND statut<>'echec'", vers, c.prestataire, x.t - 864e5), trop = ici >= SMS_NUMERO || tous >= SMS_LOUEUR;
+    // Au-delà, le message est noté mais ne part pas.
+    db.ajoute('sms', { prestataire: c.prestataire, commande: c.id, vers, texte: `${nom} : ${message} Commande ${c.ref}.`, cree: x.t, ...(trop ? { statut: 'echec', erreur: 'Limite de SMS par jour atteinte' } : {}) });
   };
   const annonceDate = (x, c) => previens(x, c, `ta benne de ${c.vol} m3 est prévue ${jourTexte(c.jour)}, plutôt ${m.CRENEAUX[c.creneau].nom}. Heure indicative.`);
   /** Chaque commande en file reçoit la première benne libre, dans l'ordre d'arrivée. Sur la rue, ou sans acceptation automatique, le loueur décide. */
@@ -128,10 +132,12 @@ export function actions(db, comptes, bascule, positions, identite) {
     const L = db.tous("SELECT * FROM commandes WHERE prestataire=? AND statut='attente' AND fileMax>=? ORDER BY cree, id", loueur, m.jourDe(t));
     if (!L.length || !reglagesDe(db, loueur).auto || db.un('SELECT suspendu FROM organisations WHERE id=?', loueur).suspendu) return;
     const x = { u: { role: 'loueur', organisation: loueur, nom: 'File d’attente' }, t, le: t };
+    let p = planning(db, loueur);
     for (const c of L) {
-      const o = c.sol === 'prive' && m.placeEnFile(planning(db, loueur), c, t);
+      const o = c.sol === 'prive' && m.placeEnFile(p, c, t);
       if (!o) continue;
       change(c, { statut: 'acceptee', ...o }); note(x, c, 'Acceptée depuis la file d’attente', o.jour); annonceDate(x, c);
+      p = planning(db, loueur);
     }
   };
   const limite = (v, depuis, t) => {
@@ -255,6 +261,7 @@ export function actions(db, comptes, bascule, positions, identite) {
         // jour devient le premier jour qui convient. La priorité règle l'ordre d'une tournée, pas celui de la file.
         if (!jourValable(o.jour) || o.jour < m.jourDe(x.t)) throw new Refus('Choisis à partir de quel jour tu veux la benne.');
         Object.assign(o, { creneau: 0, prio: false, fileMax: limite(d.fileMax, o.jour, x.t) });
+        if (db.un("SELECT count(*) AS n FROM commandes WHERE client=? AND statut='attente' AND fileMax>=?", fiche.id, m.jourDe(x.t)).n >= m.FILE_CLIENT) throw new Refus(`${client(x) ? 'Ton entreprise a' : 'Ce client a'} déjà ${m.FILE_CLIENT} commandes en file d’attente chez ce loueur. Annules-en une d’abord.`, 409);
         if (!p.bennes.some(b => b.vol === o.vol)) throw new Refus(`Ce loueur n’a aucune benne de ${o.vol} m³. Choisis une autre taille.`, 409);
       } else possible(p, o, x.t);
       const c = cree(x, o, p);
