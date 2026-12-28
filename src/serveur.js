@@ -125,6 +125,7 @@ export function creeServeur(config) {
     'POST /api/lien': async (req, _, ip) => ({ corps: C.litLien(await corps(req), ip) }),
     'POST /api/lien/utiliser': async (req, _, ip) => ouvre(await C.utiliseLien(await corps(req), ip)),
     'POST /api/reprise': async req => { connecte(req); const o = await corps(req); return ouvre(await C.reprend(jetonDe(req), o)); },
+    'POST /api/role': async req => { const u = connecte(req), { role } = await corps(req); C.prendRole(jetonDe(req), role); arrete(db, u.id, Date.now()); return { corps: {} }; },
     'POST /api/mot-de-passe': async req => { connecte(req); const o = await corps(req); return ouvre(await C.changeMdp(jetonDe(req), o)); },
     'POST /api/deconnexion': req => { const u = C.utilisateur(jetonDe(req)); if (u) arrete(db, u.id, Date.now()); C.deconnecte(jetonDe(req) ?? ''); return { corps: {}, cookie: cookie('', 0) }; },
     // Ouvert à tous : c'est l'étiquette de la benne qui y mène.

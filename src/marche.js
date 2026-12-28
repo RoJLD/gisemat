@@ -81,9 +81,11 @@ export function actionsMarche(db, { note, stock, plateforme }) {
     if (!statuts.includes(l.statut)) throw new Refus('Cette annonce a changé entre-temps. Regarde son nouvel état.', 409);
     return l;
   };
+  /** Une entreprise à la fois loueur et recyclerie n'a qu'un stock : celui de ses pesées. */
+  const estLoueur = x => !!db.un("SELECT 1 FROM roles WHERE organisation=? AND role='loueur'", x.u.organisation);
   const enStock = (x, dechet, kg) => {
     // Une recyclerie n'a pas de pesée dans l'appli : son stock n'est pas connu.
-    if (x.u.role !== 'loueur') return;
+    if (!estLoueur(x)) return;
     const s = stock(db, x.u.organisation)[dechet], libre = Math.max(0, s.reste - (s.annonce ?? 0));
     if (kg > libre) throw new Refus(`Il te reste ${libre.toLocaleString('fr-FR')} kg en stock hors annonces.`);
   };
@@ -158,7 +160,7 @@ export function actionsMarche(db, { note, stock, plateforme }) {
       if (vendeur(l) !== x.u.organisation) throw new Refus('C’est à celui qui vend de confirmer le départ.', 403);
       if (l.objet !== 'matiere') { db.change('lots', l.id, { statut: 'conclu', concluLe: x.t }); ecrit(x, l, 'Matériel parti'); return; }
       const kg = entier(d.kg, 1, 1e7, 'le poids parti, en kg');
-      if (x.u.role === 'loueur' && kg > stock(db, x.u.organisation)[l.dechet].reste) throw new Refus('Ce poids dépasse ton stock.');
+      if (estLoueur(x) && kg > stock(db, x.u.organisation)[l.dechet].reste) throw new Refus('Ce poids dépasse ton stock.');
       db.change('lots', l.id, { statut: 'conclu', kgReel: kg, concluLe: x.t });
       db.ajoute('sorties', { prestataire: x.u.organisation, dechet: l.dechet, kg, vers: l.organisation === x.u.organisation ? l.par : l.de, par: x.u.nom, le: x.t, lot: l.id });
       ecrit(x, l, 'Lot parti');

@@ -41,6 +41,10 @@ const motDePasse = s => {
   return s;
 };
 
+/** Une ligne par personne et par rôle tenu : son premier rôle, puis les autres. */
+export const MEMBRES = `(SELECT id, organisation, role, nom, email, mdp, profils, actif, 1 AS premier FROM utilisateurs WHERE role IS NOT NULL
+  UNION ALL SELECT u.id, u.organisation, k.role, u.nom, u.email, u.mdp, k.profils, u.actif, 0 FROM casquettes k JOIN utilisateurs u ON u.id=k.utilisateur)`;
+
 export function comptes(db, { codeInscription, production, coutMdp }, identite) {
   const leurre = hache(nouveauJeton(), coutMdp);
   const essais = new Map();
@@ -50,10 +54,11 @@ export function comptes(db, { codeInscription, production, coutMdp }, identite) 
     if (!e || e.fin < t) essais.set(cle, { n: 1, fin: t + 15 * 60e3 });
     else if (++e.n > max) throw new Refus('Trop d’essais. Recommence dans 15 minutes.', 429);
   };
-  const ouvreSession = id => {
+  const verifieCode = code => { if (codeInscription ? code !== codeInscription : production) throw new Refus('Le code d’inscription n’est pas bon.', 403); };
+  const ouvreSession = (id, role = null) => {
     const jeton = nouveauJeton();
     db.fait('DELETE FROM sessions WHERE expire<?', Date.now());
-    db.ajoute('sessions', { hash: empreinte(jeton), utilisateur: id, expire: Date.now() + SESSION });
+    db.ajoute('sessions', { hash: empreinte(jeton), utilisateur: id, expire: Date.now() + SESSION, role });
     return jeton;
   };
   const lienValide = jeton => {
@@ -88,17 +93,31 @@ export function comptes(db, { codeInscription, production, coutMdp }, identite) 
     },
     async inscrit({ entreprise, nom, email, mdp, code, role = 'loueur' }, ip) {
       limite('inscription ' + ip, 10);
-      if (codeInscription ? code !== codeInscription : production) throw new Refus('Le code d’inscription n’est pas bon.', 403);
+      verifieCode(code);
       if (!Object.hasOwn(ROLES, role)) throw new Refus('Choisis ton activité.');
       const e = texte(entreprise, 'le nom de l’entreprise'), n = texte(nom, 'ton nom'), m = courriel(email), h = await hache(motDePasse(mdp), coutMdp);
       return db.transaction(() => {
-        if (db.un('SELECT 1 FROM utilisateurs WHERE email=?', m)) throw new Refus('Cette adresse a déjà un compte.');
+        if (db.un('SELECT 1 FROM utilisateurs WHERE email=?', m)) throw new Refus('Cette adresse a déjà un compte. Si c’est le tien, connecte-toi : tu peux ajouter une activité à ton entreprise dans l’onglet « Équipe ».');
         const o = randomUUID(), id = randomUUID(), cree = Date.now();
         db.ajoute('organisations', { id: o, nom: e, cree });
         db.ajoute('roles', { organisation: o, role });
         db.ajoute('utilisateurs', { id, organisation: o, role, nom: n, email: m, mdp: h, profils: JSON.stringify([ROLES[role].premier]), cree });
         return ouvreSession(id);
       });
+    },
+    /** L'organisation prend une activité de plus, et la personne qui l'ajoute la dirige. Mêmes conditions qu'une inscription. */
+    ajouteRole(u, { role, code }) {
+      limite('activité ' + u.id, 10);
+      verifieCode(code);
+      if (!Object.hasOwn(ROLES, role)) throw new Refus('Choisis ton activité.');
+      if (db.un('SELECT 1 FROM roles WHERE organisation=? AND role=?', u.organisation, role)) throw new Refus('Ton entreprise a déjà cette activité.', 409);
+      db.ajoute('roles', { organisation: u.organisation, role });
+      db.ajoute('casquettes', { utilisateur: u.id, role, profils: JSON.stringify([ROLES[role].premier]) });
+    },
+    /** La personne passe à un autre de ses rôles, sur cet appareil seulement. */
+    prendRole(jeton, role) {
+      if (!this.utilisateur(jeton)?.roles.some(r => r.role === role)) throw new Refus('Tu n’as pas accès à cette activité.', 403);
+      db.fait('UPDATE sessions SET role=? WHERE hash=?', role, empreinte(jeton));
     },
     async connecte({ email, mdp }, ip) {
       const m = String(email ?? '').trim().toLowerCase().slice(0, 200);
@@ -167,16 +186,20 @@ export function comptes(db, { codeInscription, production, coutMdp }, identite) 
         if (stocke() !== garde) throw new Refus('Ton mot de passe vient déjà de changer.', 409);
         db.change('utilisateurs', u.id, { mdp: h });
         for (const x of ['sessions', 'liens']) db.fait(`DELETE FROM ${x} WHERE utilisateur=?`, u.id);
-        return ouvreSession(u.id);
+        return ouvreSession(u.id, u.role);
       });
     },
     deconnecte: jeton => db.fait('DELETE FROM sessions WHERE hash=?', empreinte(jeton)),
+    /** La personne avec le rôle qu'elle tient en ce moment. roles : tous ceux qu'elle peut prendre. */
     utilisateur(jeton) {
       if (!jeton) return null;
-      const u = db.un(`SELECT u.id, u.organisation, u.role, u.plateforme, u.nom, u.email, u.profils, o.gerant FROM sessions s
+      const u = db.un(`SELECT u.id, u.organisation, u.role, u.plateforme, u.nom, u.email, u.profils, o.gerant, s.role AS choisi FROM sessions s
         JOIN utilisateurs u ON u.id=s.utilisateur LEFT JOIN organisations o ON o.id=u.organisation
         WHERE s.hash=? AND s.expire>? AND u.actif=1`, empreinte(jeton), Date.now());
-      return u ? { ...u, profils: JSON.parse(u.profils) } : null;
+      if (!u) return null;
+      const { choisi, ...moi } = u, roles = db.tous(`SELECT role, profils FROM ${MEMBRES} WHERE id=? ORDER BY premier DESC, role`, u.id).map(r => ({ role: r.role, profils: JSON.parse(r.profils) }));
+      // Un rôle retiré entre-temps : la personne revient au premier.
+      return { ...moi, profils: JSON.parse(u.profils), ...(roles.find(r => r.role === choisi) ?? roles[0]), roles };
     },
   };
 }

@@ -164,7 +164,7 @@ test('une base d’avant les organisations passe à la nouvelle sans rien perdre
     assert.throws(() => v2.fait("UPDATE documents SET prestataire='rien'"), /FOREIGN KEY/);
     assert.equal(v2.un('SELECT organisation FROM tickets').organisation, 'c1'); assert.equal(v2.un("SELECT profils FROM utilisateurs WHERE id='u2'").profils, '["chef"]');
     // Les liens entre tables suivent les nouvelles tables, et sont de nouveau vérifiés.
-    assert.throws(() => v2.fait("INSERT INTO sessions VALUES ('x','personne',1)"), /FOREIGN KEY/);
+    assert.throws(() => v2.fait("INSERT INTO sessions (hash, utilisateur, expire) VALUES ('x','personne',1)"), /FOREIGN KEY/);
     assert.throws(() => v2.fait("UPDATE commandes SET client='rien'"), /FOREIGN KEY/);
     assert.throws(() => v2.fait("UPDATE utilisateurs SET role='recyclerie' WHERE id='u1'"), /FOREIGN KEY/);
     v2.ferme();

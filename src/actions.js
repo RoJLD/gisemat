@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, randomInt } from 'node:crypto';
 import { Refus } from './refus.js';
-import { texte, courriel } from './comptes.js';
+import { texte, courriel, MEMBRES } from './comptes.js';
 import { droitsDe, ROLES } from './droits.js';
 import { voitCommande, executant } from './visible.js';
 import * as P from './positions.js';
@@ -43,7 +43,7 @@ export const planning = (db, prestataire) => ({
 
 /** Une commande hors de portée répond comme une commande qui n'existe pas. */
 /** Ceux qui peuvent confirmer une pose ou un enlèvement chez ce loueur. */
-export const chauffeursDe = (db, org) => db.tous("SELECT id, nom, role, profils FROM utilisateurs WHERE organisation=? AND role='loueur' AND actif=1 ORDER BY nom COLLATE NOCASE", org)
+export const chauffeursDe = (db, org) => db.tous(`SELECT id, nom, role, profils FROM ${MEMBRES} WHERE organisation=? AND role='loueur' AND actif=1 ORDER BY nom COLLATE NOCASE`, org)
   .filter(u => droitsDe({ role: u.role, profils: JSON.parse(u.profils) }).camions >= 2).map(({ id, nom }) => ({ id, nom }));
 export function commandeVue(db, u, droits, id) {
   const c = db.un('SELECT * FROM commandes WHERE id=?', String(id));
@@ -192,9 +192,9 @@ export function actions(db, comptes, bascule, positions, identite) {
     if (b) db.change('besoins', b.id, { surpoids: m.surpoidsConfrere(b, c.net) });
   };
   const passage = d => ({ jour: libre(d.jour, 10), creneau: d.creneau, prio: !!d.prio });
-  /** Une personne de mon organisation, ou d'un client dont je gère les accès. */
+  /** Une personne de mon organisation, dans l'activité où je suis, ou d'un client dont je gère les accès. */
   const personne = (x, id) => {
-    const p = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=? AND u.actif=1', String(id));
+    const p = db.un(`SELECT u.*, o.gerant FROM ${MEMBRES} u JOIN organisations o ON o.id=u.organisation WHERE u.id=?1 AND u.actif=1 AND (u.organisation<>?2 OR u.role=?3)`, String(id), x.u.organisation, x.u.role);
     if (!p || ![p.organisation, p.gerant].includes(x.u.organisation)) throw new Refus('Cette personne est introuvable.', 404);
     // Après la fin de la relation, les accès du client ne servent plus qu'à relire son historique : le loueur n'y touche plus.
     if (p.organisation !== x.u.organisation && db.un('SELECT finLe FROM clients WHERE prestataire=? AND organisation=?', x.u.organisation, p.organisation)?.finLe) throw new Refus('La relation avec ce client est terminée. Tu ne gères plus ses accès.', 403);
@@ -211,8 +211,24 @@ export function actions(db, comptes, bascule, positions, identite) {
     return k;
   };
   const visible = (x, id) => { if (!voitCommande(db, x.u, id)) throw new Refus('Cette commande est introuvable.', 404); return id; };
+  /** Un lien d'accès ouvre toutes les activités de la personne : il faut les gérer toutes. */
+  const gereTout = (x, p) => {
+    const miens = x.u.roles.filter(r => droitsDe(r).equipe >= 3).map(r => r.role);
+    if (p.id !== x.u.id && p.organisation === x.u.organisation && db.tous(`SELECT role FROM ${MEMBRES} WHERE id=?`, p.id).some(r => !miens.includes(r.role))) throw new Refus(`${p.nom} travaille aussi dans une activité que tu ne gères pas. Demande le lien à la personne qui gère les deux.`, 403);
+  };
+  const changeMembre = (p, profils) => (p.premier ? db.change('utilisateurs', p.id, { profils }) : db.fait('UPDATE casquettes SET profils=? WHERE utilisateur=? AND role=?', profils, p.id, p.role));
+  /** Retire une activité à une personne. Son compte ne ferme que s'il ne lui en reste aucune. */
+  const retireMembre = p => {
+    if (p.role === 'loueur') { sansChauffeur(p.id); P.arrete(db, p.id, Date.now()); }
+    if (p.role === 'chantier') db.fait('DELETE FROM verifications WHERE utilisateur=?', p.id);
+    const autre = p.premier && db.un('SELECT role, profils FROM casquettes WHERE utilisateur=? ORDER BY role', p.id);
+    if (p.premier && !autre) { db.change('utilisateurs', p.id, { actif: 0 }); fermeAcces(p.id); return; }
+    if (autre) db.change('utilisateurs', p.id, autre);
+    db.fait('DELETE FROM casquettes WHERE utilisateur=? AND role=?', p.id, autre ? autre.role : p.role);
+  };
+  /** Chaque activité garde quelqu'un pour la gérer. */
   const garderUnPatron = x => {
-    if (!db.tous('SELECT profils, role FROM utilisateurs WHERE organisation=? AND actif=1 AND mdp IS NOT NULL', x.u.organisation)
+    if (!db.tous(`SELECT profils, role FROM ${MEMBRES} WHERE organisation=? AND role=? AND actif=1 AND mdp IS NOT NULL`, x.u.organisation, x.u.role)
       .some(u => droitsDe({ role: u.role, profils: JSON.parse(u.profils) }).equipe >= 3)) throw new Refus('Il faut garder au moins une personne qui gère les accès.');
   };
   const profils = (liste, role) => {
@@ -750,6 +766,7 @@ export function actions(db, comptes, bascule, positions, identite) {
     // Le code vient du client : un loueur ne peut ni chercher ni deviner les clients des autres.
     relierClient: [interne('commandes', 3), (x, d) => {
       const organisation = comptes.utiliseCode(d.code, 'chantier'), { nom } = db.un('SELECT nom FROM organisations WHERE id=?', organisation);
+      if (organisation === x.u.organisation) throw new Refus('Ce code est celui de ta propre entreprise.');
       const deja = db.un('SELECT * FROM clients WHERE prestataire=? AND organisation=?', x.u.organisation, organisation);
       if (deja && (!deja.finLe || (d.client && d.client !== deja.id))) throw new Refus(deja.finLe ? `Tu as déjà une fiche pour ${nom} : ${deja.nom}. Choisis-la.` : `Tu es déjà relié à ${nom}.`);
       // Le client donne un nouveau code : il veut retravailler avec ce loueur, qui retrouve la même fiche.
@@ -816,6 +833,12 @@ export function actions(db, comptes, bascule, positions, identite) {
       if (f && !gere(x, f.organisation)) throw new Refus('Ce client gère lui-même ses accès.');
       const organisation = f?.organisation ?? x.u.organisation, role = f ? 'chantier' : x.u.role, p = profils(d.profils, role);
       const deja = db.un('SELECT * FROM utilisateurs WHERE email=?', email);
+      // Un collègue d'une autre activité garde son compte et son mot de passe : il pourra passer de l'une à l'autre.
+      if (deja?.actif && !f && deja.organisation === organisation) {
+        if (db.un(`SELECT 1 FROM ${MEMBRES} WHERE id=? AND role=?`, deja.id, role)) throw new Refus(`${deja.nom} a déjà un accès ici.`, 409);
+        db.ajoute('casquettes', { utilisateur: deja.id, role, profils: p }); note(x, null, 'Accès donné', `${deja.nom}, ${p}`);
+        return { collegue: deja.nom };
+      }
       if (deja && (deja.actif || (deja.organisation !== x.u.organisation && !gere(x, deja.organisation)))) throw new Refus('Cette adresse a déjà un compte.' + (f ? ' Si ce client loue déjà ailleurs, demande-lui un code pour te relier à lui.' : ''));
       const id = deja?.id ?? randomUUID();
       if (deja) db.change('utilisateurs', id, { nom, organisation, role, profils: p, mdp: null, actif: 1 });
@@ -823,16 +846,16 @@ export function actions(db, comptes, bascule, positions, identite) {
       note(x, null, 'Accès donné', `${nom}, ${p}`);
       return { lien: comptes.creeLien(id) };
     }],
-    nouveauLien: [gereAcces, (x, d) => { const p = personne(x, d.id); note(x, null, 'Nouveau lien d’accès', p.nom); return { lien: comptes.creeLien(p.id) }; }],
+    nouveauLien: [gereAcces, (x, d) => { const p = personne(x, d.id); gereTout(x, p); note(x, null, 'Nouveau lien d’accès', p.nom); return { lien: comptes.creeLien(p.id) }; }],
     changerProfils: [gereAcces, (x, d) => {
       const p = personne(x, d.id), nv = profils(d.profils, p.role);
-      db.change('utilisateurs', p.id, { profils: nv }); garderUnPatron(x); if (droitsDe({ role: p.role, profils: JSON.parse(nv) }).camions < 2) sansChauffeur(p.id); note(x, null, 'Droits changés', `${p.nom}, ${nv}`);
+      changeMembre(p, nv); garderUnPatron(x); if (p.role === 'loueur' && droitsDe({ role: p.role, profils: JSON.parse(nv) }).camions < 2) sansChauffeur(p.id); note(x, null, 'Droits changés', `${p.nom}, ${nv}`);
     }],
     retirerAcces: [gereAcces, (x, d) => {
       const p = personne(x, d.id);
-      db.change('utilisateurs', p.id, { actif: 0 }); fermeAcces(p.id); sansChauffeur(p.id);
-      garderUnPatron(x); note(x, null, 'Accès retiré', p.nom);
+      retireMembre(p); garderUnPatron(x); note(x, null, 'Accès retiré', p.nom);
     }],
+    ajouterRole: [gereAcces, (x, d) => { comptes.ajouteRole(x.u, d); note(x, null, 'Activité ajoutée', ROLES[d.role].nom); }],
     placerDepot: [interne('parc', 3), (x, d) => { const depot = texte(d.adresse, 'l’adresse du dépôt'); db.change('organisations', x.u.organisation, { depot }); note(x, null, 'Adresse du dépôt', depot); }],
 
     // ---- Pistes : le suivi de ce loueur, jamais vu d'un autre. Rien n'est envoyé.
@@ -887,7 +910,7 @@ export function actions(db, comptes, bascule, positions, identite) {
     fermerTicket: [() => true, (x, d) => { db.change('tickets', ticket(x, d.id).id, { ferme: 1 }); }],
   };
 
-  const agit = function agit(u, { op, type, donnees, faitLe }, t = Date.now()) {
+  const agit = function agit(u, { op, type, donnees, faitLe, role }, t = Date.now()) {
     if (typeof op !== 'string' || !/^[\w-]{8,64}$/.test(op)) throw new Refus('Action illisible.');
     if (!Object.hasOwn(LISTE, type)) throw new Refus('Action inconnue.');
     if (!donnees || typeof donnees !== 'object') throw new Refus('Action illisible.');
@@ -895,6 +918,8 @@ export function actions(db, comptes, bascule, positions, identite) {
     return db.transaction(() => {
       const deja = db.un('SELECT reponse FROM operations WHERE utilisateur=? AND id=?', u.id, op);
       if (deja) return JSON.parse(deja.reponse);
+      // Changé d'activité dans un autre onglet, ou avant le retour du réseau : l'action ne part pas au nom de la mauvaise activité.
+      if (role && role !== u.role) throw new Refus('Tu as changé d’activité entre-temps. Reviens à la première pour faire cette action.', 409);
       const le = Number.isFinite(faitLe) ? Math.round(Math.min(t, Math.max(t - VIEUX, faitLe))) : t;
       const x = { u, droits: droitsDe(u), t, le };
       if (!permis(x)) throw new Refus('Tu n’as pas le droit de faire ça.', 403);
