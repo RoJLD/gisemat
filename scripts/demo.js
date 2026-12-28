@@ -83,6 +83,8 @@ const roule = () => {
   const i = Math.floor(pas / PAS) % tour.length, [a, b] = [tour[i], tour[(i + 1) % tour.length]], f = (pas++ % PAS) / PAS;
   conduit('simule', 1, Date.now()); fais(gens.simule, 'demarrerSuivi', {}); positions.camion(gens.simule, { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, precision: 12 });
 };
+// Le bureau a donné l'échange de demain à Dominique. Les autres arrêts restent à répartir.
+fais(patron, 'attribuer', { ids: [c], chauffeur: gens.chauffeur.id });
 roule(); setInterval(roule, 6000).unref();
 
 // Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.
@@ -104,7 +106,7 @@ fais(patron2, 'relierClient', { code: codeLoueur });
 fais(parMail('siege@demo.test'), 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(Date.now())[1], creneau: 0, prio: false });
 // Les deux loueurs sont confrères : le deuxième cherche quelqu'un pour une commande.
 fais(patron2, 'relierConfrere', { code: fais(patron, 'codeConfrere', {}).codeLoueur });
-fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240 });
+fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240, tonnes: 2, prixSup: 120 });
 // Un autre client attend l'appel de la plateforme.
 const { lien: lienSiege2 } = fais(patron, 'inviter', { nom: 'Morgan, siège', email: 'siege2@demo.test', profils: ['siege'], client: fais(patron, 'ajouterClient', { nom: 'Maçonnerie Modèle (fictif)' }).id });
 await comptes.utiliseLien({ jeton: lienSiege2.split('/').at(-1), mdp: MDP }, 'demo');
@@ -153,7 +155,7 @@ fais(patron, 'noterFacturation', { raison: 'Bennes du Rhône (fictif)', siren: '
 for (const [t, prix] of [[Date.parse(mois + '-01T10:00:00Z') - 6 * J, 260], [Date.now() - 4 * J, 310]]) {
   const alix = parMail('siege@demo.test');
   const { ref } = fais(alix, 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(t)[1], creneau: 1, prio: false }, t), { id } = db.un('SELECT id FROM commandes WHERE ref=?', ref);
-  fais(patron2, 'confier', { id, zone: '13001 Marseille', prix }, t); fais(patron, 'prendre', { id: db.un("SELECT id FROM besoins WHERE commande=? AND statut='ouvert'", id).id }, t);
+  fais(patron2, 'confier', { id, zone: '13001 Marseille', prix, tonnes: 2, prixSup: 120 }, t); fais(patron, 'prendre', { id: db.un("SELECT id FROM besoins WHERE commande=? AND statut='ouvert'", id).id }, t);
   pose(id, 'B-104', t + J); fais(alix, 'demanderEnlevement', { id, jour: joursReservables(t + J)[1], creneau: 1 }, t + J);
   fais(gens.chauffeur, 'enlever', { id, num: 'B-104' }, t + 2 * J); fais(gens.bascule, 'peserPlein', { id, kg: 13900 }, t + 2 * J); fais(gens.bascule, 'peserVide', { id, kg: 11200, constate: 'bois', bonEtat: true }, t + 2 * J);
 }

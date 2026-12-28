@@ -80,7 +80,7 @@ export function facturation(db, u, { mois } = {}, t = Date.now()) {
 
 function vueLoueur(db, u, voulu, t) {
   const org = u.organisation, d = droitsDe(u), suivant = prochain(db, t);
-  const faites = db.tous(`SELECT x.*, b.prix AS prixConfrere, o.nom AS autre FROM (${COMMANDE}) x JOIN besoins b ON b.commande=x.id AND b.statut='pris'
+  const faites = db.tous(`SELECT x.*, b.prix+b.surpoids AS prixConfrere, o.nom AS autre FROM (${COMMANDE}) x JOIN besoins b ON b.commande=x.id AND b.statut='pris'
     JOIN organisations o ON o.id=CASE WHEN x.prestataire=?1 THEN x.confieA ELSE x.prestataire END
     WHERE x.statut='terminee' AND x.confieA IS NOT NULL AND (x.prestataire=?1 OR x.confieA=?1) ORDER BY x.peseLe`, org).filter(c => vueDe(u, c, d));
   const debuts = [...faites.slice(0, 1).map(c => moisDe(c.peseLe)), db.un('SELECT min(depuis) AS m FROM abonnements WHERE loueur=?', org).m, moisDe(t)].filter(Boolean).sort();

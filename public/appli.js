@@ -9,6 +9,7 @@ import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from '.
 import { MODELE } from './importe.js';
 import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
+import { deplace } from './repartir.js';
 import { lisFec, decode, nomFec } from './fec.js';
 import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
 // Après vues.js, dont ce module dépend
@@ -228,8 +229,13 @@ const A = {
   async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
   // Confrères
-  confier: v => { vide('c-prix'); ouvre(dialogues.confier(par(v))); },
-  confierOk(v) { const p = val('c-prix'); if (!/^\d+$/.test(p)) { dit('Tape le prix pour le confrère, en euros.'); return; } return agit('confier', { id: v, zone: val('c-zone'), prix: Number(p) }, 'Confier', 'Proposée à tes confrères.'); },
+  confier: v => { vide('c-zone', 'c-prix', 'c-tonnes', 'c-sup'); ouvre(dialogues.confier(S, par(v))); },
+  confierOk(v) {
+    const p = val('c-prix'), t = val('c-tonnes').replace(',', '.'), sup = val('c-sup');
+    if (!/^\d+$/.test(p)) { dit('Tape le prix pour le confrère, en euros.'); return; }
+    if (t && (!Number.isFinite(Number(t)) || !/^\d+$/.test(sup))) { dit('Vérifie les tonnes incluses et le prix de la tonne en plus.'); return; }
+    return agit('confier', { id: v, zone: val('c-zone'), prix: Number(p), ...(t ? { tonnes: Number(t), prixSup: Number(sup) } : {}) }, 'Confier', 'Proposition envoyée.');
+  },
   reprendre_besoin: v => agit('reprendre', { id: v }, 'Ne plus proposer', 'Elle n’est plus proposée.'),
   prendre: v => agit('prendre', { id: v }, 'Prendre', r => `La commande ${r.ref} est à toi.`),
   rendre: v => agit('rendre', { id: v }, 'Rendre', 'Rendue au confrère.'),
@@ -261,6 +267,7 @@ const A = {
   commande: v => ouvre(dialogues.commande(S, par(v))),
 
   // Terrain
+  ordonner(v, k) { const ids = deplace(S, v, Number(k)); return ids && agit('ordonner', { ids }, 'Ordre des arrêts'); },
   arret: v => { S.arret = v; dessine(); scrollTo(0, 0); },
   taper,
   valider: v => lue(v, val('t-' + v)),
@@ -550,7 +557,8 @@ document.addEventListener('change', async e => {
   }
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
   if (t.id === 'fa-mois') { S.V[t.id] = t.value; t.blur(); await chargeFacturation(); dessine(); return; }
-  if (['re-mois', 're-client', 'client'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+  if (t.dataset.attribue) { t.blur(); await agit('attribuer', { ids: t.dataset.attribue.split(','), chauffeur: t.value || null }, 'Attribuer un arrêt', t.value ? 'Arrêt attribué.' : 'L’arrêt est de nouveau à attribuer.'); dessine(); return; }
+  if (['re-mois', 're-client', 'client', 'rp-jour'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();

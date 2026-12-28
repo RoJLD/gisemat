@@ -28,7 +28,7 @@ const arrets = L => `<ul class="arrets">${L.map(a => `<li><span>${heure(a.le)}</
 const FICHES = {
   commande(S, f) {
     const c = f.commande;
-    return `<h1>${titre(S, c)}</h1><p>${esc(c.adresse)}<br><span class="discret">${[c.ref, c.nomClient, c.nomLoueur, c.recue].filter(Boolean).map(esc).join(', ')}</span></p>${c.archive ? '<p class="alerte">Commande archivée : elle se consulte, mais ne se modifie plus.</p>' : ''}
+    return `<h1>${titre(S, c)}</h1><p>${esc(c.adresse)}<br><span class="discret">${[c.ref, c.nomClient, c.nomLoueur, c.confrere && 'passage assuré par ' + (c.confrere === true ? 'un confrère' : c.confrere), c.recue].filter(Boolean).map(esc).join(', ')}</span></p>${c.archive ? '<p class="alerte">Commande archivée : elle se consulte, mais ne se modifie plus.</p>' : ''}
 <div class="deux"><section class="pile"><h2>Étapes</h2>${fil(f.etapes)}</section><div class="pile">${c.num ? `<p class="gros">${num(c.num)}</p>` : ''}<p><strong>${STATUTS[c.statut]}</strong></p>${c.net ? `<p>${kg(c.net)} net, ${S.E.dechets[c.constate].toLowerCase()}<br><span class="discret">Plein ${kg(c.plein)}, vide ${kg(c.vide)}</span></p>` : ''}${'total' in c ? `<p><strong>${eur(c.total)} HT</strong></p>` : ''}${f.benne ? ouvrir('benne', f.benne, 'Tout l’historique de cette benne', 'fort') : ''}${photos(c)}</div></div>
 ${f.lieux?.length ? `<section class="pile"><h2>Où était la benne</h2>${plan(f.lieux)}${lieux(S, f.lieux)}</section>` : ''}`;
   },

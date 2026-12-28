@@ -313,6 +313,19 @@ CREATE TRIGGER correctionsGardees BEFORE DELETE ON corrections BEGIN SELECT rais
 -- tarifs : seulement les prix négociés, le reste suit la grille du loueur. Ni le chef de chantier ni un confrère ne les lisent.
 ALTER TABLE clients ADD COLUMN facturation TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE clients ADD COLUMN tarifs TEXT NOT NULL DEFAULT '{}';
+`, `
+`, `
+-- Le chauffeur prévu pour le prochain arrêt de la commande, la pose puis l'enlèvement, et sa place dans la journée.
+ALTER TABLE commandes ADD COLUMN chauffeur TEXT REFERENCES utilisateurs(id);
+ALTER TABLE commandes ADD COLUMN rang INTEGER;
+`, `
+`, `
+-- Au-delà de tonnes, le confrère reçoit prixSup par tonne. tonnes NULL : prix ferme. surpoids : ce que la pesée ajoute, HT.
+ALTER TABLE besoins ADD COLUMN tonnes REAL;
+ALTER TABLE besoins ADD COLUMN prixSup INTEGER;
+ALTER TABLE besoins ADD COLUMN surpoids INTEGER NOT NULL DEFAULT 0;
+-- Un échange se fait au même passage : la benne vide est proposée au seul confrère qui reprend la pleine.
+ALTER TABLE besoins ADD COLUMN pour TEXT REFERENCES organisations(id);
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
