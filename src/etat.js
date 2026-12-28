@@ -10,7 +10,7 @@ import * as m from './metier.js';
 
 const PRIX = ['prix', 'locJour', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
 const BASE = ['id', 'ref', 'statut', 'dechet', 'vol', 'adresse', 'cree'];
-const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'prio', 'echangeDe', 'joursInclus', 'tonnesIncluses', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
+const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'fileMax', 'prio', 'echangeDe', 'joursInclus', 'tonnesIncluses', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
 const PESEE = ['plein', 'vide', 'pleinPar', 'videPar', 'net', 'constate', 'peseLe'];
 const garde = (c, ...listes) => Object.fromEntries(listes.flat().map(k => [k, c[k]]));
 
@@ -74,7 +74,9 @@ function vueLoueur(db, u, d, t) {
     const v = vueDe(u, c, d), recue = c.confieA === org, b = besoins.get(c.id);
     if (!v) return [];
     const bouge = (d.commandes || d.parc) && executant(c) === org && ouEst(db, c).bouge;
-    if (!recue) return [{ ...montre(c, v, details, d, t), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
+    // Une benne se libère pour cette commande en file, mais c'est au loueur de l'accepter.
+    const place = d.commandes && !recue && m.enFile(c, m.jourDe(t)) ? m.placeEnFile(p, c, t) : null;
+    if (!recue) return [{ ...montre(c, v, details, d, t), ...(place ? { place } : {}), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
     // Le confrère reçoit de quoi faire le travail, jamais le nom du client ni ce qu'il paie.
     const { client, ...o } = montre(c, v, details, { ...d, prix: 0 }, t);
     return [{ ...o, ...(bouge ? { bouge } : {}), recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
@@ -100,8 +102,8 @@ function vueLoueur(db, u, d, t) {
   if (d.commandes) {
     r.confreres = db.tous('SELECT o.id, o.nom FROM confreres k JOIN organisations o ON o.id=k.confrere WHERE k.loueur=? ORDER BY o.nom COLLATE NOCASE', org);
     // Avant d'accepter : ni nom, ni adresse, ni téléphone, ni référence de la commande.
-    r.besoins = db.tous(`SELECT b.id, o.nom AS de, b.zone, c.jour, c.creneau, c.vol, c.dechet, c.sol, c.prio, b.prix, b.taux FROM besoins b JOIN commandes c ON c.id=b.commande
-      JOIN confreres k ON k.loueur=c.prestataire AND k.confrere=? JOIN organisations o ON o.id=c.prestataire WHERE b.statut='ouvert' AND c.jour>=? ORDER BY c.jour, c.creneau`, org, m.jourDe(t))
+    r.besoins = db.tous(`SELECT b.id, o.nom AS de, b.zone, c.jour, c.creneau, c.fileMax, c.vol, c.dechet, c.sol, c.prio, b.prix, b.taux FROM besoins b JOIN commandes c ON c.id=b.commande
+      JOIN confreres k ON k.loueur=c.prestataire AND k.confrere=? JOIN organisations o ON o.id=c.prestataire WHERE b.statut='ouvert' AND coalesce(c.fileMax, c.jour)>=? ORDER BY c.jour, c.creneau`, org, m.jourDe(t))
       .map(({ prix, taux, ...b }) => ({ ...b, ...(d.prix ? { prix, taux, commission: m.commission(prix, taux) } : {}) }));
   }
   if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', org);
@@ -120,7 +122,6 @@ function dossier(db, prestataire, t) {
     return [k, { dernier: D[0] ?? null, jusque: valable?.expire ?? null }];
   }));
 }
-export const taux = db => Number(db.un("SELECT valeur FROM plateforme WHERE cle='commission'")?.valeur ?? 8);
 
 /** Les demandes de la personne, ou toutes pour la plateforme. */
 function tickets(db, u) {
@@ -143,9 +144,9 @@ function etatPlateforme(db, u, t) {
   const confreres30 = { n: faites.length, prix: faites.reduce((n, b) => n + b.prix, 0), commission: Math.round(faites.reduce((n, b) => n + (m.commission(b.prix, b.taux) ?? 0), 0) * 100) / 100 };
   return {
     moi: { id: u.id, nom: u.nom, plateforme: true, client: false, droits: droitsDe(u), entreprise: 'Plateforme' }, commandes: [], dechets: m.DECHETS, jour: m.jourDe(t),
-    typesDocuments: m.DOCUMENTS, prestataires, identites: identites(db).liste(t), commission: taux(db), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
+    typesDocuments: m.DOCUMENTS, prestataires, identites: identites(db).liste(t), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
     journal: db.tous(`SELECT j.quoi, j.detail, j.par, j.recu, p.nom FROM journal j JOIN organisations p ON p.id=j.organisation
-      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté','Code d’identité donné','Identité vérifiée','Identité refusée') ORDER BY j.id DESC LIMIT 100`),
+      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté','Code d’identité donné','Identité vérifiée','Identité refusée','Abonnement démarré','Abonnement arrêté') ORDER BY j.id DESC LIMIT 100`),
   };
 }
 

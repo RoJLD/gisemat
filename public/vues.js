@@ -6,8 +6,10 @@ import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
 import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
 import { dialoguesSignature } from './signature.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
+import { vueFacturation, dialoguesFacturation } from './facturation.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
 // Ce module se charge avant fiche.js : appli.js passe toujours par ici.
+import { vueImporter, peutImporter } from './importe.js';
 export { aTracer } from './fiche.js';
 import qrcode from '/vendor/qrcode.mjs';
 
@@ -22,7 +24,7 @@ const PLEIN = { libre: ['', 0], acceptee: ['', 0], posee: ['M42.3 27.37H129.7L12
 const icone = (e, l = 72) => `<svg viewBox="0 0 172 78" width="${l}" height="${Math.round(l * 0.4535)}" aria-hidden="true"><path d="${CADRE}" fill="${e === 'controle' ? 'none' : 'var(--encre)'}" ${e === 'controle' ? 'stroke="var(--discret)" stroke-width="4" stroke-dasharray="10 7"' : ''}/>${PLEIN[e]?.[0] ? `<path d="${PLEIN[e][0]}" fill="${PLEIN[e][1]}"/>` : ''}</svg>`;
 const ETATS = { libre: 'Libre', posee: 'Posée', pleine: 'À enlever', enlevee: 'À peser', controle: 'À contrôler' };
 export const num = n => `<span class="num">${esc(n)}</span>`;
-const val = (S, id, d = '') => esc(S.V[id] ?? d);
+export const val = (S, id, d = '') => esc(S.V[id] ?? d);
 export const champ = (S, id, nom, plus = '', d = '') => `<label>${nom}<input id="${id}" value="${val(S, id, d)}" ${plus}></label>`;
 export const choisir = (S, id, nom, L, d = '') => `<label>${nom}<select id="${id}">${L.map(([v, n]) => `<option value="${esc(v)}" ${String(S.V[id] ?? d) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
 export const bouton = (a, v, n, c = '', k = '') => `<button class="${c}" data-a="${a}" data-v="${esc(v)}" ${k ? `data-k="${esc(k)}"` : ''}>${n}</button>`;
@@ -36,6 +38,8 @@ export const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.m
 const prendre = (S, c, moment) => { const n = S.photos.filter(p => p.commande === c.id).length; return `<label class="bt">${n ? `${n} photo${n > 1 ? 's' : ''} à envoyer` : 'Ajouter une photo'}<input class="invisible" id="ph-${c.id}" type="file" accept="image/*" capture="environment" data-photo="${c.id}" data-moment="${moment}"></label>`; };
 const AIDE = [
   ['client', 'L’heure du passage est-elle garantie ?', 'Non. La date est confirmée par le prestataire, l’heure dépend de la tournée.'],
+  ['client', 'Pourquoi certains jours manquent-ils ?', 'Il n’y a pas de passage le week-end ni les jours fériés. Un jour où les camions sont complets ne peut pas être choisi.'],
+  ['client', 'Comment marche la file d’attente ?', 'Quand une benne se libère, elle va à la première commande en attente. La tienne est alors acceptée pour le premier passage possible, au plus tôt le lendemain, et le chantier est prévenu. Tu peux quitter la file tant qu’elle n’est pas acceptée.'],
   ['client', 'Que se passe-t-il après les jours inclus ?', 'Chaque jour en plus est facturé jusqu’à ta demande d’enlèvement.'],
   ['client', 'Quelle différence entre enlever et remplacer ?', 'Avec « Remplacer », le camion pose une benne vide et reprend la pleine au même passage.'],
   ['camions', 'Que faire sans réseau ?', 'Continue normalement. Tes actions et tes photos restent sur ce téléphone et partent quand tu captes.'],
@@ -60,6 +64,9 @@ const titreJour = (S, j) => (j < S.E.jour ? 'En retard, ' + dateLongue(j).toLowe
 const de = (S, ...s) => S.commandes.filter(c => s.includes(c.statut));
 /** Ce que ce loueur fait lui-même : sans les commandes confiées à un confrère. */
 const ici = (S, ...s) => de(S, ...s).filter(c => !c.confie);
+const enFile = (S, c) => c.statut === 'attente' && !!c.fileMax && c.fileMax >= S.E.jour;
+/** Une demande à laquelle le loueur doit répondre. Une commande en file attend une benne, sauf si une place vient de s'ouvrir. */
+export const aTraiter = (S, c) => c.statut === 'attente' && (!enFile(S, c) || !!c.place);
 const nomClient = (S, c) => (c.recue ? 'Pour ' + c.recue : S.E.clients?.find(x => x.id === c.client)?.nom ?? '');
 const delai = c => (c.reste > 0 ? nj(c.reste) + (c.reste > 1 ? ' restants' : ' restant') : c.reste < 0 ? 'Dépassée de ' + nj(-c.reste) : 'Dernier jour inclus');
 const supplements = c => [[c.location, 'de location'], [c.surpoids, 'de surpoids'], [c.tri, 'pour le tri'], [c.prixPrioEnl, 'pour l’enlèvement prioritaire']].filter(x => x[0]).map(x => eur(x[0]) + ' ' + x[1]).join(', ');
@@ -70,14 +77,14 @@ const chez = (S, c) => (plusieurs(S) ? ' · ' + esc(offre(S, c.loueur).nom) : ''
 const urgent = c => (c.statut === 'pleine' ? c.enlPrio : c.prio);
 
 export function onglets(S) {
-  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
+  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['facturation', 'Facturation'], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
   if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
-  return [d.commandes && ['commandes', 'Commandes', n('attente')], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
+  return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['facturation', 'Facturation'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
-export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'trajets' ? d.camions >= 2 : false; };
+export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : false; };
 
 const POUR = { gravats: 'des gravats', melange: 'du mélange', bois: 'du bois', metaux: 'des métaux', platre: 'du plâtre', cartons: 'des cartons' };
 const jourArret = c => (c.statut === 'pleine' ? c.enlJour : c.jour), creneauArret = c => (c.statut === 'pleine' ? c.enlCreneau : c.creneau);
@@ -88,6 +95,11 @@ const verbe = (S, c) => (c.statut === 'acceptee' ? 'Poser' : echange(S, c).ech ?
 const plaque = c => (c.num ? `<span class="num ${['pleine', 'enlevee'].includes(c.statut) ? 'plaque' : ''}">${esc(c.num)}</span>` : '');
 const ligne = (S, c, debut, fin) => `<li><span>${debut}</span><span>${plaque(c)}</span><span>${c.vol}\u00a0m³, ${S.E.dechets[c.dechet].toLowerCase()}</span><span>${esc(c.adresse)}${nomClient(S, c) ? `<br><span class="discret">${esc(nomClient(S, c))}</span>` : ''}${c.confie ? `<br><strong>Confiée à ${esc(c.confie)}</strong>` : ''}</span><span>${fin}</span></li>`;
 /** Où en est la recherche d'un confrère, et le bouton qui la lance ou l'arrête. */
+const jourMois = j => new Date(j + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+/** Jusqu'à quand attendre, compté depuis un jour. */
+export const DELAIS = [[7, 'une semaine'], [14, 'deux semaines'], [30, 'un mois']];
+export const jourPlus = (j, n) => { const d = new Date(j + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const fenetre = c => `entre le ${jourMois(c.jour)} et le ${jourMois(c.fileMax)}`;
 const propose = c => (c.besoin?.ouvert ? `<strong>Proposée à tes confrères</strong>, ${esc(c.besoin.zone)}${'prix' in c.besoin ? ', ' + eur(c.besoin.prix) + ' HT' : ''}` : '');
 const confier = (S, c, k = '') => (c.besoin?.ouvert ? bouton('reprendre_besoin', c.id, 'Ne plus proposer', k) : S.E.confreres?.length && !c.echangeDe && !c.confie && !c.recue && !c.route ? bouton('confier', c.id, 'Confier à un confrère', k) : '');
 const groupe = (titre, L) => (L.length ? `<section><h2>${titre}</h2><ul class="lignes">${L.join('')}</ul></section>` : '');
@@ -137,8 +149,9 @@ const proches = (S, c, L) => {
 export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + S.F.sol;
 
 export const VUES = {
+  importer: vueImporter,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
-  pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, historique: vueHistorique, trajets: vueTrajets,
+  facturation: vueFacturation, pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
     const fil = t => `<article class="carte"><div class="rang bords"><div><h2>${esc(t.sujet)}</h2><p class="discret">${[t.entreprise, t.loueur && 'chez ' + t.loueur, t.ref].filter(Boolean).map(esc).join(' · ')}</p></div><strong>${t.ferme ? 'Terminée' : attendNous(t) ? (nous ? 'À répondre' : 'Réponse attendue') : nous ? 'Réponse envoyée' : 'Le support a répondu'}</strong></div>
@@ -164,11 +177,9 @@ ${moi.droits.parc >= 3 ? `<details id="det-depot" ${dep ? '' : 'open'}><summary>
   },
 
   plateforme(S) {
-    const { prestataires: P, typesDocuments: T, commission } = S.E, som = k => P.reduce((t, p) => t + p[k], 0), ht = som('ht30');
+    const { prestataires: P, typesDocuments: T } = S.E, som = k => P.reduce((t, p) => t + p[k], 0), ht = som('ht30');
     const dossier = (p, k) => { const { dernier: f, jusque } = p.documents[k]; return `<tr><td>${T[k]}</td><td>${jusque ? 'Valable jusqu’au ' + dateCourte(jusque) : 'Manquant'}${f?.statut === 'refuse' ? '<br>Dernier dépôt refusé' : ''}</td><td>${f ? lienDoc(f) : ''}</td><td>${f?.statut === 'attente' ? bouton('docOui', f.id, 'Valider', 'fort') + ' ' + bouton('docNon', f.id, 'Refuser') : ''}</td></tr>`; };
     return `<h1>${P.length > 1 ? P.length + ' entreprises' : P.length + ' entreprise'}</h1><div class="defile"><table><thead><tr><th>Entreprise</th><th>À traiter</th><th>Sur chantier</th><th>Bennes</th><th>Terminées</th><th>HT, 30 jours</th></tr></thead><tbody>${P.map(p => `<tr><td><strong>${esc(p.nom)}</strong>${p.suspendu ? '<br>Suspendue' : ''}</td><td>${p.aTraiter}${p.plusVieille && Date.now() - p.plusVieille > 864e5 ? '<br><strong>Attend depuis ' + nj(Math.floor((Date.now() - p.plusVieille) / 864e5)) + '</strong>' : ''}</td><td>${p.surChantier}</td><td>${p.bennes}</td><td>${p.terminees}</td><td>${eur(p.ht30)}</td></tr>`).join('')}</tbody><tfoot><tr><th>Total</th><td>${som('aTraiter')}</td><td>${som('surChantier')}</td><td>${som('bennes')}</td><td>${som('terminees')}</td><td><strong>${eur(ht)}</strong></td></tr></tfoot></table></div>
-<section class="carte"><h2>Commission estimée sur 30 jours : ${eur(Math.round(ht * commission / 100))}</h2><div class="scan"><input id="taux" aria-label="Taux de commission, en %" inputmode="decimal" value="${val(S, 'taux', String(commission).replace('.', ','))}">${bouton('taux', '', 'Changer le taux (%)', 'fort')}</div><p class="discret">Un calcul indicatif : l’appli ne facture et ne prélève rien.</p></section>
-<section class="carte"><h2>Commandes entre confrères, 30 jours : ${eur(S.E.confreres30.commission)} de commission</h2><p>${S.E.confreres30.n} ${S.E.confreres30.n > 1 ? 'commandes terminées' : 'commande terminée'}, ${eur(S.E.confreres30.prix)} HT payés entre confrères.</p><div class="scan"><input id="taux-c" aria-label="Taux de commission entre confrères, en %" inputmode="decimal" value="${val(S, 'taux-c', String(S.E.tauxConfreres ?? '').replace('.', ','))}">${bouton('tauxConfreres', '', S.E.tauxConfreres === null ? 'Fixer le taux (%)' : 'Changer le taux (%)', 'fort')}</div><p class="discret">Le taux s’applique aux prochaines commandes proposées. Tant qu’il est vide, rien n’est compté.</p></section>
 ${P.map(p => `<section class="pile"><div class="rang bords"><h2>${esc(p.nom)}</h2>${p.suspendu ? bouton('reactiver', p.id, 'Lever la suspension', 'fort') : bouton('suspendre', p.id, 'Suspendre')}</div>${p.suspendu ? `<p class="alerte"><strong>Suspendue :</strong> ${esc(p.suspendu)}</p>` : ''}<div class="defile"><table><tbody>${Object.keys(T).map(k => dossier(p, k)).join('')}</tbody></table></div></section>`).join('')}`;
   },
   decisions(S) {
@@ -202,6 +213,9 @@ ${L.length ? `<div class="defile"><table><thead><tr><th>Chantier</th><th>Bon</th
     let j = K.find(x => x.jour === F.jour && x.creneaux.length);
     if (!j) j = K.find(x => x.creneaux.length && x.benne && x.jour !== E.jour) ?? K.find(x => x.creneaux.length);
     F.jour = j?.jour ?? ''; if (!j?.creneaux.includes(F.creneau)) F.creneau = j?.creneaux[0] ?? -1; if (!j?.prio) F.prio = false;
+    // Sans benne ce jour-là, le client choisit entre garder sa date et attendre la première benne. Sans aucun passage possible, il ne reste que la file.
+    const plein = !j?.benne, file = plein && (F.file || !j), des = F.jour || demain(S);
+    if (file) F.prio = false;
     const prix = t && t['v' + F.vol] + t[F.dechet] + (F.prio ? t.prio : 0), connus = [...new Set(S.commandes.map(c => c.adresse))];
     return `<h1>${cl ? 'Commander une benne' : 'Saisir une commande'}</h1><div class="deux"><div class="pile large">
 ${cl ? '' : `<section class="pile"><h2>Le client</h2><div class="champs">${choisir(S, 'client', 'Client', [['', 'Choisir'], ...E.clients.map(c => [c.id, c.nom])])}${choisir(S, 'source', 'Reçue par', ['Téléphone', 'Waste Marketplace', 'Autre'].map(x => [x, x]))}</div><details id="det-client"><summary>Ajouter un client</summary><div class="scan"><input id="nouveauClient" aria-label="Nom du nouveau client" value="${val(S, 'nouveauClient')}">${bouton('ajouterClient', '', 'Ajouter', 'fort')}</div></details></section>`}${plusieurs(S) ? `<section class="pile"><h2>Le loueur</h2><div class="choix">${E.loueurs.map(l => option('loueur', l.id, esc(l.nom), l.suspendu ? 'Ne prend plus de commande' : '', l.id === o.id, !!l.suspendu)).join('')}</div></section>` : ''}
@@ -210,19 +224,20 @@ ${cl ? '' : `<section class="pile"><h2>Le client</h2><div class="champs">${chois
 <section class="pile"><h2>Le chantier</h2><datalist id="adresses">${connus.map(a => `<option value="${esc(a)}"></option>`).join('')}</datalist>${champ(S, 'adresse', 'Adresse', 'list="adresses" autocomplete="street-address"')}<div class="champs">${champ(S, 'contactNom', 'Personne sur place')}${champ(S, 'contactTel', 'Mobile, pour les SMS de suivi', 'type="tel" inputmode="tel"')}</div>
 <div class="choix">${option('sol', 'prive', 'Terrain privé', 'Prévois 12 m de long, 4 m de haut', F.sol === 'prive')}${option('sol', 'rue', 'Sur la rue', 'Autorisation de la mairie nécessaire', F.sol === 'rue')}</div></section>
 <section class="pile"><h2>La date souhaitée</h2><p class="discret">L’heure est indicative : elle dépend de la tournée.</p><div class="choix">${K.map(x => option('jour', x.jour, Maj(jourDit(S, x.jour)), !x.creneaux.length ? (F.sol === 'rue' && x.jour === E.jour ? 'Trop tôt pour la mairie' : 'Camions complets') : x.benne ? 'Disponible' : 'À confirmer', F.jour === x.jour, !x.creneaux.length)).join('')}</div>
-<div class="choix">${j ? E.creneaux.map((_, i) => option('creneau', i, creneau(S, i), '', F.creneau === i, !j.creneaux.includes(i))).join('') : ''}</div></section>
-<section class="pile"><h2>Le passage</h2><div class="choix">${option('prio', '0', 'Standard', 'À son tour dans la tournée', !F.prio)}${option('prio', '1', 'Prioritaire' + (t ? ', + ' + eur(t.prio) : ''), j?.prio ? 'En tête de tournée, heure non garantie' + (t ? '' : ', avec supplément') : 'Places prises ce jour-là', F.prio, !j?.prio)}</div></section></div>
-<section class="carte"><h2>${E.dechets[F.dechet]}, ${F.vol}\u00a0m³</h2><p>${j ? quand(S, F.jour, F.creneau) : 'Aucune date possible'}</p>${t ? `<p class="gros">${eur(prix)}</p><p class="discret">HT. Pose, ${nj(t.jours)} sur place, enlèvement et traitement. Ensuite, ${eur(t.location)} par jour. ${(lourd ? t.incGravats : t.incAutres).toLocaleString('fr-FR')} t incluses, puis ${eur(lourd ? t.supGravats : t.supAutres)} la tonne.</p>` : `<p class="discret">Pose, ${nj(o.joursInclus)} sur place, enlèvement et traitement. Ton siège voit le prix.</p>`}<button class="go" data-a="commander" ${j ? '' : 'disabled'}>Envoyer la commande</button>${j && !j.benne ? `<p class="discret">${cl ? 'Le prestataire cherche une benne et te confirme la date.' : 'Aucune benne libre ce jour-là : la commande restera à traiter.'}</p>` : ''}</section></div>`;
+<div class="choix">${j && !file ? E.creneaux.map((_, i) => option('creneau', i, creneau(S, i), '', F.creneau === i, !j.creneaux.includes(i))).join('') : ''}</div></section>
+${plein ? `<section class="pile"><h2>${j ? `Aucune benne de ${F.vol}\u00a0m³ libre ce jour-là` : 'Tous les passages sont pris'}</h2><div class="choix">${j ? option('file', '0', 'Garder cette date', cl ? 'Le loueur cherche une solution et te répond' : 'La commande reste à traiter', !file) : ''}${option('file', '1', 'Attendre la première benne', 'Acceptée dès qu’une benne se libère, dans l’ordre d’arrivée', file)}</div>${file ? choisir(S, 'delai', `À partir du ${jourMois(des)}, attendre au plus`, DELAIS.map(([n, t]) => [n, `${Maj(t)}, jusqu’au ${jourMois(jourPlus(des, n))}`]), 14) : ''}</section>` : ''}
+${file ? '' : `<section class="pile"><h2>Le passage</h2><div class="choix">${option('prio', '0', 'Standard', 'À son tour dans la tournée', !F.prio)}${option('prio', '1', 'Prioritaire' + (t ? ', + ' + eur(t.prio) : ''), j?.prio ? 'En tête de tournée, heure non garantie' + (t ? '' : ', avec supplément') : 'Places prises ce jour-là', F.prio, !j?.prio)}</div></section>`}</div>
+<section class="carte"><h2>${E.dechets[F.dechet]}, ${F.vol}\u00a0m³</h2><p>${file ? `Dès qu’une benne se libère, à partir du ${jourMois(des)}` : quand(S, F.jour, F.creneau)}</p>${t ? `<p class="gros">${eur(prix)}</p><p class="discret">HT. Pose, ${nj(t.jours)} sur place, enlèvement et traitement. Ensuite, ${eur(t.location)} par jour. ${(lourd ? t.incGravats : t.incAutres).toLocaleString('fr-FR')} t incluses, puis ${eur(lourd ? t.supGravats : t.supAutres)} la tonne.</p>` : `<p class="discret">Pose, ${nj(o.joursInclus)} sur place, enlèvement et traitement. Ton siège voit le prix.</p>`}<button class="go" data-a="commander">${file ? 'Entrer dans la file d’attente' : 'Envoyer la commande'}</button>${file ? `<p class="discret">${F.sol === 'rue' ? 'Sur la rue, le loueur confirme lui-même la date, à cause de l’autorisation.' : 'La date est confirmée au plus tard la veille du passage, par SMS si tu as donné un mobile.'}</p>` : plein ? `<p class="discret">${cl ? 'Le prestataire cherche une benne et te confirme la date.' : 'Aucune benne libre ce jour-là : la commande restera à traiter.'}</p>` : ''}</section></div>`;
   },
 
   mes(S) {
     const L = de(S, 'attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee'), fin = de(S, 'terminee', 'refusee', 'annulee'), rang = { attente: 0, proposee: 0, acceptee: 1, posee: 2, pleine: 3, enlevee: 3, terminee: 4 };
-    const dit = c => ({ attente: 'Réponse attendue', proposee: 'Autre date proposée', acceptee: c.route ? 'Camion en route depuis ' + heure(c.route) : 'Pose ' + quand(S, c.jour, c.creneau).toLowerCase(), posee: delai(c), pleine: c.route ? 'Camion en route depuis ' + heure(c.route) : 'Enlèvement ' + quand(S, c.enlJour ?? S.E.jour, c.enlCreneau ?? 0).toLowerCase(), enlevee: 'En route vers la pesée' })[c.statut];
+    const dit = c => ({ attente: enFile(S, c) ? 'En file d’attente' : 'Réponse attendue', proposee: 'Autre date proposée', acceptee: c.route ? 'Camion en route depuis ' + heure(c.route) : 'Pose ' + quand(S, c.jour, c.creneau).toLowerCase(), posee: delai(c), pleine: c.route ? 'Camion en route depuis ' + heure(c.route) : 'Enlèvement ' + quand(S, c.enlJour ?? S.E.jour, c.enlCreneau ?? 0).toLowerCase(), enlevee: 'En route vers la pesée' })[c.statut];
     return `<div class="rang bords"><h1>${L.length ? L.length + (L.length > 1 ? ' commandes en cours' : ' commande en cours') : 'Aucune commande en cours'}</h1>${bouton('va', 'commander', 'Commander une benne', L.length ? '' : 'go')}</div>
 <div class="pile">${L.map(c => `<article class="carte"><div class="rang bords"><div class="rang">${icone(c.statut, 96)}<div><h2>${titre(S, c)}${c.num ? ' · ' + num(c.num) : ''}</h2><p>${esc(c.adresse)}</p><p class="discret">${esc(c.ref)}${'total' in c ? ' · ' + eur(c.total) + ' HT' : ''}${chez(S, c)}</p></div></div><strong>${dit(c)}</strong></div>
 <ol class="suivi">${['Envoyée', 'Acceptée', 'Posée', 'Pleine', 'Pesée'].map((x, i) => `<li class="${i <= rang[c.statut] ? 'ok' : ''}" ${i === rang[c.statut] ? 'aria-current="step"' : ''}>${x}</li>`).join('')}</ol>${problemes(c)}${photos(c)}
 ${c.statut === 'posee' ? `${c.reste <= offre(S, c.loueur).rappel ? '<p class="alerte">Demande l’enlèvement avant la fin des jours inclus pour éviter un supplément.</p>' : ''}${bouton('dates', c.id, 'Faire enlever ou remplacer', 'fort', 'enlevement')}` : ''}
-${c.statut === 'proposee' ? `<p>Le prestataire propose <strong>${quand(S, c.jour, c.creneau).toLowerCase()}</strong>, au lieu de ${jourDit(S, c.jourDemande)}.</p><div class="rang">${bouton('repondre', c.id, 'Accepter cette date', 'go', 'oui')}${bouton('repondre', c.id, 'Annuler la commande', '', 'non')}</div>` : ''}${c.statut === 'attente' ? bouton('annuler', c.id, 'Annuler la commande') : ''}</article>`).join('')}</div>
+${c.statut === 'proposee' ? `<p>Le prestataire propose <strong>${quand(S, c.jour, c.creneau).toLowerCase()}</strong>, ${c.jourDemande ? `au lieu de ${jourDit(S, c.jourDemande)}` : 'sans attendre plus longtemps'}.</p><div class="rang">${bouton('repondre', c.id, 'Accepter cette date', 'go', 'oui')}${bouton('repondre', c.id, 'Annuler la commande', '', 'non')}</div>` : ''}${c.statut === 'attente' && c.fileMax ? (enFile(S, c) ? `<p>Première benne libre ${fenetre(c)}. La date s’affichera ici.</p>` : `<p class="alerte"><strong>Aucune benne ne s’est libérée avant le ${jourMois(c.fileMax)}.</strong> Tu peux attendre encore ou annuler.</p>${bouton('attendre', c.id, 'Attendre deux semaines de plus', 'fort')}`) : ''}${c.statut === 'attente' ? bouton('annuler', c.id, enFile(S, c) ? 'Quitter la file d’attente' : 'Annuler la commande') : ''}</article>`).join('')}</div>
 ${fin.length ? `<section class="pile"><h2>Terminées</h2><div class="defile"><table><thead><tr><th>Commande</th><th>Déchet</th><th>Résultat</th><th></th></tr></thead><tbody>${fin.map(c => `<tr><td>${esc(c.adresse)}<br><span class="discret">${esc(c.ref)}</span></td><td>${titre(S, c)}</td><td>${c.net ? kg(c.net) : c.statut === 'refusee' ? 'Refusée' + (c.motif ? '<br>' + esc(c.motif) : '') : 'Annulée'}</td><td>${bouton('recommander', c.id, 'Recommander', 'lien')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
   },
 
@@ -236,15 +251,17 @@ ${fin.length ? `<section class="pile"><h2>Terminées</h2><div class="defile"><ta
   },
 
   commandes(S) {
-    const ok = S.E.moi.droits.commandes >= 2, tri = (a, b) => b.prio - a.prio || (a.jour + a.creneau).localeCompare(b.jour + b.creneau), [c, ...suite] = de(S, 'attente').sort(tri), pb = S.commandes.filter(x => x.problemes?.length);
+    const ok = S.E.moi.droits.commandes >= 2, tri = (a, b) => b.prio - a.prio || (a.jour + a.creneau).localeCompare(b.jour + b.creneau), [c, ...suite] = de(S, 'attente').filter(x => aTraiter(S, x)).map(x => ({ ...x, ...x.place })).sort(tri), pb = S.commandes.filter(x => x.problemes?.length);
     const statuts = { attente: 'En attente', simule: 'Non envoyé, mode test', envoye: 'Envoyé', echec: 'Échec' };
     const demande = x => `${x.vol}\u00a0m³ pour ${POUR[x.dechet] ?? S.E.dechets[x.dechet].toLowerCase()}, ${jourCourt(S, x.jour)} ${entre(S, x.creneau)}`;
-    const precisions = x => [x.echangeDe && 'Échange contre une pleine', x.prio && 'Prioritaire', x.sol === 'rue' && 'Sur la rue : autorisation à vérifier', propose(x)].filter(Boolean).join('<br>');
-    const repond = (x, k) => (ok ? `<div class="rang">${bouton('accepter', x.id, 'Accepter', k)}${bouton('dates', x.id, 'Autre date ou refus', 'lien', 'proposer')}${confier(S, x, 'lien')}</div>` : '');
+    const precisions = x => [x.place ? `En file d’attente : une benne se libère. Le client accepte jusqu’au ${jourMois(x.fileMax)}` : x.fileMax && `Aucune benne avant le ${jourMois(x.fileMax)} : propose une autre date`, x.echangeDe && 'Échange contre une pleine', x.prio && 'Prioritaire', x.sol === 'rue' && 'Sur la rue : autorisation à vérifier', propose(x)].filter(Boolean).join('<br>');
+    const precisionsFile = x => [x.sol === 'rue' && 'Sur la rue : autorisation à vérifier', propose(x)].filter(Boolean).join('<br>');
+    const repond = (x, k) => (ok ? `<div class="rang">${x.fileMax && !x.place ? '' : bouton('accepter', x.id, 'Accepter', k)}${bouton('dates', x.id, 'Autre date ou refus', x.fileMax && !x.place ? k : 'lien', 'proposer')}${confier(S, x, 'lien')}</div>` : '');
     const modifier = x => (ok ? '<br>' + bouton('commande', x.id, 'Modifier', 'lien') : '');
     return `${c ? `<section class="decision"><h1>${demande(c)}\u00a0?</h1><div><p>${esc(c.adresse)}<br>${esc(nomClient(S, c))}</p><p>${contact(c)}</p><p>${precisions(c)}</p></div>${'total' in c ? `<p class="gros">${eur(c.total)}</p>` : ''}${repond(c, 'go')}</section>` : '<h1>Aucune commande à traiter</h1>'}
 <div class="planning">${ok ? `<div class="outils">${bouton('va', 'commander', 'Saisir une commande', 'fort')}</div>` : ''}
 ${groupe(suite.length > 1 ? suite.length + ' autres demandes à traiter' : 'Une autre demande à traiter', suite.map(x => ligne(S, x, `${Maj(jourCourt(S, x.jour))}<br>${creneau(S, x.creneau)}`, `${'total' in x ? `<strong>${eur(x.total)}</strong><br>` : ''}${precisions(x)}${repond(x, 'fort')}`)))}
+${groupe('File d’attente', de(S, 'attente').filter(x => !aTraiter(S, x)).sort((a, b) => a.cree - b.cree).map(x => ligne(S, x, `Du ${jourMois(x.jour)}<br>au ${jourMois(x.fileMax)}`, `${'total' in x ? `<strong>${eur(x.total)}</strong><br>` : ''}${precisionsFile(x)}${ok ? `<div class="rang">${bouton('dates', x.id, 'Proposer une date ou refuser', 'lien', 'proposer')}${confier(S, x, 'lien')}</div>` : ''}`)))}
 ${groupe('Problèmes à régler', pb.map(x => ligne(S, x, x.problemes.map(p => `<strong>${esc(p.type)}</strong>${p.note ? '<br>' + esc(p.note) : ''}`).join('<br>') + photos(x), `${contact(x)}${ok ? '<br>' + bouton('regler_pb', x.id, 'C’est réglé', 'lien') : ''}`)))}
 ${groupe('Réponse du client attendue', de(S, 'proposee').map(x => ligne(S, x, Maj(jourCourt(S, x.jour)) + ' proposé', ok ? bouton('repondre', x.id, 'Le client est d’accord', 'lien', 'oui') + bouton('annuler', x.id, 'Annuler', 'lien') : '')))}
 ${parJour(S, arretsAFaire(S), x => ligne(S, x, verbe(S, x), `${x.route ? 'En route depuis ' + heure(x.route) : creneau(S, creneauArret(x)) + (urgent(x) ? ', en premier' : '')}${propose(x) ? '<br>' + propose(x) : ''}${modifier(x)}`))}
@@ -258,7 +275,7 @@ ${S.E.sms?.length ? `<details id="det-sms"><summary>Derniers SMS au chantier</su
     const { besoins: B, confreres: K } = S.E, d = S.E.moi.droits, com = c => (c.taux === null ? 'taux pas encore fixé' : eur(c.commission));
     const faites = S.commandes.filter(c => c.recue && c.statut === 'terminee' && 'prixConfrere' in c);
     return `<h1>${B.length ? B.length + (B.length > 1 ? ' demandes de confrères' : ' demande d’un confrère') : 'Aucune demande de confrère'}</h1>
-<div class="pile">${B.map(b => `<article class="carte"><div class="rang bords"><div><h2>Besoin d’une ${b.vol}\u00a0m³ à ${esc(b.zone)}</h2><p>${quand(S, b.jour, b.creneau)}</p><p class="discret">${S.E.dechets[b.dechet]}${b.sol === 'rue' ? ' · sur la rue' : ''}${b.prio ? ' · prioritaire' : ''} · demandé par ${esc(b.de)}</p></div>${'prix' in b ? `<div><p class="gros" style="font-size:28px">${eur(b.prix)}</p><p class="discret">HT pour toi. Commission : ${com(b)}</p></div>` : ''}</div>${d.commandes >= 2 ? bouton('prendre', b.id, 'Je prends cette commande', 'go') : ''}</article>`).join('')}</div>
+<div class="pile">${B.map(b => `<article class="carte"><div class="rang bords"><div><h2>Besoin d’une ${b.vol}\u00a0m³ à ${esc(b.zone)}</h2><p>${b.fileMax ? `Dès que possible, ${fenetre(b)}` : quand(S, b.jour, b.creneau)}</p><p class="discret">${S.E.dechets[b.dechet]}${b.sol === 'rue' ? ' · sur la rue' : ''}${b.prio ? ' · prioritaire' : ''} · demandé par ${esc(b.de)}</p></div>${'prix' in b ? `<div><p class="gros" style="font-size:28px">${eur(b.prix)}</p><p class="discret">HT pour toi. Commission : ${com(b)}</p></div>` : ''}</div>${d.commandes >= 2 ? bouton('prendre', b.id, 'Je prends cette commande', 'go') : ''}</article>`).join('')}</div>
 <p class="discret">Le premier qui accepte prend la commande. L’adresse et le contact s’affichent ensuite. Le client reste celui du confrère.</p>
 <section class="pile"><h2>Tes confrères</h2>${K.map(k => `<div class="carte rang bords" style="display:flex"><strong>${esc(k.nom)}</strong>${d.commandes >= 3 ? bouton('retirerConfrere', k.id, 'Retirer') : ''}</div>`).join('') || '<p class="discret">Eux seuls voient les commandes que tu proposes. Ajoute un loueur en qui tu as confiance.</p>'}</section>
 ${d.commandes >= 3 ? `<section class="carte"><h2>Ajouter un confrère</h2><p>L’un crée un code, l’autre le tape ici.</p><div class="scan"><input id="k-code" aria-label="Code du confrère" autocapitalize="characters" autocomplete="off" value="${val(S, 'k-code')}">${bouton('relierConfrere', '', 'Ajouter', 'fort')}</div>${bouton('codeConfrere', '', 'Créer un code pour un confrère')}</section>` : ''}
@@ -269,8 +286,8 @@ ${faites.length ? `<section class="pile"><h2>Travail fait pour des confrères</h
     const B = S.E.bennes, regle = S.E.moi.droits.parc >= 3, n = k => B.filter(b => b.etat === k).length, L = B.filter(b => !S.F.filtre || b.etat === S.F.filtre).sort((a, b) => a.num.localeCompare(b.num, 'fr', { numeric: true }));
     const chantiers = Object.entries(Object.groupBy(ici(S, 'posee', 'pleine'), c => c.adresse)).sort((a, b) => b[1].length - a[1].length);
     const ajout = regle ? `<section class="carte"><h2>Ajouter des bennes</h2><div class="champs">${champ(S, 'b-num', 'Premier numéro', 'placeholder="B-101" autocapitalize="characters"')}${choisir(S, 'b-vol', 'Taille', S.E.volumes.map(v => [v, v + '\u00a0m³']), 8)}${champ(S, 'b-nb', 'Combien ?', 'inputmode="numeric"', '1')}</div>${bouton('ajouterBennes', '', 'Ajouter au parc', B.length ? 'fort' : 'go')}</section>` : '';
-    if (!B.length) return `<h1>Ton parc est vide</h1><p>Entre tes bennes une fois. Leur état suit ensuite chaque pose, enlèvement et pesée.</p>${ajout}`;
-    return `<div class="rang bords"><h1>${n('libre')} ${n('libre') > 1 ? 'bennes libres' : 'benne libre'} sur ${B.length}</h1>${bouton('va', 'etiquettes', 'Imprimer les étiquettes')}</div>
+    if (!B.length) return `<h1>Ton parc est vide</h1><p>Entre tes bennes une fois. Leur état suit ensuite chaque pose, enlèvement et pesée.</p>${peutImporter(S) ? `<section class="carte"><h2>Tu as déjà une liste ?</h2><p>Reprends d’un coup tes bennes, tes clients et les bennes déjà posées.</p>${bouton('va', 'importer', 'Reprendre depuis un tableur', 'go')}</section>` : ''}${ajout}`;
+    return `<div class="rang bords"><h1>${n('libre')} ${n('libre') > 1 ? 'bennes libres' : 'benne libre'} sur ${B.length}</h1><div class="rang">${peutImporter(S) ? bouton('va', 'importer', 'Reprendre depuis un tableur') : ''}${bouton('va', 'etiquettes', 'Imprimer les étiquettes')}</div></div>
 <div class="choix">${Object.entries(ETATS).map(([k, x]) => `<button id="fi-${k}" data-a="filtre" data-v="${k}" aria-pressed="${S.F.filtre === k}"><span style="font-size:26px">${n(k)}</span><small>${x}</small></button>`).join('')}</div>
 <div class="deux"><div class="bennes">${L.map(b => `<button data-a="benne" data-v="${esc(b.num)}" aria-label="${esc(b.num)}, ${b.vol}\u00a0m³, ${ETATS[b.etat]}">${icone(b.etat)}${num(b.num)}${b.vol}\u00a0m³</button>`).join('') || '<p class="discret">Aucune benne dans cet état.</p>'}</div>
 <section class="pile"><h2>Par chantier</h2>${chantiers.length ? `<table><thead><tr><th>Chantier</th><th>Bennes</th><th>Pleines</th></tr></thead><tbody>${chantiers.map(([a, c]) => `<tr><td>${esc(a)}</td><td>${c.length}</td><td>${c.filter(x => x.statut === 'pleine').length}</td></tr>`).join('')}</tbody></table>` : '<p class="discret">Aucune benne posée.</p>'}</section></div>${ajout}${regle ? `<section class="carte"><h2>Traceurs</h2><p>${B.filter(b => b.traceur).length} ${B.filter(b => b.traceur).length > 1 ? 'bennes ont' : 'benne a'} un traceur. Pour en poser un, touche la benne et tape son numéro de série.</p><p>${S.E.traceursBranches ? 'La réception des positions est ouverte.' : 'Pour recevoir les positions, crée une clé et donne-la au fabricant.'}</p>${bouton('cleTraceurs', '', S.E.traceursBranches ? 'Changer la clé' : 'Créer la clé')}</section>` : ''}`;
@@ -336,6 +353,7 @@ export const fermer = '<button data-a="ferme">Fermer</button>', boite = (t, c) =
 export const dialogues = {
   ...dialoguesFiche,
   ...dialoguesPistes,
+  ...dialoguesFacturation,
   ...dialoguesRachat,
   ...dialoguesVentes,
   ...dialoguesProspects,

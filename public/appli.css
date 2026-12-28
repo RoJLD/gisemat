@@ -81,5 +81,6 @@ video{width:100%;border-radius:4px;background:#000;aspect-ratio:1;object-fit:cov
 .legende{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}.legende i{display:inline-block;width:24px;margin-right:7px;vertical-align:4px}#ra-lu{min-height:3em}
 .points{list-style:none;margin:0;padding:0}.points li{padding:12px 0;border-top:1px solid var(--trait)}
 .ext{color:var(--bleu)}
+.court{max-width:380px}
 
 .signature{display:block;width:100%;border:2px solid var(--trait);border-radius:4px;background:#fff;touch-action:none}.signature path{fill:none;stroke:#14201e;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}

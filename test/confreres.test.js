@@ -28,7 +28,9 @@ test('avant d’accepter, un confrère ne voit ni le client, ni l’adresse, ni 
   const { deux, id, ref, confie } = await reseau(), inconnu = await A.entreprise('Inconnu');
   assert.equal((await confie()).code, 200);
   const e = await deux.etat(), brut = JSON.stringify(e);
-  for (const x of ['Client Secret', 'rue Cachée', 'Contact Caché', '06 12', id, ref, '310']) assert.ok(!brut.includes(x), x);
+  for (const x of ['Client Secret', 'rue Cachée', 'Contact Caché', '06 12', id, ref]) assert.ok(!brut.includes(x), x);
+  // Le prix, en nombre entier : un identifiant tiré au hasard peut contenir ces trois chiffres.
+  assert.doesNotMatch(brut, /\b310\b/);
   assert.deepEqual([e.besoins[0].zone, e.besoins[0].prix, e.besoins[0].commission], ['69003 Lyon', 200, 15]);
   assert.equal((await inconnu.etat()).besoins.length, 0);
   assert.equal((await inconnu.agit('prendre', { id: e.besoins[0].id })).code, 404);
