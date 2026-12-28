@@ -71,6 +71,7 @@ Copie `.env.example` en `.env`, puis lance `node --env-file=.env src/serveur.js`
 - Accès à la vue de la plateforme : `npm run operateur -- adresse@exemple.fr "Prénom Nom"`.
 - Liste des chantiers de l'écran « Pistes » : `npm run chantiers -- chemin/chantiers.json`, avec les mêmes variables que le serveur. À relancer à chaque nouvelle liste : le suivi des loueurs est gardé. Le fichier ne va jamais dans ce dépôt.
 - Loueurs à démarcher : `npm run prospects -- liste.csv sites.csv`. Les fichiers se complètent par SIREN et ne vont jamais dans ce dépôt.
+- Refus du démarchage : `npm run oppositions` interroge l'API Recherche d'entreprises et écarte les sociétés qui s'opposent au démarchage. À lancer après chaque liste de chantiers, et une fois par mois. Compte environ 5 entreprises par seconde. Tant qu'une société n'est pas vérifiée, l'écran l'indique.
 - Mot de passe oublié par le patron : `npm run lien -- adresse@exemple.fr`, avec les mêmes variables que le serveur.
 
 ## Relier une bascule

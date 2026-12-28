@@ -206,6 +206,8 @@ CREATE TABLE prospects (
 ) STRICT;
 -- Liste d'opposition : on ne garde que de quoi reconnaître l'entreprise.
 CREATE TABLE prospectsRefus (siren TEXT PRIMARY KEY, nom TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
+-- Ce que dit la base officielle : 1, l'entreprise refuse d'être démarchée. NULL : pas de réponse.
+CREATE TABLE oppositions (siren TEXT PRIMARY KEY, oppose INTEGER CHECK (oppose IN (0,1)), verifie INTEGER NOT NULL) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

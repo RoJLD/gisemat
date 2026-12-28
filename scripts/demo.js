@@ -6,6 +6,7 @@ import { creeServeur, configEnv } from '../src/serveur.js';
 import { joursReservables, jourDe } from '../src/metier.js';
 import { chargeChantiers } from '../src/pistes.js';
 import { chargeProspects } from '../src/prospects.js';
+import { noteOpposition } from '../src/oppositions.js';
 
 const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
 // Sur cet ordinateur, le mot de passe est connu de tous. En ligne, il faut en choisir un.
@@ -88,6 +89,8 @@ for (const texte of process.env.PROSPECTS ? process.env.PROSPECTS.split(',').map
 000000103,TRI ESSAI (FICTIF),38000,GRENOBLE,22,ETI,GROUPE FICTIF,Tri / Transit,,,,,,
 000000104,LOCATION TEST (FICTIF),63000,CLERMONT-FERRAND,6,PME,,,,,,,,
 000000105,BENNES DU LITTORAL (FICTIF),13001,MARSEILLE,12,PME,,,site lu,oui,60,,04 00 00 00 05,`]) chargeProspects(db, texte);
+// Ce que la base officielle dirait du démarchage. Le dernier reste « non vérifié ».
+if (!process.env.PROSPECTS && !process.env.CHANTIERS) for (const { siren } of db.tous('SELECT siren FROM prospects UNION SELECT siren FROM chantiers')) if (siren !== '000000104') noteOpposition(db, siren, false, Date.now());
 
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });

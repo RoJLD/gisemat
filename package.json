@@ -11,6 +11,7 @@
     "lien": "node scripts/lien.js",
     "chantiers": "node scripts/chantiers.js",
     "prospects": "node scripts/prospects.js",
+    "oppositions": "node scripts/oppositions.js",
     "operateur": "node scripts/operateur.js",
     "test": "node --test test/*.test.js"
   },

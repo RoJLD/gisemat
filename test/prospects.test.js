@@ -32,7 +32,7 @@ test('seule la plateforme voit et suit les loueurs à démarcher', async () => {
 });
 
 test('les listes se complètent par SIREN, sans mobile ni ligne inutilisable', async () => {
-  assert.deepEqual(charge(LISTE, SITES), [{ charges: 3, refuses: 0, ignores: 1 }, { charges: 1, refuses: 0, ignores: 1 }]);
+  assert.deepEqual(charge(LISTE, SITES), [{ charges: 3, refuses: 0, opposees: 0, ignores: 1 }, { charges: 1, refuses: 0, opposees: 0, ignores: 1 }]);
   const P = await voit(), p = P.prospects[0];
   assert.deepEqual(noms(P), ['PETIT', 'GRAND, ET FILS']); assert.equal(P.region, 'ara');
   assert.deepEqual([p.tel, p.email, p.site, p.ville], [null, 'contact@petit.test', 'https://petit.test/a', 'Villefranche-sur-Saône']); assert.ok(p.raisons.some(r => r.includes('200')));

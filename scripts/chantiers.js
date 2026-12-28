@@ -7,6 +7,6 @@ import { configEnv } from '../src/serveur.js';
 const db = ouvreBase(configEnv().base);
 try {
   const { charges, ignores } = chargeChantiers(db, JSON.parse(readFileSync(process.argv[2] ?? '', 'utf8')).records);
-  console.log(`${charges} chantiers chargés, ${ignores} lignes ignorées.`);
+  console.log(`${charges} chantiers chargés, ${ignores} lignes ignorées. Lance maintenant « npm run oppositions » pour écarter les entreprises qui refusent le démarchage.`);
 } catch (e) { console.error(e.message); process.exitCode = 1; }
 db.ferme();

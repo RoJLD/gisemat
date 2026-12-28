@@ -1,4 +1,5 @@
 import { situe } from './lieux.js';
+import { accord, opposee } from './oppositions.js';
 import { Refus } from './refus.js';
 
 // Les loueurs à qui proposer l'appli. Seule la plateforme les voit. L'appli classe, elle ne contacte personne.
@@ -15,27 +16,30 @@ export function rangLoueur(f) {
   const R = [
     f.bennes && [30, 'son site propose des bennes à louer'],
     f.parc >= 50 && [10, `son site annonce environ ${f.parc} bennes`],
-    f.camions >= 10 && f.camions <= 40 ? [25, `il a jusqu’à ${f.camions} camions`] : f.camions >= 5 && [15, `il a jusqu’à ${f.camions} camions`],
+    f.camions >= 10 && f.camions <= 40 ? [25, `il a jusqu’à ${f.camions} camions`] : f.camions >= 5 ? [15, `il a jusqu’à ${f.camions} camions`] : !f.camions && f.annonces >= 10 && [25, `il annonce plus de ${f.annonces} camions`],
     f.pme && (f.mere ? [10, 'c’est une PME'] : [20, 'c’est une PME, sans société dirigeante connue']),
-    f.lu && !f.outil && [15, 'aucun outil en ligne vu sur son site'],
+    f.bascule && [15, 'son site mentionne un pont-bascule'],
+    f.lu && !f.outil && !f.logiciel && [15, 'aucun outil en ligne vu sur son site'],
     f.tri && [10, 'il trie ou traite aussi des déchets'],
   ].filter(Boolean);
-  return { points: R.reduce((n, r) => n + r[0], 0), raisons: R.map(r => r[1]) };
+  // Ce qui rend un accord moins probable, montré à part.
+  const N = [f.logiciel && [-40, `il utilise déjà ${f.logiciel}`], f.groupe && [-30, 'son site le rattache à un groupe']].filter(Boolean);
+  return { points: [...R, ...N].reduce((n, r) => n + r[0], 0), raisons: R.map(r => r[1]), freins: N.map(r => r[1]) };
 }
 
 export function prospects(db, u, { vue, region, n } = {}) {
   if (!u.plateforme) throw new Refus('Tu n’as pas le droit de voir cette liste.', 403);
   const v = VUES.includes(vue) ? vue : VUES[0], r = region === 'france' || Object.hasOwn(REGIONS, region ?? '') ? region : 'ara', max = Math.min(500, Math.max(30, Number(n) || 30));
   const deps = r === 'france' ? null : REGIONS[r][1].split(' ');
-  const tous = db.tous('SELECT * FROM prospects').filter(p => !deps || deps.includes(p.cp.slice(0, 2)))
-    .map(({ faits, ...p }) => { const f = JSON.parse(faits); return { ...p, tel: f.tel ?? null, email: f.email ?? null, site: f.site ?? null, lu: !!f.lu, ...rangLoueur(f) }; });
+  const tous = db.tous('SELECT p.*, o.oppose FROM prospects p LEFT JOIN oppositions o ON o.siren=p.siren').filter(p => !deps || deps.includes(p.cp.slice(0, 2)))
+    .map(({ faits, oppose, ...p }) => { const f = JSON.parse(faits); return { ...p, accord: accord(oppose), registre: f.registre ?? null, tel: f.tel ?? null, email: f.email ?? null, site: f.site ?? null, lu: !!f.lu, ...rangLoueur(f) }; });
   const de = statut => tous.filter(p => p.statut === statut), recents = L => L.sort((a, b) => b.le - a.le);
   const L = { contacter: de('contacter').sort((a, b) => b.points - a.points || a.nom.localeCompare(b.nom, 'fr')), contactees: recents(de('contactee')), ecartees: recents(de('sans_interet')) };
   const refus = db.tous('SELECT siren, nom, le FROM prospectsRefus ORDER BY le DESC');
   return {
     vue: v, region: r, regions: Object.entries(REGIONS).map(([k, x]) => [k, x[0]]), maj: db.un('SELECT max(maj) AS maj FROM prospects').maj,
     nombres: { contacter: L.contacter.length, contactees: L.contactees.length, ecartees: L.ecartees.length + refus.length },
-    prospects: L[v].slice(0, max), reste: Math.max(0, L[v].length - max), refus: v === 'ecartees' ? refus : [],
+    prospects: L[v].slice(0, max), reste: Math.max(0, L[v].length - max), refus: v === 'ecartees' ? refus : [], registre: tous.reduce((d, p) => (p.registre > d ? p.registre : d), ''),
   };
 }
 
@@ -55,10 +59,11 @@ function lignes(texte) {
 
 /** Ce qu'on garde d'une ligne : des faits sur l'entreprise, jamais une personne ni un numéro de mobile. */
 function faits(x) {
-  const camions = Number(x.camions_max || x.camions_max_registre), parc = /centaine/.test(x.nombre_de_bennes ?? '') ? 100 : Number(x.nombre_de_bennes?.match(/\d+/)?.[0]), tel = (x.telephone ?? '').replace(/[ .]/g, ''), url = x.pages_lues?.split(' ; ')[0] ?? '';
+  const camions = Number(x.camions_max || x.camions_max_registre), annonces = Number(x.camions_selon_le_site?.match(/^plus de (\d+)$/)?.[1]), groupe = x.groupe && !/famil|indépendant/i.test(x.groupe), parc = /centaine/.test(x.nombre_de_bennes ?? '') ? 100 : Number(x.nombre_de_bennes?.match(/\d+/)?.[0]), tel = (x.telephone ?? '').replace(/[ .]/g, ''), url = x.pages_lues?.split(' ; ')[0] ?? '';
   const f = {
-    camions: camions || null, pme: x.categorie_insee ? x.categorie_insee === 'PME' : null, mere: 'dirigeant_societe' in x ? !!x.dirigeant_societe : null,
+    camions: camions || null, annonces: annonces || null, pme: x.categorie_insee ? x.categorie_insee === 'PME' : null, mere: 'dirigeant_societe' in x ? !!x.dirigeant_societe : null,
     lu: x.lecture === 'site lu' || null, bennes: x.loue_des_bennes ? x.loue_des_bennes === 'oui' : null, parc: parc || null, outil: x.lecture === 'site lu' ? !!x.outil_en_ligne && !/^(devis par )?formulaire$/.test(x.outil_en_ligne) : null,
+    groupe: groupe || null, bascule: x.pont_bascule === 'oui' || null, logiciel: x.logiciel || null, registre: /^\d{4}-\d{2}-\d{2}$/.test(x.date_registre ?? '') ? x.date_registre : null,
     tri: x.tri_ou_decheterie || /tri|déchèterie|recyclage|transit/i.test(x.installations_ademe ?? '') ? true : null,
     tel: /^0[1-589]\d{8}$/.test(tel) ? tel.replace(/(\d\d)(?=\d)/g, '$1 ') : null, email: /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(x.email_generique ?? '') ? x.email_generique : null, site: /^https?:\/\//.test(url) ? url : null,
   };
@@ -67,7 +72,7 @@ function faits(x) {
 
 /** Ajoute ou complète des loueurs. Plusieurs listes se complètent par SIREN. Le suivi reste, et une entreprise qui a refusé ne revient pas. */
 export function chargeProspects(db, texte, t = Date.now()) {
-  const L = lignes(texte), bilan = { charges: 0, refuses: 0, ignores: 0 };
+  const L = lignes(texte), bilan = { charges: 0, refuses: 0, opposees: 0, ignores: 0 };
   if (!L.length || !('siren' in L[0]) || !('nom' in L[0])) throw new Refus('Ce fichier n’est pas une liste d’entreprises avec les colonnes « siren » et « nom ».');
   db.transaction(() => {
     // Sans nouvelle depuis 3 ans, on ne garde pas une entreprise.
@@ -75,6 +80,7 @@ export function chargeProspects(db, texte, t = Date.now()) {
     for (const x of L) {
       if (!/^\d{9}$/.test(x.siren) || !x.nom) { bilan.ignores++; continue; }
       if (db.un('SELECT 1 FROM prospectsRefus WHERE siren=?', x.siren)) { bilan.refuses++; continue; }
+      if (opposee(db, x.siren) && !db.un("SELECT 1 FROM prospects WHERE siren=? AND statut<>'contacter'", x.siren)) { bilan.opposees++; continue; }
       const deja = db.un('SELECT cp, faits FROM prospects WHERE siren=?', x.siren), cp = /^\d{5}$/.test(x.cp ?? '') ? x.cp : '';
       if (!deja && !cp) { bilan.ignores++; continue; }
       const f = JSON.stringify({ ...(deja && JSON.parse(deja.faits)), ...faits(x) });

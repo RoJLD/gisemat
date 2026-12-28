@@ -6,10 +6,12 @@ export const nb = n => Number(n).toLocaleString('fr-FR');
 const taille = c => (!c.taille ? '' : c.type === 'logements' ? `, ${nb(c.taille)} logement${c.taille > 1 ? 's' : ''}` : c.type === 'locaux' ? `, ${nb(c.taille)}\u00a0m²` : '');
 export const fiche = siren => `<a href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(siren)}" target="_blank" rel="noopener noreferrer">Fiche publique de l’entreprise</a>`;
 
+/** Ce que dit la base officielle sur le démarchage de cette entreprise. */
+export const demarchage = c => (c.accord === null ? '<p>Refus du démarchage : non vérifié</p>' : c.accord ? '' : '<p class="alerte">Elle refuse le démarchage : ne la relance pas.</p>');
 function piste(S, c) {
   const P = S.P, gestes = { contacter: bouton('pisteContactee', c.ref, 'Je l’ai contactée', 'fort') + bouton('pisteSansInteret', c.ref, 'Sans intérêt'), contactees: bouton('pisteContactee', c.ref, 'Modifier la note') + bouton('pisteRemettre', c.ref, 'Remettre à contacter'), ecartees: bouton('pisteRemettre', c.ref, 'Remettre à contacter') }[P.vue];
   return `<li><div><h2>${P.types[c.type]}${taille(c)}</h2><p>${c.adresse ? esc(c.adresse) + ', ' : ''}${esc(c.ville)}${c.distance === null ? '' : ` · à ${c.distance < 1 ? 'moins de 1' : c.distance}\u00a0km`}</p></div>
-<div><p><strong>${esc(c.nom)}</strong></p><p>${fiche(c.siren)}</p></div>
+<div><p><strong>${esc(c.nom)}</strong></p><p>${fiche(c.siren)}</p>${demarchage(c)}</div>
 <p class="discret">${P.vue === 'contacter' && c.raisons.length ? `<strong>Pourquoi ici :</strong> ${c.raisons.join(', ')}.<br>` : ''}Permis accordé le ${jour(c.accorde)}${c.commence ? `, chantier commencé le ${jour(c.commence)}` : ''}.${c.le ? `<br>${P.vue === 'contactees' ? 'Contactée' : 'Écartée'} le ${jour(c.le)}.` : ''}</p>
 ${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}<div class="rang">${gestes}${P.vue === 'ecartees' ? '' : bouton('pisteRefus', c.ref, 'L’entreprise refuse', 'lien')}</div></li>`;
 }
@@ -26,7 +28,7 @@ export function vuePistes(S) {
 ${P.vue === 'ecartees' && P.refus.length ? `<section><h2>Ne plus contacter</h2><ul class="pistes">${P.refus.map(r => `<li><p><strong>${esc(r.nom)}</strong></p><p class="discret">Refus noté le ${jour(r.le)}. Aucun de ses chantiers ne t’est proposé.</p><div class="rang">${bouton('leverRefus', r.siren, 'Annuler ce refus')}</div></li>`).join('')}</ul></section>` : ''}
 ${P.pistes.length ? `${P.vue === 'ecartees' ? '<h2>Sans intérêt</h2>' : ''}<ul class="pistes">${P.pistes.map(c => piste(S, c)).join('')}</ul>` : P.vue === 'ecartees' && P.refus.length ? '' : `<p>${vide}</p>`}
 ${P.reste ? `<div>${bouton('pistesPlus', '', `Voir la suite (${nb(P.reste)})`)}</div>` : ''}
-${P.maj ? `<p class="discret">Source : permis de construire et de démolir publics (SDES, Sitadel), liste chargée le ${jour(P.maj)}. Le nom est celui du maître d’ouvrage : demande-lui quelle entreprise commande les bennes. L’appli n’envoie aucun message, et personne d’autre que ton entreprise ne voit ton suivi.</p>` : ''}`;
+${P.maj ? `<p class="discret">Source : permis de construire et de démolir publics (SDES, Sitadel), liste chargée le ${jour(P.maj)}. Le nom est celui du maître d’ouvrage : demande-lui quelle entreprise commande les bennes. Les entreprises qui refusent le démarchage dans la base Sirene (Insee) sont écartées. L’appli n’envoie aucun message, et personne d’autre que ton entreprise ne voit ton suivi.</p>` : ''}`;
 }
 
 export const dialoguesPistes = {

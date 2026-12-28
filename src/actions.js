@@ -4,9 +4,11 @@ import { texte, courriel } from './comptes.js';
 import { droitsDe, ROLES } from './droits.js';
 import { voitCommande, executant } from './visible.js';
 import * as P from './positions.js';
+import { opposee } from './oppositions.js';
 import { suitPistes, TYPES, RAYONS } from './pistes.js';
 import * as m from './metier.js';
 
+const OPPOSEE = 'Cette entreprise refuse le démarchage dans la base officielle des entreprises.';
 const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
 const parmi = (v, liste, quoi) => { if (!liste.includes(v)) throw new Refus(`Choisis ${quoi}.`); return v; };
 const entier = (v, min, max, quoi) => { if (!Number.isInteger(v) || v < min || v > max) throw new Refus(`Vérifie ${quoi}.`); return v; };
@@ -480,6 +482,7 @@ export function actions(db, comptes, bascule, positions) {
     }],
     suivrePiste: [pisteur, (x, d) => {
       const c = piste(x, d.ref), statut = parmi(d.statut, ['contacter', 'contactee', 'sans_interet'], 'le suivi');
+      if (statut === 'contactee' && opposee(db, c.siren) && !db.un("SELECT 1 FROM pistes WHERE loueur=? AND chantier=? AND statut='contactee'", x.u.organisation, c.ref)) throw new Refus(OPPOSEE, 409);
       if (statut === 'contacter') { db.fait('DELETE FROM pistes WHERE loueur=? AND chantier=?', x.u.organisation, c.ref); return; }
       db.fait('INSERT INTO pistes VALUES (?,?,?,?,?) ON CONFLICT (loueur, chantier) DO UPDATE SET statut=excluded.statut, note=excluded.note, le=CASE WHEN statut=excluded.statut THEN le ELSE excluded.le END', x.u.organisation, c.ref, statut, libre(d.note, 500), x.t);
     }],
@@ -493,6 +496,7 @@ export function actions(db, comptes, bascule, positions) {
     // ---- Loueurs à démarcher : la plateforme seulement. Rien n'est envoyé.
     suivreProspect: [plateforme, (x, d) => {
       const p = prospect(d.siren), statut = parmi(d.statut, ['contacter', 'contactee', 'sans_interet'], 'le suivi');
+      if (statut !== p.statut && statut !== 'sans_interet' && opposee(db, p.siren)) throw new Refus(OPPOSEE, 409);
       db.fait('UPDATE prospects SET statut=?, note=?, le=? WHERE siren=?', statut, statut === 'contacter' ? '' : libre(d.note, 500), statut === 'contacter' ? null : p.statut === statut ? p.le : x.t, p.siren);
     }],
     refusProspect: [plateforme, (x, d) => {
