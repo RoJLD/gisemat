@@ -157,6 +157,8 @@ const mois = jourDe(Date.now()).slice(0, 7);
 for (const par of ['camion', 'benne']) fais(plateforme, 'fixerAbonnement', { par, ...EXEMPLES.grilles[par] });
  fais(plateforme, 'fixerCommissionConfreres', { taux: EXEMPLES.taux }); fais(plateforme, 'abonner', { id: patron.organisation, depuis: mois });
 fais(patron, 'noterFacturation', { raison: 'Bennes du Rhône (fictif)', siren: '000000000', adresse: '1 chemin du Dépôt, 69200 Vénissieux', tva: '' });
+// Le deuxième loueur a un prix convenu, inventé lui aussi.
+fais(plateforme, 'abonner', { id: patron2.organisation, depuis: mois }); fais(plateforme, 'convenirPrix', { id: patron2.organisation, prix: 29, depuis: mois });
 // Deux commandes confiées et pesées : l'une le mois dernier, l'autre cette semaine.
 for (const [t, prix] of [[Date.parse(mois + '-01T10:00:00Z') - 6 * J, 260], [Date.now() - 4 * J, 310]]) {
   const alix = parMail('siege@demo.test');
