@@ -275,6 +275,10 @@ CREATE TABLE verifications (
   statut TEXT NOT NULL DEFAULT 'attente' CHECK (statut IN ('attente','code','refuse')), hash TEXT, expire INTEGER, contact TEXT, motif TEXT, le INTEGER NOT NULL
 ) STRICT;
 `, `
+-- File d'attente : la commande attend une benne entre jour et fileMax, le dernier jour accepté par le client. Vide : elle a une date précise.
+ALTER TABLE commandes ADD COLUMN fileMax TEXT;
+CREATE INDEX commandesEnFile ON commandes(prestataire) WHERE fileMax IS NOT NULL;
+`, `
 -- Chaque correction d'une commande, d'une pose ou d'une pesée. On ajoute, on ne modifie ni n'efface jamais.
 CREATE TABLE corrections (
   id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), organisation TEXT NOT NULL REFERENCES organisations(id), utilisateur TEXT NOT NULL REFERENCES utilisateurs(id),
