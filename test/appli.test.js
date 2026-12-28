@@ -110,6 +110,9 @@ test('un échange pose la vide et reprend la pleine en un arrêt', async () => {
   assert.equal((await chauffeur.agit('enlever', { id, num: 'B-101', numVide: 'B-101' })).code, 400);
   assert.equal((await chauffeur.agit('enlever', { id, num: 'B-101', numVide: 'B-103' })).code, 200);
   assert.deepEqual((await patron.etat()).commandes.map(c => c.statut + ' ' + c.num).sort(), ['enlevee B-101', 'posee B-103']);
+  // La première pose, puis l'échange : l'enlèvement et la pose de la vide ne comptent qu'une fois.
+  assert.equal((await chauffeur.etat()).arretsFaits, 2);
+  assert.equal((await chef.etat()).arretsFaits, undefined);
 });
 
 test('proposer une autre date', async () => {

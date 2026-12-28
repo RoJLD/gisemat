@@ -19,9 +19,9 @@ Ouvre l'adresse affichée. La démo utilise une entreprise fictive avec un compt
 
 Le scan demande `localhost` ou une adresse en `https` : sur un téléphone, il faut donc une version en ligne.
 
-## Changer le nom
+## Changer la marque
 
-Le nom est dans `src/marque.js`, les logos et icônes dans `public/`.
+Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, les logos et les icônes à côté, sous les mêmes noms de fichiers. `barre` colore la barre du haut, le texte et les boutons principaux. `pleine` veut dire « benne pleine » et ne sert à rien d'autre. Un test vérifie que le blanc reste lisible sur ces deux couleurs.
 
 ## Ce que fait le MVP
 

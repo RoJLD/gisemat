@@ -2,7 +2,7 @@ import { appel, envoieFichier, creeFile, applique, SansReseau } from './reseau.j
 import * as Photos from './photos.js';
 import { monte, recadre, zoome } from './carte.js';
 import { scanne } from './scan.js';
-import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, lignesReleve } from './vues.js';
+import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, lignesReleve, arretEnCours } from './vues.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
@@ -20,11 +20,13 @@ function dessine() {
   if (!L.some(o => o[0] === S.vue) && !(estOuvert(S, S.vue))) S.vue = L[0][0];
   const f = document.activeElement?.id, ouverts = [...document.querySelectorAll('details')].filter(d => d.open).map(d => d.id);
   const envoi = S.attente.filter(a => !a.erreur), echecs = S.attente.filter(a => a.erreur);
-  app.innerHTML = `<div class="cadre"><aside><img src="/logo-negatif.svg" alt="__NOM__"><nav aria-label="Principal">${L.map(([k, n, b]) => `<button id="nav-${k}" data-a="va" data-v="${k}" ${k === S.vue ? 'aria-current="page"' : ''}>${n}<span>${b || ''}</span></button>`).join('')}</nav>
-<div id="qui"><span>${esc(S.E.moi.nom)}<br>${S.E.entreprises?.filter(x => x.accepte).length > 1 ? `<select id="chez" aria-label="Prestataire">${S.E.entreprises.filter(x => x.accepte).map(x => `<option value="${x.id}" ${x.id === S.E.moi.chez ? 'selected' : ''}>Chez ${esc(x.nom)}</option>`).join('')}</select>` : esc(S.E.moi.nomClient ?? S.E.moi.entreprise)}</span><button data-a="sortir">Quitter</button></div></aside><main>
+  const seul = L.length === 1, prenom = esc(S.E.moi.nom.split(/[ ,]/)[0]);
+  app.innerHTML = `<header class="barre ${S.menu ? 'ouvert' : ''}">${S.vue === 'tournee' ? `<strong class="ici" aria-hidden="true">${arretEnCours(S).titre}</strong>` : ''}<img src="/logo-negatif.svg" alt="__NOM__"><button id="b-menu" data-a="menu" aria-expanded="${!!S.menu}">${seul ? prenom : 'Menu'}</button>
+<div class="menu"><nav aria-label="Principal">${L.map(([k, n, b]) => `<button id="nav-${k}" data-a="va" data-v="${k}" ${k === S.vue ? 'aria-current="page"' : ''}>${n}${b ? `<sup>${b}</sup>` : ''}</button>`).join('')}</nav>
+<div id="qui"><span>${prenom}${S.E.entreprises?.filter(x => x.accepte).length > 1 ? '' : `<small>${esc(S.E.moi.nomClient ?? S.E.moi.entreprise)}</small>`}</span>${S.E.entreprises?.filter(x => x.accepte).length > 1 ? `<select id="chez" aria-label="Prestataire">${S.E.entreprises.filter(x => x.accepte).map(x => `<option value="${x.id}" ${x.id === S.E.moi.chez ? 'selected' : ''}>Chez ${esc(x.nom)}</option>`).join('')}</select>` : ''}<button data-a="sortir">Quitter</button></div></div></header><main class="v-${S.vue}">
 ${S.horsLigne ? `<p class="alerte ecran"><strong>Sans réseau.</strong> Tu vois les dernières données reçues${envoi.length ? `. ${envoi.length > 1 ? envoi.length + ' actions partiront' : 'Une action partira'} dès que tu captes` : ''}.</p>` : envoi.length ? `<p class="alerte ecran">${envoi.length > 1 ? envoi.length + ' actions en cours' : 'Une action en cours'} d’envoi.</p>` : ''}
 ${echecs.map(a => `<div class="alerte rang bords ecran"><span><strong>À revoir : ${esc(a.libelle)}</strong><br>${esc(a.erreur)}</span><button data-a="oublie" data-v="${a.op}">J’ai compris</button></div>`).join('')}
-${(S.E.entreprises ?? []).filter(x => !x.accepte).map(x => `<div class="alerte rang bords ecran"><span><strong>${esc(x.nom)}</strong> te propose de commander chez eux.</span><span class="rang"><button class="fort" data-a="acces" data-v="${x.id}" data-k="oui">Accepter</button><button data-a="acces" data-v="${x.id}" data-k="non">Refuser</button></span></div>`).join('')}${S.photos.length ? `<p class="alerte ecran">${S.photos.length > 1 ? S.photos.length + ' photos partiront' : 'Une photo partira'} dès que tu captes.</p>` : ''}${S.E.suspendu ? `<p class="alerte ecran"><strong>Compte suspendu :</strong> les nouvelles commandes sont fermées.${S.E.suspendu === true ? '' : ' ' + esc(S.E.suspendu)}</p>` : ''}${VUES[S.vue](S)}</main></div>`;
+${(S.E.entreprises ?? []).filter(x => !x.accepte).map(x => `<div class="alerte rang bords ecran"><span><strong>${esc(x.nom)}</strong> te propose de commander chez eux.</span><span class="rang"><button class="fort" data-a="acces" data-v="${x.id}" data-k="oui">Accepter</button><button data-a="acces" data-v="${x.id}" data-k="non">Refuser</button></span></div>`).join('')}${S.photos.length ? `<p class="alerte ecran">${S.photos.length > 1 ? S.photos.length + ' photos partiront' : 'Une photo partira'} dès que tu captes.</p>` : ''}${S.E.suspendu ? `<p class="alerte ecran"><strong>Compte suspendu :</strong> les nouvelles commandes sont fermées.${S.E.suspendu === true ? '' : ' ' + esc(S.E.suspendu)}</p>` : ''}${VUES[S.vue](S)}</main>`;
   for (const id of ouverts) if (id && $(id)) $(id).open = true;
   if (f && $(f)) $(f).focus({ preventScroll: true });
   if (S.vue === 'carte') monte(S, esc);
@@ -66,7 +68,7 @@ dlg.addEventListener('close', () => { eteint?.(); eteint = null; if (attend) des
 
 const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id);
 const vide = (...ids) => { for (const id of ids) delete S.V[id]; };
-const va = v => { S.vue = v; if (v === 'commander') planning().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
+const va = v => { S.vue = v; S.menu = false; if (v === 'commander') planning().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
 const verifieBenne = (num, vol) => {
   const b = S.E.bennes?.find(b => cle(b.num) === cle(num));
   if (!cle(num)) return 'Scanne ou tape le numéro de la benne.';
@@ -74,6 +76,14 @@ const verifieBenne = (num, vol) => {
   if (vol && b && b.vol !== vol) return `La benne ${b.num} fait ${b.vol} m³, il faut ${vol} m³.`;
   return null;
 };
+/** Une benne scannée ou tapée pour l'arrêt en cours. v : n-<commande> pour la benne de l'arrêt, x-<commande> pour la vide de l'échange. */
+const lue = (v, num) => {
+  const c = par(v.slice(2)), pose = c.statut === 'acceptee', vol = v[0] === 'x' ? S.commandes.find(x => x.echangeDe === c.id && x.statut === 'acceptee')?.vol : pose && c.vol;
+  const e = verifieBenne(num, vol) ?? (v[0] === 'n' && !pose && cle(num) !== cle(c.num) ? `Ce chantier a la benne ${c.num}, pas ${num}.` : null);
+  if (e) { dit(e); return; }
+  S.V[v] = S.E.bennes?.find(b => cle(b.num) === cle(num))?.num ?? num; vide('t-' + v); dessine(); dit('Benne ' + S.V[v] + ' lue.');
+};
+const taper = v => { S.V['t-' + v] ??= ''; dessine(); $('t-' + v)?.focus(); };
 const cle = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const passage = () => { const [jour, i] = (val('d-date') || '|').split('|'); return { jour, creneau: Number(i) }; };
 
@@ -85,6 +95,7 @@ async function copieTable(T) {
 }
 
 const A = {
+  menu: () => { S.menu = !S.menu; dessine(); },
   va,
   mode: v => { S.entree = v; dessine(); },
   async sortir() {
@@ -138,7 +149,13 @@ const A = {
   },
   regler_pb: v => agit('reglerProblemes', { id: v }, 'Problème réglé', 'Problème réglé.'),
 
+  commande: v => ouvre(dialogues.commande(S, par(v))),
+
   // Terrain
+  arret: v => { S.arret = v; dessine(); scrollTo(0, 0); },
+  taper,
+  valider: v => lue(v, val('t-' + v)),
+  relire: v => { vide(v); dessine(); },
   partir: v => agit('partir', { id: v }, 'Départ vers ' + par(v).adresse, 'Le client voit que tu es en route.'),
   async poser(v) {
     const c = par(v), num = val('n-' + v), e = verifieBenne(num, c.vol);
@@ -169,9 +186,9 @@ const A = {
   async scan(v) {
     ouvre(dialogues.scan());
     try {
-      const arrete = await scanne($('video'), n => { if (!n) return; S.V[v] = n; dlg.close(); if ($(v)) $(v).value = n; dit('Benne ' + n + ' lue.'); }, dit);
+      const arrete = await scanne($('video'), n => { if (!n) return; dlg.close(); lue(v, n); }, dit);
       if (dlg.open && $('video')) eteint = arrete; else arrete();
-    } catch (e) { dlg.close(); dit(e.message); $(v)?.focus(); }
+    } catch (e) { dlg.close(); taper(v); dit(e.message); }
   },
   main: v => { S.V['main-' + v] = '1'; dessine(); $('kg-' + v)?.focus(); },
   async cleBascule() { const r = await agit('brancherBascule', {}, 'Bascule'); if (r) ouvre(dialogues.cle(r.secret)); },

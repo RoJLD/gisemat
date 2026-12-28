@@ -50,6 +50,12 @@ export function etat(db, u, t = Date.now()) {
   const occupees = new Map(p.commandes.filter(m.occupe).map(c => [c.benne, c.statut]));
   // Le chauffeur a besoin des numéros pour vérifier un scan sans réseau.
   if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre') }));
+  // Un échange, une pose et un enlèvement au même endroit, compte pour un seul arrêt.
+  if (d.camions) {
+    const jour = m.jourDe(t), T = db.tous('SELECT id, poseLe, enleveLe, echangeDe FROM commandes WHERE prestataire=? AND (poseLe>? OR enleveLe>?)', u.prestataire, t - 2 * 864e5, t - 2 * 864e5), le = x => x && m.jourDe(x) === jour;
+    const enleves = new Set(T.filter(c => le(c.enleveLe)).map(c => c.id));
+    r.arretsFaits = enleves.size + T.filter(c => le(c.poseLe) && !enleves.has(c.echangeDe)).length;
+  }
   if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT id, nom FROM clients WHERE prestataire=? ORDER BY nom COLLATE NOCASE', u.prestataire);
   if (d.commandes) r.sms = db.tous('SELECT s.id, s.texte, s.vers, s.statut, s.cree, c.ref FROM sms s JOIN commandes c ON c.id=s.commande WHERE s.prestataire=? ORDER BY s.id DESC LIMIT 50', u.prestataire);
   if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', u.prestataire);
