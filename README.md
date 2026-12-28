@@ -41,6 +41,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Acheter :** le simulateur part de l'activité des 90 derniers jours et dit ce qui bloque, les bennes, les camions ou la demande. Il compare l'achat de bennes, de camions ou des deux, avec le gain par mois et le délai de remboursement. Réservé à ceux qui voient les finances. Rien n'est enregistré.
 - **Racheter une exploitation :** à partir d'un SIREN, l'appli réunit les comptes publiés, les installations classées, la parcelle et l'urbanisme, et liste ce qui peut bloquer la vente. L'export comptable du vendeur (FEC) est lu sur l'appareil, sans être envoyé : seuls les totaux sont gardés. La simulation compare trois scénarios de fusion avec l'exploitation laissée seule. Visible du patron et du responsable financier de ce loueur seulement. `REGISTRES=0` coupe la lecture des registres.
 - **Ventes à surveiller :** les entreprises du déchet en redressement ou en liquidation autour du dépôt, d'après les annonces légales, classées avec la raison du rang. Le loueur ajoute aussi les ventes qu'il trouve ailleurs, vues de lui seul. Des prix de ventes passées servent de repère. L'appli ne met pas en relation et ne négocie pas.
+- **Loueurs à démarcher :** réservé à la plateforme. Les entreprises à qui proposer l'appli, par région, classées avec la raison du rang. Même suivi que les pistes. Après un refus, seuls le nom, le SIREN et la date sont gardés, et l'entreprise ne revient pas.
 - **Photos :** réduites sur le téléphone, sans position GPS, gardées jusqu’au retour du réseau. Elles sont stockées dans la base : 3 Mo et 20 photos par commande au plus.
 - **Aide et support :** les demandes ne sont lues que par leur auteur et la plateforme.
 - **Carte en direct :** les bennes sont placées par leur traceur, sinon à l’endroit de la pose, sinon à l’adresse exacte. Une benne qui s’éloigne de plus de 300 m sans camion en route, ou un traceur muet depuis 48 h, est signalé. Le fond vient du Plan IGN et les adresses de la Base Adresse Nationale : l’IGN reçoit le texte des adresses et la zone affichée. `GEOCODAGE=0` coupe la recherche d’adresses.
@@ -76,6 +77,8 @@ Copie `.env.example` en `.env`, puis lance `node --env-file=.env src/serveur.js`
 - Accès à la vue de la plateforme : `npm run operateur -- adresse@exemple.fr "Prénom Nom"`.
 - Liste des chantiers de l'écran « Pistes » : `npm run chantiers -- chemin/chantiers.json`, avec les mêmes variables que le serveur. À relancer à chaque nouvelle liste : le suivi des loueurs est gardé. Le fichier ne va jamais dans ce dépôt.
 - Liste de l'écran « Ventes à surveiller » : `npm run ventes -- 01,03,07,15,26,38,42,43,63,69,73,74 [ventes-passees.csv…]`, à relancer chaque semaine. Le premier argument donne les départements à surveiller. Les fichiers facultatifs sont ceux des [cessions de fonds de commerce](https://www.data.gouv.fr/) (Licence Ouverte), à ne pas mettre dans ce dépôt.
+- Loueurs à démarcher : `npm run prospects -- liste.csv sites.csv`. Les fichiers se complètent par SIREN et ne vont jamais dans ce dépôt.
+- Refus du démarchage : `npm run oppositions` interroge l'API Recherche d'entreprises et écarte les sociétés qui s'opposent au démarchage. À lancer après chaque liste de chantiers, et une fois par mois. Compte environ 5 entreprises par seconde. Tant qu'une société n'est pas vérifiée, l'écran l'indique.
 - Mot de passe oublié par le patron : `npm run lien -- adresse@exemple.fr`, avec les mêmes variables que le serveur.
 
 ## Relier une bascule
@@ -101,6 +104,8 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/achat.js`, `public/calcul-achat.js` | Simulateur d'achat : mesures de l'activité, puis calcul |
 | `src/cibles.js`, `public/calcul-rachat.js`, `public/fec.js` | Rachat : registres publics et points bloquants, simulation, lecture de l'export comptable |
 | `src/ventes.js`, `scripts/ventes.js` | Ventes à surveiller : lecture des annonces légales, classement, suivi |
+| `src/prospects.js` | Loueurs à démarcher : chargement et classement |
+| `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |
 

@@ -18,6 +18,7 @@ import { pistes } from './pistes.js';
 import { ventes } from './ventes.js';
 import { mesures } from './achat.js';
 import { cibles, creeCibles } from './cibles.js';
+import { prospects } from './prospects.js';
 import { sauvegarde } from './sauvegarde.js';
 import { Refus } from './refus.js';
 import { NOM, DOSSIER, habille } from './marque.js';
@@ -82,6 +83,7 @@ export function creeServeur(config) {
     'GET /api/cibles': req => ({ corps: cibles(db, connecte(req)) }),
     // Le compte est relu après la recherche : il a pu être fermé pendant ce temps.
     'POST /api/cible': async req => { X.verifie(connecte(req)); const o = await corps(req); return { corps: await X.cherche(connecte(req), o, () => connecte(req)) }; },
+    'GET /api/prospects': (req, url) => ({ corps: prospects(db, connecte(req), { vue: url.searchParams.get('vue'), region: url.searchParams.get('region'), n: url.searchParams.get('n') }) }),
     'POST /api/action': async req => {
       connecte(req);
       // Le compte est relu après l'envoi : il a pu être fermé pendant ce temps.
