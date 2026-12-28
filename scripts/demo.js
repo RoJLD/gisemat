@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { creeServeur, configEnv } from '../src/serveur.js';
 import { joursReservables, jourDe } from '../src/metier.js';
+import { stock } from '../src/actions.js';
 import { chargeChantiers } from '../src/pistes.js';
 import { garde } from '../src/cibles.js';
 import { chargeVentes } from '../src/ventes.js';
@@ -63,7 +64,7 @@ const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now()
 fais(patron, 'reglerRegistre', { raison: 'BENNES DU RHONE (FICTIF)', siret: '00000003400009', adresse: '1 chemin du Dépôt, 69200 Vénissieux', recepisse: 'FICTIF-0001', traitement: 'R13' }, t0);
 // Deux exutoires inventés. Une benne a été vidée dans l'un d'eux, sans repasser par le dépôt.
 const exutoire = fais(patron, 'enregistrerExutoire', { nom: 'Centre de tri Exemple (fictif)', siret: '00000002600005', adresse: '3 rue Fictive, 69800 Saint-Priest', traitements: { bois: { code: 'R3' }, cartons: { code: 'R3' }, metaux: { code: 'R4' }, melange: { code: 'R12', final: 'valorisation' } } }, t0).id;
-fais(patron, 'enregistrerExutoire', { nom: 'Carrière Modèle (fictif)', adresse: '9 chemin Fictif, 69360 Ternay', traitements: { gravats: { code: 'R5' } } }, t0);
+const carriere = fais(patron, 'enregistrerExutoire', { nom: 'Carrière Modèle (fictif)', adresse: '9 chemin Fictif, 69360 Ternay', traitements: { gravats: { code: 'R5' } } }, t0).id;
 const f = commande(Date.now() - 12 * J, { dechet: 'cartons', vol: 15 }); conduit('chauffeur', 0, Date.now() - 11 * J); pose(f, 'B-302', Date.now() - 11 * J); enl(f, Date.now() - 10 * J); conduit('chauffeur', 0, Date.now() - 9 * J); fais(gens.chauffeur, 'enlever', { id: f, num: 'B-302' }, Date.now() - 9 * J); fais(gens.chauffeur, 'viderExutoire', { id: f, exutoire, plein: 13900, vide: 12000, ticket: 'EX-0001', constate: 'cartons', bonEtat: true }, Date.now() - 9 * J);
 conduit('chauffeur', 0, Date.now() - 36e5);
 const d = commande(Date.now() - 6 * J, { dechet: 'cartons', vol: 30, adresse: '8 allée Modèle, 69100 Villeurbanne' }); pose(d, 'B-401', Date.now() - 5 * J); enl(d, Date.now() - 2 * J); fais(gens.chauffeur, 'enlever', { id: d, num: 'B-401' }, Date.now() - 36e5);
@@ -100,7 +101,7 @@ db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Platefor
 await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
 const plateforme = parMail('plateforme@demo.test');
 fais(gens.siege, 'demanderVerification', { siren: '000000018' });
-await comptes.reprend(jetonSiege, { mdp: MDP, code: fais(plateforme, 'codeIdentite', { id: gens.siege.id, contact: '04 00 00 00 10, site de l’entreprise (fictif)' }).codeIdentite });
+await comptes.reprend(jetonSiege, { mdp: MDP, code: fais(plateforme, 'codeIdentite', { id: gens.siege.id, siren: db.un('SELECT siren FROM verifications WHERE utilisateur=?', gens.siege.id).siren, contact: '04 00 00 00 10, site de l’entreprise (fictif)' }).codeIdentite });
 const siege = parMail('siege@demo.test'), retour = fais(siege, 'inviter', { nom: 'Sacha, chef de chantier', email: 'chef@demo.test', profils: ['chef'] });
 await comptes.utiliseLien({ jeton: retour.lien.split('/').at(-1), mdp: MDP }, 'demo');
 const { codeLoueur } = fais(siege, 'creerCode', {});
@@ -180,4 +181,13 @@ lot(patron2, { sens: 'recherche', objet: 'benne', vol: 15, nombre: 3, ville: '13
 const reserve = lot(patron, { dechet: 'gravats', kg: 20000, ville: '69200 Vénissieux', prix: 120 });
 lot(patron, { dechet: 'bois', kg: 4000, ville: '69200 Vénissieux', prix: 0 });
 fais(recyclerie, 'reserverLot', { id: reserve, tel: '04 00 00 00 11' });
+// Le dépôt fait partir une part de ce qu'il a reçu : vers deux sites connus, et vers un acheteur dont on ne sait rien.
+{ const S = stock(db, patron.organisation), part = (dechet, taux, d) => { const kg = Math.floor((S[dechet].reste - (S[dechet].annonce ?? 0)) * taux / 100) * 100; if (kg > 0) fais(patron, 'sortirMatiere', { dechet, kg, ...d }); };
+  part('gravats', 0.7, { exutoire: carriere, ticket: 'CA-0001' }); part('bois', 0.5, { exutoire, ticket: 'EX-0002' }); part('melange', 0.4, { vers: 'Acheteur Exemple (fictif)' }); }
+// Ce matin, un camion est venu pour rien : personne n'a ouvert le portail. La photo est une image vide.
+{ const c = db.un("SELECT id FROM commandes WHERE statut='acceptee' AND prestataire=? AND confieA IS NULL ORDER BY cree", patron.organisation), photo = randomUUID(), le = Date.now() - 3 * 36e5;
+  if (c) { db.fait('UPDATE commandes SET cree=min(cree, ?) WHERE id=?', le - J, c.id); fais(gens.chauffeur, 'signaler', { id: c.id, type: 'Accès impossible', note: 'Portail fermé, personne ne répond', passage: { photo } }, le);
+    db.ajoute('photos', { id: photo, commande: c.id, moment: 'Problème', contenu: Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==', 'base64'), par: 'Dominique, chauffeur', le }); } }
+// Un passant a scanné l'étiquette de B-201, posée chez BTP Exemple.
+{ const x = db.un("SELECT c.id, b.id AS benne FROM commandes c JOIN bennes b ON b.id=c.benne WHERE b.num='B-201' AND c.statut='posee'"); if (x) db.ajoute('signalements', { benne: x.benne, commande: x.id, nom: 'Gardien (fictif)', note: 'Pleine à ras bord', le: Date.now() - 2 * 36e5 }); }
 serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'siege2', 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));

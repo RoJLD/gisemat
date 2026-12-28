@@ -22,7 +22,7 @@ export const passager = e => e instanceof SansReseau || e.code >= 500 || e.code 
 export function creeFile(utilisateur, role) {
   const cle = 'uw-file-' + utilisateur, lit = () => JSON.parse(localStorage.getItem(cle) ?? '[]');
   const ecrit = L => (L.length ? localStorage.setItem(cle, JSON.stringify(L)) : localStorage.removeItem(cle));
-  const envoie = ({ op, type, donnees, faitLe, role }) => appel('POST', '/api/action', { op, type, donnees, faitLe, role });
+  const envoie = ({ op, type, donnees, faitLe, role }) => appel('POST', '/api/action', { op, type, donnees, faitLe, role, utilisateur });
   // Tant qu'on n'a pas de réponse, renvoyer la même demande garde le même numéro : elle ne sera pas faite deux fois.
   const enCours = new Map();
 

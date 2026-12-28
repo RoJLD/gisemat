@@ -86,3 +86,8 @@ test('un loueur aussi recyclerie n’a qu’un stock', async () => {
   const org = A.db.un('SELECT organisation FROM utilisateurs WHERE id=?', (await patron.etat()).moi.id).organisation; A.db.ajoute('sorties', { prestataire: org, dechet: 'bois', kg: -500, vers: 'Essai', par: 'Essai', le: Date.now() });
   assert.equal((await responsable.agit('publierLot', lot)).code, 200); assert.equal((await patron.etat()).stock.bois.annonce, 100);
 });
+
+test('changer de mot de passe garde l’activité en cours', async () => {
+  const { patron } = await double(); await passe(patron, 'recyclerie');
+  assert.equal((await patron.post('/api/mot-de-passe', { ancien: MDP, mdp: MDP + '-2' })).code, 200); assert.equal((await patron.etat()).moi.role, 'recyclerie');
+});

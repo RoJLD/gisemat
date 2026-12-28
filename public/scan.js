@@ -1,4 +1,6 @@
 // Lit l'étiquette d'une benne avec l'appareil photo, sans réseau.
+import { litEtiquette } from './etiquette.js';
+
 let jsqr;
 const chargeJsqr = () => (jsqr ??= new Promise((ok, non) => {
   const s = document.createElement('script');
@@ -32,7 +34,8 @@ export async function scanne(video, trouve, dit) {
         t.width = video.videoWidth * k; t.height = video.videoHeight * k; t.getContext('2d').drawImage(video, 0, 0, t.width, t.height);
         const s = await lit(t).catch(() => null);
         if (!actif) return;
-        if (s?.startsWith('UW:')) { arrete(); trouve(s.slice(3)); return; }
+        const e = litEtiquette(s);
+        if (e) { arrete(); trouve(e.num); return; }
         if (s) dit('Ce code n’est pas une étiquette de benne.');
       }
       setTimeout(boucle, 150);
