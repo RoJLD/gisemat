@@ -7,6 +7,7 @@ import { scanne } from './scan.js';
 import { resultatAchat, champsAchat } from './achat.js';
 import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
 import { MODELE } from './importe.js';
+import { demandeBilan, tableBilan } from './bilan.js';
 import { demande, table, csv } from './registre.js';
 import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
@@ -87,6 +88,10 @@ async function chargeHisto() {
   if (p?.trajet) return;
   try { const r = await appel('GET', `/api/${p ? 'fiche' : 'historique'}?${q}`); if (S.F.pile.at(-1) === p) { if (p) S.fiche = r; else S.H = r; } } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else { dit(e.message); if (p) S.F.pile.pop(); } }
 }
+async function chargeBilan() {
+  const lit = () => new URLSearchParams(demandeBilan(S)).toString(), q = lit();
+  try { const B = await appel('GET', '/api/bilan?' + q); if (q === lit()) S.B = B; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
+}
 /** Le registre se lit avec du réseau : il n'est jamais gardé sur le téléphone. */
 async function chargeRegistre() {
   const lit = () => new URLSearchParams(demande(S)).toString(), q = lit();
@@ -106,6 +111,7 @@ async function recharge(discret) {
     if (S.vue === 'pistes') await chargePistes();
     if (S.vue === 'achat') await chargeAchat();
     if (S.vue === 'registre') await chargeRegistre();
+    if (S.vue === 'bilan') await chargeBilan();
     if (S.vue === 'facturation') await chargeFacturation();
     if (S.vue === 'prospects') await chargeProspects();
     if (['marche', 'annonces'].includes(S.vue)) await chargeMarche();
@@ -143,7 +149,7 @@ dlg.addEventListener('close', () => { eteint?.(); eteint = null; if (attend) des
 
 const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id), chantier = ref => S.P.pistes.find(c => c.ref === ref), loueur = siren => S.R.prospects.find(c => c.siren === siren);
 const vide = (...ids) => { for (const id of ids) delete S.V[id]; };
-const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, marche: chargeMarche, annonces: chargeMarche, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation, registre: chargeRegistre }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
+const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, marche: chargeMarche, annonces: chargeMarche, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation, registre: chargeRegistre, bilan: chargeBilan }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
 const verifieBenne = (num, vol) => {
   const b = S.E.bennes?.find(b => cle(b.num) === cle(num));
   if (!cle(num)) return 'Scanne ou tape le numéro de la benne.';
@@ -401,6 +407,7 @@ const A = {
     vide('do-d-' + v); await recharge(); dit('Document déposé. Il sera contrôlé par la plateforme.');
   },
   async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, camion: val('so-c') || null, ...(val('so-x') ? { exutoire: val('so-x'), ticket: val('so-t') } : { vers: val('so-v') }) }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v', 'so-t'); dessine(); } },
+  bilanCopier: () => copieTable(tableBilan(S, S.B)),
   registreCopier: () => copieTable(table(S.G)),
   registreFichier() {
     const a = document.createElement('a'), url = URL.createObjectURL(new Blob([csv(table(S.G))], { type: 'text/csv;charset=utf-8' }));
@@ -622,6 +629,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'fa-mois') { S.V[t.id] = t.value; t.blur(); await chargeFacturation(); dessine(); return; }
   if (t.dataset.attribue) { t.blur(); await agit('attribuer', { ids: t.dataset.attribue.split(','), chauffeur: t.value || null }, 'Attribuer un arrêt', t.value ? 'Arrêt attribué.' : 'L’arrêt est de nouveau à attribuer.'); dessine(); return; }
   if (['re-mois', 're-client', 'client', 'rp-jour', 'so-x'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+  if (['bi-periode', 'bi-chantier', 'bi-client'].includes(t.id)) { S.V[t.id] = t.value; if (t.id === 'bi-client') vide('bi-chantier'); chargeBilan().then(() => S.vue === 'bilan' && dessine()); }
   if (['rg-type', 'rg-periode'].includes(t.id)) { S.V[t.id] = t.value; chargeRegistre().then(() => S.vue === 'registre' && dessine()); dessine(); }
 });
 document.addEventListener('submit', async e => {
