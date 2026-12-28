@@ -54,6 +54,7 @@ test('le confrère fait le travail, le client et ses prix restent au premier lou
   assert.ok(!JSON.stringify(await deux.etat()).includes('Client Secret')); assert.ok(!JSON.stringify(await siege.etat()).includes('Loueur Deux'));
   for (const [v, a, d] of [[un, 'poser', { num: 'B-1' }], [un, 'decaler', { jour: demain(2), creneau: 1 }], [deux, 'annuler', {}], [deux, 'confier', { zone: 'x', prix: 1 }]]) assert.equal((await v.agit(a, { id, ...d })).code, 403, a);
   assert.equal((await deux.agit('poser', { id, num: 'B-1' })).code, 200);
+  assert.deepEqual([(await un.etat()).arretsFaits, (await deux.etat()).arretsFaits], [0, 1], 'l’arrêt compte pour celui qui l’a fait');
   assert.equal((await deux.agit('demanderEnlevement', { id, jour: demain(), creneau: 1 })).code, 403);
   assert.equal((await siege.agit('demanderEnlevement', { id, jour: demain(), creneau: 1, remplacer: true })).code, 400);
   assert.equal((await siege.appel('GET', '/api/calendrier?vol=8&commande=' + id)).code, 200);

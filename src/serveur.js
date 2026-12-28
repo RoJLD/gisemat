@@ -13,7 +13,7 @@ import { creeDocuments } from './documents.js';
 import { creePhotos } from './photos.js';
 import { sauvegarde } from './sauvegarde.js';
 import { Refus } from './refus.js';
-import { NOM } from './marque.js';
+import { NOM, DOSSIER, habille } from './marque.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url)), M = join(RACINE, 'node_modules');
 const VENDEURS = {
@@ -32,8 +32,9 @@ const ENTETES = {
 /** Les fichiers sont chargés une fois : seules ces adresses existent. */
 function fichiers() {
   const F = new Map(), h = createHash('sha256');
-  const ajoute = (url, chemin) => { const brut = readFileSync(chemin), corps = /\.(html|js|webmanifest)$/.test(url) && !url.startsWith('/vendor/') ? Buffer.from(String(brut).replaceAll('__NOM__', NOM)) : brut; h.update(url).update(corps); F.set(url, { corps, type: TYPES[extname(chemin)] }); };
+  const ajoute = (url, chemin) => { const brut = readFileSync(chemin), corps = /\.(html|css|js|webmanifest)$/.test(url) && !url.startsWith('/vendor/') ? Buffer.from(habille(String(brut))) : brut; h.update(url).update(corps); F.set(url, { corps, type: TYPES[extname(chemin)] }); };
   for (const f of readdirSync(join(RACINE, 'public')).sort()) ajoute('/' + f, join(RACINE, 'public', f));
+  for (const f of readdirSync(DOSSIER).sort()) if (f !== 'marque.json') ajoute('/' + f, fileURLToPath(new URL(f, DOSSIER)));
   for (const [url, chemin] of Object.entries(VENDEURS)) ajoute(url, chemin);
   F.set('/', F.get('/index.html')); F.delete('/index.html');
   const sw = F.get('/sw.js'), coquille = [...F.keys()].filter(k => k !== '/sw.js');
