@@ -22,6 +22,13 @@ export function situe(adresse) {
   return r;
 }
 
+/** La commune d'un code postal, seulement si elle est sûre : la seule de ce code, ou nommée dans le texte. Sinon son nom est null et la position approchée. */
+export function secteur(cp, texte) {
+  if (!parCode) charge();
+  const x = situe(`${cp} ${texte}`);
+  return x && ((parCode.get(cp)?.length ?? 0) === 1 || ` ${norme(texte)} `.includes(` ${norme(x.ville)} `) ? x : { ...x, ville: null });
+}
+
 /** Kilomètres à vol d'oiseau. */
 export const distance = (a, b) => { const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
 export const exacte = (db, adresse) => db.un('SELECT lat, lon FROM adresses WHERE adresse=? AND lat IS NOT NULL', adresse) ?? null;
