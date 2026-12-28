@@ -1,5 +1,5 @@
 // Envoi des actions. Sans réseau, celles du terrain attendent sur le téléphone et repartent dans l'ordre.
-const TERRAIN = ['partir', 'poser', 'enlever', 'signaler', 'peserPlein', 'peserVide', 'arreterSuivi'];
+const TERRAIN = ['choisirCamion', 'partir', 'poser', 'enlever', 'signaler', 'peserPlein', 'peserVide', 'arreterSuivi'];
 export class SansReseau extends Error {}
 export class Refuse extends Error { constructor(message, code) { super(message); this.code = code; } }
 

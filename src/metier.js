@@ -21,6 +21,11 @@ export const jourDe = t => new Intl.DateTimeFormat('sv-SE', { timeZone: FUSEAU }
 export const heureDe = t => Number(new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, hour: '2-digit', hourCycle: 'h23' }).format(t));
 const enDate = j => new Date(j + 'T00:00:00Z');
 const plus = (j, n) => { const d = enDate(j); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/**
+ * Une commande close depuis plus de 90 jours passe aux archives, par mois entiers pour que le relevé d'un mois reste complet.
+ * Renvoie l'instant avant lequel tout est archivé. Deux heures de marge couvrent le décalage avec l'heure de Paris.
+ */
+export const archivesAvant = t => Date.parse(jourDe(t - 90 * 864e5).slice(0, 8) + '01T00:00:00Z') - 72e5;
 export const ouvre = j => enDate(j).getUTCDay() % 6 !== 0;
 export const ecart = (a, b) => Math.round((enDate(b) - enDate(a)) / 864e5);
 export const ouvreSuivant = j => { do j = plus(j, 1); while (!ouvre(j)); return j; };

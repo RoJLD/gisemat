@@ -68,10 +68,18 @@ export function actions(db, comptes, bascule, positions) {
   const terrain = (x, ...a) => { const c = commande(x, ...a); if (executant(c) !== x.u.organisation) throw new Refus('Tu as confié cette commande à un confrère. C’est à lui de le faire.', 403); return c; };
   const change = (c, o) => {
     db.change('commandes', c.id, o); Object.assign(c, o);
+    if (['terminee', 'refusee', 'annulee'].includes(o.statut)) db.change('commandes', c.id, { closLe: o.peseLe ?? Date.now() });
     // Une commande qui change de date ou d'état n'est plus celle que les confrères ont vue.
     if (o.statut || o.jour) db.fait("UPDATE besoins SET statut='retire' WHERE commande=? AND statut='ouvert'", c.id);
   };
-  const note = (x, c, quoi, detail = '') => db.ajoute('journal', { organisation: client(x) && c ? c.prestataire : x.u.organisation ?? x.cible, commande: c?.id ?? null, par: x.u.nom, quoi, detail, le: x.le, recu: x.t });
+  /** objet : la benne ou le camion concerné, pour retrouver la ligne dans sa fiche. */
+  const note = (x, c, quoi, detail = '', objet = null) => db.ajoute('journal', { organisation: client(x) && c ? c.prestataire : x.u.organisation ?? x.cible, commande: c?.id ?? null, par: x.u.nom, quoi, detail, objet, le: x.le, recu: x.t });
+  const passe = (x, c, benne, type) => db.ajoute('passages', { loueur: x.u.organisation, commande: c.id, benne, type, camion: P.camionDe(db, x.u.id, x.le)?.id ?? null, utilisateur: x.u.id, par: x.u.nom, le: x.le });
+  const camion = (x, id) => {
+    const k = db.un("SELECT * FROM camions WHERE id=? AND loueur=? AND etat='ok'", String(id), x.u.organisation);
+    if (!k) throw new Refus('Ce camion est introuvable.', 404);
+    return k;
+  };
   const previens = (x, c, message) => {
     const vers = m.mobile(c.contactTel);
     // Un message arrivé longtemps après, à cause d'une coupure réseau, tromperait le chantier.
@@ -93,7 +101,7 @@ export function actions(db, comptes, bascule, positions) {
     if (b.etat !== 'ok') throw new Refus(`La benne ${b.num} attend un contrôle.`);
     if (db.un("SELECT 1 FROM commandes WHERE benne=? AND statut IN ('posee','pleine','enlevee')", b.id)) throw new Refus(`La benne ${b.num} est déjà sortie.`, 409);
     change(c, { statut: 'posee', benne: b.id, poseLe: x.le, posePar: x.u.nom, receptionne: libre(receptionne, 100), route: null });
-    P.posee(db, c, b, ou, x.t); note(x, c, 'Pose', b.num);
+    P.posee(db, c, b, ou, x.t); passe(x, c, b.id, 'pose'); note(x, c, 'Pose', b.num);
     return b;
   };
   const cree = (x, o, p) => {
@@ -298,7 +306,7 @@ export function actions(db, comptes, bascule, positions) {
         if (benneDe(x, d.numVide).id === c.benne) throw new Refus('La benne vide et la benne pleine ont le même numéro.');
         pose(x, n, d.numVide, d.receptionne, d.ou);
       }
-      change(c, { statut: 'enlevee', enleveLe: x.le, enlevePar: x.u.nom, route: null }); db.change('bennes', b.id, { ancre: null }); note(x, c, 'Enlèvement', b.num);
+      change(c, { statut: 'enlevee', enleveLe: x.le, enlevePar: x.u.nom, route: null }); db.change('bennes', b.id, { ancre: null }); passe(x, c, b.id, 'enlevement'); note(x, c, 'Enlèvement', b.num);
     }],
     signaler: [interne('camions', 2), (x, d) => {
       const c = terrain(x, d.id, 'acceptee', 'posee', 'pleine');
@@ -322,12 +330,13 @@ export function actions(db, comptes, bascule, positions) {
       if (vide >= c.plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
       const r = m.pesee(c, reglagesDe(db, c.prestataire), c.plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté'));
       change(c, { ...r, videPar: p.par, statut: 'terminee', peseLe: x.le, pesePar: x.u.nom });
-      if (d.bonEtat !== true) db.change('bennes', c.benne, { etat: 'controle' });
+      if (d.bonEtat !== true) { db.change('bennes', c.benne, { etat: 'controle' }); note(x, null, 'Benne à contrôler', '', c.benne); }
       note(x, c, 'Pesée vide', `${vide} kg, ${p.par}`); previens(x, c, `ta benne est pesée, ${r.net} kg net. Le bon est dans l’appli.`);
       return { net: r.net };
     }],
     corrigerPesee: [interne('bascule', 3), (x, d) => {
       const c = terrain(x, d.id, 'terminee'), plein = entier(d.plein, 1, 60000, 'le poids plein'), vide = entier(d.vide, 1, 60000, 'le poids vide');
+      if (c.closLe < m.archivesAvant(x.t)) throw new Refus('Cette commande est archivée. Elle ne se modifie plus.', 409);
       if (vide >= plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
       note(x, c, 'Bon corrigé', `Avant : ${c.plein} kg plein, ${c.vide} kg vide, ${m.DECHETS[c.constate].toLowerCase()}`);
       change(c, { ...m.pesee(c, reglagesDe(db, c.prestataire), plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté')), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) });
@@ -381,30 +390,57 @@ export function actions(db, comptes, bascule, positions) {
     retirerBenne: [interne('parc', 3), (x, d) => {
       const b = benneDe(x, d.num);
       if (db.un("SELECT 1 FROM commandes WHERE benne=? AND statut IN ('posee','pleine','enlevee')", b.id)) throw new Refus('Cette benne est sortie. Attends son retour.', 409);
-      db.change('bennes', b.id, { etat: 'retiree', ancre: null }); db.fait('DELETE FROM traceurs WHERE benne=?', b.id); note(x, null, 'Benne retirée', b.num);
+      db.change('bennes', b.id, { etat: 'retiree', ancre: null }); db.fait('DELETE FROM traceurs WHERE benne=?', b.id); note(x, null, 'Benne retirée', b.num, b.id);
     }],
-    remettreBenne: [ou(interne('parc', 2), interne('bascule', 2)), (x, d) => { const b = benneDe(x, d.num); db.change('bennes', b.id, { etat: 'ok' }); note(x, null, 'Benne contrôlée', b.num); }],
+    remettreBenne: [ou(interne('parc', 2), interne('bascule', 2)), (x, d) => { const b = benneDe(x, d.num); db.change('bennes', b.id, { etat: 'ok' }); note(x, null, 'Benne contrôlée', b.num, b.id); }],
+    noterEntretien: [ou(interne('parc', 2), interne('bascule', 2), interne('camions', 3)), (x, d) => {
+      const fait = texte(d.note, 'ce qui a été fait', 300);
+      if (d.camion) { if (x.droits.camions < 3) throw new Refus('Tu n’as pas le droit de faire ça.', 403); note(x, null, 'Entretien', fait, camion(x, d.camion).id); return; }
+      note(x, null, 'Entretien', fait, benneDe(x, d.num).id);
+    }],
 
     // ---- Positions
     cleTraceurs: [interne('parc', 3), x => { const cle = positions.cle(x.u.organisation); note(x, null, 'Clé des traceurs créée'); return { secret: cle }; }],
     poserTraceur: [interne('parc', 3), (x, d) => {
       const b = benneDe(x, d.num), ref = libre(d.ref, 60);
       db.fait('DELETE FROM traceurs WHERE benne=?', b.id);
-      if (!ref) { note(x, null, 'Traceur retiré', b.num); return; }
+      if (!ref) { note(x, null, 'Traceur retiré', b.num, b.id); return; }
       const pris = db.un('SELECT b.num FROM traceurs t JOIN bennes b ON b.id=t.benne WHERE t.loueur=? AND t.ref=?', x.u.organisation, ref);
       if (pris) throw new Refus(`Ce traceur est déjà sur la benne ${pris.num}. Retire-le d’abord.`, 409);
-      db.ajoute('traceurs', { loueur: x.u.organisation, ref, benne: b.id, depuis: x.t }); note(x, null, 'Traceur posé', `${b.num}, ${ref}`);
+      db.ajoute('traceurs', { loueur: x.u.organisation, ref, benne: b.id, depuis: x.t }); note(x, null, 'Traceur posé', `${b.num}, ${ref}`, b.id);
     }],
     benneEnPlace: [ou(interne('parc', 2), interne('commandes', 2)), (x, d) => {
       const b = benneDe(x, d.num), p = P.derniere(db, 'benne', b.id);
       if (!p) throw new Refus('Aucune position reçue pour cette benne.', 409);
-      db.change('bennes', b.id, { ancre: JSON.stringify({ lat: p.lat, lon: p.lon }) }); note(x, null, 'Nouvel emplacement accepté', b.num);
+      db.change('bennes', b.id, { ancre: JSON.stringify({ lat: p.lat, lon: p.lon }) }); note(x, null, 'Nouvel emplacement accepté', b.num, b.id);
     }],
     demarrerSuivi: [interne('camions', 2), x => {
       if (!reglagesDe(db, x.u.organisation).suivi) throw new Refus('Le suivi des camions n’est pas ouvert dans ton entreprise.', 409);
+      if (!P.camionDe(db, x.u.id, x.t) && db.un("SELECT 1 FROM camions WHERE loueur=? AND etat='ok'", x.u.organisation)) throw new Refus('Choisis d’abord ton camion.', 409);
       P.demarre(db, x.u, x.t);
     }],
     arreterSuivi: [interne('camions', 2), x => { P.arrete(db, x.u.id, x.t); }],
+
+    // ---- Camions
+    ajouterCamion: [interne('camions', 3), (x, d) => {
+      const nom = texte(d.nom, 'le nom du camion', 40), plaque = libre(d.plaque, 20).toUpperCase(), k = db.tous('SELECT * FROM camions WHERE loueur=?', x.u.organisation).find(k => k.nom.toLowerCase() === nom.toLowerCase());
+      if (k?.etat === 'ok') throw new Refus(`Tu as déjà un camion ${k.nom}.`);
+      // Un camion remis en service garde son histoire.
+      const id = k?.id ?? randomUUID();
+      if (k) db.change('camions', id, { etat: 'ok', plaque: plaque || k.plaque }); else db.ajoute('camions', { id, loueur: x.u.organisation, nom, plaque, cree: x.t });
+      note(x, null, k ? 'Camion remis en service' : 'Camion ajouté', nom, id);
+      return { id };
+    }],
+    retirerCamion: [interne('camions', 3), (x, d) => {
+      const k = camion(x, d.camion);
+      if (db.un('SELECT 1 FROM suivis WHERE camion=? AND fin IS NULL AND debut>?', k.id, x.t - P.SUIVI_MAX)) throw new Refus('Ce camion est en tournée. Attends son retour.', 409);
+      db.change('camions', k.id, { etat: 'retire' }); note(x, null, 'Camion retiré', k.nom, k.id);
+    }],
+    choisirCamion: [interne('camions', 2), (x, d) => {
+      const k = camion(x, d.camion);
+      db.fait('INSERT INTO conduites VALUES (?,?,?) ON CONFLICT (utilisateur, jour) DO UPDATE SET camion=excluded.camion', x.u.id, m.jourDe(x.le), k.id);
+      if (P.suiviDe(db, x.u, x.t)) P.demarre(db, x.u, x.t);
+    }],
 
     // ---- Réglages, clients et équipe
     regler: [interne('finances', 3), (x, d) => {
