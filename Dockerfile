@@ -3,6 +3,7 @@ WORKDIR /appli
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src src
+COPY data data
 COPY public public
 COPY scripts scripts
 RUN mkdir /donnees && chown node /donnees

@@ -103,9 +103,19 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
     deconnecte: jeton => db.fait('DELETE FROM sessions WHERE hash=?', empreinte(jeton)),
     utilisateur(jeton) {
       if (!jeton) return null;
-      const u = db.un(`SELECT u.id, u.prestataire, u.plateforme, u.client, u.nom, u.email, u.profils FROM sessions s JOIN utilisateurs u ON u.id=s.utilisateur
+      const u = db.un(`SELECT u.id, u.prestataire, u.plateforme, u.client, u.nom, u.email, u.profils, s.chez FROM sessions s JOIN utilisateurs u ON u.id=s.utilisateur
         WHERE s.hash=? AND s.expire>? AND u.actif=1`, empreinte(jeton), Date.now());
-      return u ? { ...u, profils: JSON.parse(u.profils) } : null;
+      if (!u) return null;
+      const { chez, ...qui } = u;
+      if (!u.client) return { ...qui, profils: JSON.parse(u.profils) };
+      const L = db.tous('SELECT * FROM acces WHERE utilisateur=? AND accepte=1 ORDER BY cree', u.id), a = L.find(x => x.prestataire === chez) ?? L[0];
+      return a ? { ...qui, prestataire: a.prestataire, client: a.client, profils: JSON.parse(a.profils) } : null;
+    },
+    /** Change le prestataire chez qui la personne du client commande, pour cette session seulement. */
+    va(jeton, u, prestataire) {
+      if (!u.client || !db.un('SELECT 1 FROM acces WHERE utilisateur=? AND prestataire=? AND accepte=1', u.id, String(prestataire))) throw new Refus('Cette entreprise est introuvable.', 404);
+      db.fait('UPDATE sessions SET chez=? WHERE hash=?', prestataire, empreinte(jeton));
+      return {};
     },
   };
 }

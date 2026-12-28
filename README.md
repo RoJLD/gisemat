@@ -34,8 +34,12 @@ Le nom est dans `src/marque.js`, les logos et icônes dans `public/`.
 - **Matière :** stock par matière et registre des sorties.
 - **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
 - **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
+- **Client commun :** une même personne peut commander chez plusieurs prestataires. Elle accepte chaque invitation, puis choisit le prestataire à côté de son nom. Chacun ne voit que ses propres commandes.
+- **Photos :** réduites sur le téléphone, sans position GPS, gardées jusqu’au retour du réseau. Elles sont stockées dans la base : 3 Mo et 20 photos par commande au plus.
+- **Aide et support :** les demandes ne sont lues que par leur auteur et la plateforme.
+- **Carte :** un point au centre de chaque commune, sans service extérieur. Ce n’est pas une position GPS. Communes : geo.api.gouv.fr. Contours : Natural Earth.
 
-Pas encore fait : carte, réseau de confrères, vente de matière, factures, paiement, photos, support, client commun à plusieurs prestataires. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : réseau de confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Mettre en ligne
 
