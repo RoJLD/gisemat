@@ -35,7 +35,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 ## Ce que fait le MVP
 
 - **Organisations :** loueur de bennes, entreprise de chantier, recyclerie ou acheteur de matière. Chacune a son compte et ses profils. Un chantier peut travailler avec plusieurs loueurs, qui ne se voient pas entre eux.
-- **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
+- **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe. Elle le change ensuite elle-même dans « Aide » : ses autres appareils sont déconnectés.
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
 - **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Avant de donner un code à un autre loueur, le client fait vérifier son identité, puis reprend cette gestion : il choisit un nouveau mot de passe, tous les autres accès de son entreprise sont fermés, et il réinvite son équipe.
 - **Identité d'un chantier :** un loueur pourrait ouvrir un faux compte « siège » au nom de son client. La personne donne donc le SIREN de son entreprise, la plateforme appelle celle-ci à un numéro public, et lui dicte un code. Seule la personne qui a demandé peut s'en servir. Un loueur ne peut relier une fiche qu'il tient déjà qu'à une entreprise vérifiée, dont le SIREN est celui du SIRET noté dans la fiche.
@@ -91,6 +91,7 @@ Content-Type: application/json
 Copie `.env.example` en `.env`, puis lance `node --env-file=.env src/serveur.js`, ou utilise le `Dockerfile` avec un volume sur `/donnees`.
 
 - Mets `PRODUCTION=1` et place l'appli derrière un proxy `https` qui transmet l'en-tête `Host` d'origine.
+- Mets `PROXY=1`, et `IP_ENTETE=cf-connecting-ip` sur Render ou derrière Cloudflare. Sans la vraie adresse des visiteurs, les limites d'essais bloquent tout le monde à la fois.
 - Choisis un `CODE_INSCRIPTION`. Sans lui, personne ne peut créer d'entreprise en production.
 - Lance un seul serveur à la fois : la base est un fichier SQLite.
 - Une copie de la base est faite chaque jour dans `sauvegardes/`, à côté d'elle, et les 7 dernières sont gardées. Copie-les aussi ailleurs : elles sont sur le même disque et contiennent les documents déposés.

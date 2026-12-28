@@ -151,6 +151,24 @@ export function comptes(db, { codeInscription, production, coutMdp }, identite) 
         return ouvreSession(u.id);
       });
     },
+    /** La personne change son mot de passe elle-même. Ses autres appareils sont déconnectés. */
+    async changeMdp(jeton, { ancien, mdp }) {
+      const qui = () => { const u = this.utilisateur(jeton); if (!u) throw new Refus('Reconnecte-toi.', 401); return u; };
+      const avant = qui(), stocke = () => db.un('SELECT mdp FROM utilisateurs WHERE id=?', avant.id).mdp, garde = stocke();
+      limite('mot de passe ' + avant.id, 10);
+      motDePasse(mdp);
+      if (!garde || !await verifie(String(ancien ?? '').slice(0, 200), garde)) throw new Refus('Ton mot de passe actuel n’est pas bon.', 403);
+      if (await verifie(mdp, garde)) throw new Refus('Choisis un mot de passe différent de l’ancien.');
+      const h = await hache(mdp, coutMdp);
+      return db.transaction(() => {
+        const u = qui();
+        // Changé entre-temps, par un lien par exemple : l'ancien mot de passe vérifié plus haut ne vaut plus rien.
+        if (stocke() !== garde) throw new Refus('Ton mot de passe vient déjà de changer.', 409);
+        db.change('utilisateurs', u.id, { mdp: h });
+        for (const x of ['sessions', 'liens']) db.fait(`DELETE FROM ${x} WHERE utilisateur=?`, u.id);
+        return ouvreSession(u.id);
+      });
+    },
     deconnecte: jeton => db.fait('DELETE FROM sessions WHERE hash=?', empreinte(jeton)),
     utilisateur(jeton) {
       if (!jeton) return null;
