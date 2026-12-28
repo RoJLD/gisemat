@@ -13,7 +13,7 @@ export const REGLAGES = {
   gravats: 0, melange: 110, bois: 20, metaux: -120, platre: 90, cartons: -60,
   prio: 60, jours: 10, rappel: 3, location: 8,
   incGravats: 10, incAutres: 2, supGravats: 40, supAutres: 160,
-  camions: 1, arretsJour: 9, prioMax: 3, auto: 1, sms: 1, suivi: 0,
+  camions: 1, arretsJour: 9, prioMax: 3, auto: 1, sms: 1, suivi: 0, nomConfrere: 1,
 };
 
 /** Un nombre acceptable pour ce réglage. Seul l'écart d'un déchet peut être négatif, seules les tonnes ont des décimales. */
@@ -124,6 +124,8 @@ export function pesee(c, reglages, plein, vide, constate) {
     tri: juste ? 0 : Math.max(0, reglages[constate] - reglages[c.dechet]),
   };
 }
+/** Ce que le poids ajoute au prix du confrère, d'après ce qu'il a accepté. */
+export const surpoidsConfrere = (b, net) => (b.tonnes === null ? 0 : Math.round(Math.max(0, net / 1000 - b.tonnes) * b.prixSup));
 export const total = c => c.prix + c.location + c.surpoids + c.tri + c.prixPrioEnl;
 /** Commission sur une affaire apportée, en euros, au centime près. null tant que le taux n'est pas fixé. */
 export const commission = (prix, taux) => (taux === null ? null : Math.round(prix * taux) / 100);

@@ -229,8 +229,13 @@ const A = {
   async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
   // Confrères
-  confier: v => { vide('c-prix'); ouvre(dialogues.confier(par(v))); },
-  confierOk(v) { const p = val('c-prix'); if (!/^\d+$/.test(p)) { dit('Tape le prix pour le confrère, en euros.'); return; } return agit('confier', { id: v, zone: val('c-zone'), prix: Number(p) }, 'Confier', 'Proposée à tes confrères.'); },
+  confier: v => { vide('c-zone', 'c-prix', 'c-tonnes', 'c-sup'); ouvre(dialogues.confier(S, par(v))); },
+  confierOk(v) {
+    const p = val('c-prix'), t = val('c-tonnes').replace(',', '.'), sup = val('c-sup');
+    if (!/^\d+$/.test(p)) { dit('Tape le prix pour le confrère, en euros.'); return; }
+    if (t && (!Number.isFinite(Number(t)) || !/^\d+$/.test(sup))) { dit('Vérifie les tonnes incluses et le prix de la tonne en plus.'); return; }
+    return agit('confier', { id: v, zone: val('c-zone'), prix: Number(p), ...(t ? { tonnes: Number(t), prixSup: Number(sup) } : {}) }, 'Confier', 'Proposition envoyée.');
+  },
   reprendre_besoin: v => agit('reprendre', { id: v }, 'Ne plus proposer', 'Elle n’est plus proposée.'),
   prendre: v => agit('prendre', { id: v }, 'Prendre', r => `La commande ${r.ref} est à toi.`),
   rendre: v => agit('rendre', { id: v }, 'Rendre', 'Rendue au confrère.'),
