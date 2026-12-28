@@ -15,7 +15,7 @@ for (const f of [base, base + '-wal', base + '-shm']) rmSync(f, { force: true })
 const CODE = local ? '' : randomUUID();
 const { serveur, db, comptes, agit, positions } = creeServeur({ ...configEnv({ PRODUCTION: process.env.PRODUCTION, PROXY: process.env.PROXY }), base, codeInscription: CODE });
 
-const J = 864e5, t0 = Date.now() - 20 * J, compte = id => { const u = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
+const J = 864e5, t0 = Date.now() - 200 * J, compte = id => { const u = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
 const parMail = email => compte(db.un('SELECT id FROM utilisateurs WHERE email=?', email).id);
 const fais = (u, type, donnees, t = Date.now()) => agit(u, { op: randomUUID(), type, donnees, faitLe: t }, t);
 // En ligne, le code est inventé à chaque lancement : personne d'autre ne peut créer d'entreprise dans la démo.
@@ -36,15 +36,23 @@ for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['c
 const commande = (t, o) => { const [jour] = joursReservables(t).slice(1); const { ref } = fais(gens.chef, 'commander', { dechet: 'bois', vol: 8, adresse: '12 rue des Essais, 69003 Lyon', contactNom: 'Sacha', contactTel: '', sol: 'prive', jour, creneau: 1, prio: false, ...o }, t); return db.un('SELECT id FROM commandes WHERE ref=?', ref).id; };
 const pose = (id, num, t) => fais(gens.chauffeur, 'poser', { id, num, receptionne: 'Sacha' }, t);
 const enl = (id, t, o = {}) => fais(gens.chef, 'demanderEnlevement', { id, jour: joursReservables(t)[1], creneau: 1, ...o }, t);
+// Deux camions, et une commande assez ancienne pour être archivée.
+const camions = ['Camion 1', 'Camion 2'].map((nom, i) => fais(patron, 'ajouterCamion', { nom, plaque: `ZZ-00${i + 1}-ZZ` }, t0).id);
+const conduit = (qui, i, t) => fais(gens[qui], 'choisirCamion', { camion: camions[i] }, t);
 // Des rotations terminées depuis trois mois, pour que « Acheter » ait de quoi calculer. Deux commandes refusées faute de bennes.
 for (const [num, vol, dechet, plein] of [['B-104', 8, 'gravats', 21900], ['B-103', 8, 'bois', 13600], ['B-203', 10, 'melange', 14300]]) for (let j = 85; j > 24; j -= 15) {
-  const t = Date.now() - j * J, id = commande(t, { dechet, vol }); pose(id, num, t + J); enl(id, t + 9 * J);
-  fais(gens.chauffeur, 'enlever', { id, num }, t + 10 * J); fais(gens.bascule, 'peserPlein', { id, kg: plein }, t + 10 * J); fais(gens.bascule, 'peserVide', { id, kg: 12000, constate: dechet, bonEtat: true }, t + 10 * J);
+  const t = Date.now() - j * J, id = commande(t, { dechet, vol }); conduit('chauffeur', 0, t + J); pose(id, num, t + J); enl(id, t + 9 * J);
+  conduit('chauffeur', 0, t + 10 * J); fais(gens.chauffeur, 'enlever', { id, num }, t + 10 * J); fais(gens.bascule, 'peserPlein', { id, kg: plein }, t + 10 * J); fais(gens.bascule, 'peserVide', { id, kg: 12000, constate: dechet, bonEtat: true }, t + 10 * J);
 }
 for (const j of [40, 12]) { const id = commande(Date.now() - j * J, { sol: 'rue' }); fais(patron, 'refuser', { id, motif: 'Plus de benne libre' }, Date.now() - j * J); }
-const a = commande(t0, { dechet: 'gravats' }); pose(a, 'B-101', t0 + J); enl(a, t0 + 5 * J); fais(gens.chauffeur, 'enlever', { id: a, num: 'B-101' }, t0 + 6 * J); fais(gens.bascule, 'peserPlein', { id: a, kg: 23400 }, t0 + 6 * J); fais(gens.bascule, 'peserVide', { id: a, kg: 12100, constate: 'gravats', bonEtat: true }, t0 + 6 * J);
+const vieux = commande(t0, { dechet: 'cartons', adresse: '8 allée Modèle, 69100 Villeurbanne' }); conduit('chauffeur', 0, t0 + J); pose(vieux, 'B-101', t0 + J); enl(vieux, t0 + 9 * J); conduit('chauffeur', 0, t0 + 10 * J); fais(gens.chauffeur, 'enlever', { id: vieux, num: 'B-101' }, t0 + 10 * J); fais(gens.bascule, 'peserPlein', { id: vieux, kg: 13100 }, t0 + 10 * J); fais(gens.bascule, 'peserVide', { id: vieux, kg: 11900, constate: 'cartons', bonEtat: false }, t0 + 10 * J);
+fais(gens.bascule, 'noterEntretien', { num: 'B-101', note: 'Charnière de porte ressoudée' }, t0 + 12 * J); fais(gens.bascule, 'remettreBenne', { num: 'B-101' }, t0 + 12 * J);
+fais(patron, 'noterEntretien', { camion: camions[0], note: 'Vidange et contrôle des freins' }, Date.now() - 40 * J);
+const t1 = Date.now() - 20 * J; conduit('chauffeur', 0, t1 + J); conduit('chauffeur', 1, t1 + 6 * J); for (const n of [3, 5, 8]) conduit('chauffeur', 0, Date.now() - n * J);
+const a = commande(t1, { dechet: 'gravats' }); pose(a, 'B-101', t1 + J); enl(a, t1 + 5 * J); fais(gens.chauffeur, 'enlever', { id: a, num: 'B-101' }, t1 + 6 * J); fais(gens.bascule, 'peserPlein', { id: a, kg: 23400 }, t1 + 6 * J); fais(gens.bascule, 'peserVide', { id: a, kg: 12100, constate: 'gravats', bonEtat: true }, t1 + 6 * J);
 const b = commande(Date.now() - 9 * J, { dechet: 'melange', vol: 10, adresse: '4 quai du Test, 69007 Lyon' }); pose(b, 'B-201', Date.now() - 8 * J);
 const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now() - 5 * J); enl(c, Date.now(), { remplacer: true });
+conduit('chauffeur', 0, Date.now() - 36e5);
 const d = commande(Date.now() - 6 * J, { dechet: 'cartons', vol: 30, adresse: '8 allée Modèle, 69100 Villeurbanne' }); pose(d, 'B-401', Date.now() - 5 * J); enl(d, Date.now() - 2 * J); fais(gens.chauffeur, 'enlever', { id: d, num: 'B-401' }, Date.now() - 36e5);
 const e = commande(Date.now() - 4 * J, { dechet: 'metaux', vol: 10, adresse: '15 rue Inventée, 69500 Bron' }); pose(e, 'B-202', Date.now() - 3 * J);
 commande(Date.now(), { prio: true }); commande(Date.now(), { dechet: 'platre', vol: 10, sol: 'rue', adresse: '4 quai du Test, 69007 Lyon' });
@@ -55,9 +63,13 @@ for (const num of [...Object.keys(traceurs), 'B-102']) fais(patron, 'poserTraceu
 const emet = () => positions.recoit(cleTraceurs, Object.entries(traceurs).map(([num, [lat, lon]]) => ({ traceur: 'SIMULE-' + num, lat, lon, precision: 15, pile: 88 })));
 emet(); setInterval(emet, 36e5).unref();
 const tour = Object.values(LIEUX).slice(0, 5), PAS = 45; let pas = 10;
+// La tournée d'hier, pour montrer un trajet terminé.
+const hier = Date.now() - J; conduit('simule', 1, hier); fais(gens.simule, 'demarrerSuivi', {}, hier);
+for (let i = 0; i < 4 * PAS; i++) { const [a, b] = [tour[Math.floor(i / PAS)], tour[Math.floor(i / PAS) + 1]], f = (i % PAS) / PAS; positions.camion(gens.simule, { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, precision: 12 }, hier + i * 6e4); }
+fais(gens.simule, 'arreterSuivi', {}, hier + 4 * PAS * 6e4);
 const roule = () => {
   const i = Math.floor(pas / PAS) % tour.length, [a, b] = [tour[i], tour[(i + 1) % tour.length]], f = (pas++ % PAS) / PAS;
-  fais(gens.simule, 'demarrerSuivi', {}); positions.camion(gens.simule, { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, precision: 12 });
+  conduit('simule', 1, Date.now()); fais(gens.simule, 'demarrerSuivi', {}); positions.camion(gens.simule, { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, precision: 12 });
 };
 roule(); setInterval(roule, 6000).unref();
 

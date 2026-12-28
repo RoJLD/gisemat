@@ -10,6 +10,7 @@ import { etat, calendrier } from './etat.js';
 import { facteur } from './sms.js';
 import { creeBascule } from './bascule.js';
 import { creeDocuments } from './documents.js';
+import { creeHistorique, onglets } from './historique.js';
 import { creePhotos } from './photos.js';
 import { creePositions, arrete } from './positions.js';
 import { geocodeur, GEOCODEUR } from './lieux.js';
@@ -59,7 +60,7 @@ async function corps(req) {
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
@@ -67,7 +68,12 @@ export function creeServeur(config) {
   const connecte = req => { const u = C.utilisateur(jetonDe(req)); if (!u) throw new Refus('Reconnecte-toi.', 401); return u; };
 
   const ROUTES = {
-    'GET /api/etat': req => ({ corps: etat(db, connecte(req)) }),
+    'GET /api/etat': req => { const u = connecte(req); return { corps: { ...etat(db, u), historique: onglets(u) } }; },
+    'GET /api/historique': (req, url) => ({ corps: H.liste(connecte(req), { type: url.searchParams.get('type'), q: url.searchParams.get('q') ?? '', n: Number(url.searchParams.get('n')) }) }),
+    'GET /api/fiche': (req, url) => ({ corps: H.fiche(connecte(req), { type: url.searchParams.get('type'), id: url.searchParams.get('id') }) }),
+    'GET /api/mes-trajets': req => ({ corps: H.mesTrajets(connecte(req)) }),
+    // Ouvrir un trajet laisse une trace pour le chauffeur : ce n'est donc pas une simple lecture.
+    'POST /api/trajet': async req => { connecte(req); const o = await corps(req), u = connecte(req); return { corps: o.suivi ? H.trajet(u, o) : H.transport(u, { benne: o.benne, jour: String(o.jour) }) }; },
     'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
     'GET /api/pistes': (req, url) => ({ corps: pistes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n') }) }),
     'GET /api/achat': req => ({ corps: mesures(db, connecte(req)) }),

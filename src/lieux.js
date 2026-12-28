@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 // Une adresse est placée au centre de sa commune. Rien n'est envoyé à un service extérieur.
-const norme = t => String(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\bst\b/g, 'saint').replace(/\bste\b/g, 'sainte').trim();
+export const norme = t => String(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\bst\b/g, 'saint').replace(/\bste\b/g, 'sainte').trim();
 let parCode;
 const memoire = new Map();
 function charge() {
