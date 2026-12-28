@@ -19,10 +19,10 @@ export async function appel(methode, chemin, corps) {
 }
 export const passager = e => e instanceof SansReseau || e.code >= 500 || e.code === 429 || e.code === 401;
 
-export function creeFile(utilisateur) {
+export function creeFile(utilisateur, role) {
   const cle = 'uw-file-' + utilisateur, lit = () => JSON.parse(localStorage.getItem(cle) ?? '[]');
   const ecrit = L => (L.length ? localStorage.setItem(cle, JSON.stringify(L)) : localStorage.removeItem(cle));
-  const envoie = ({ op, type, donnees, faitLe }) => appel('POST', '/api/action', { op, type, donnees, faitLe });
+  const envoie = ({ op, type, donnees, faitLe, role }) => appel('POST', '/api/action', { op, type, donnees, faitLe, role });
   // Tant qu'on n'a pas de réponse, renvoyer la même demande garde le même numéro : elle ne sera pas faite deux fois.
   const enCours = new Map();
 
@@ -41,7 +41,7 @@ export function creeFile(utilisateur) {
     oublie: op => ecrit(lit().filter(x => x.op !== op)),
     /** Renvoie la réponse du serveur, ou { differe: true } si l'action attend le réseau. */
     async agit(type, donnees, libelle) {
-      const sujet = type + JSON.stringify({ ...donnees, ou: undefined }), a = enCours.get(sujet) ?? { op: crypto.randomUUID(), type, donnees, faitLe: Date.now(), libelle };
+      const sujet = type + JSON.stringify({ ...donnees, ou: undefined }), a = enCours.get(sujet) ?? { op: crypto.randomUUID(), type, donnees, faitLe: Date.now(), role, libelle };
       enCours.set(sujet, a);
       if (!lit().some(x => !x.erreur)) {
         try { const r = await envoie(a); enCours.delete(sujet); return r; } catch (e) {

@@ -38,7 +38,7 @@ function dessine() {
   const seul = L.length === 1, prenom = esc(S.E.moi.nom.split(/[ ,]/)[0]);
   app.innerHTML = `<header class="barre ${S.menu ? 'ouvert' : ''}">${S.vue === 'tournee' ? `<strong class="ici" aria-hidden="true">${arretEnCours(S).titre}</strong>` : ''}<img src="/logo-negatif.svg" alt="__NOM__"><button id="b-menu" data-a="menu" aria-expanded="${!!S.menu}">${seul ? prenom : 'Menu'}</button>
 <div class="menu"><nav aria-label="Principal">${L.map(([k, n, b]) => `<button id="nav-${k}" data-a="va" data-v="${k}" ${k === S.vue ? 'aria-current="page"' : ''}>${n}${b ? `<sup>${b}</sup>` : ''}</button>`).join('')}</nav>
-<div id="qui"><span>${prenom}<small>${esc(S.E.moi.entreprise)}</small></span><button data-a="sortir">Quitter</button></div></div></header><main class="v-${S.vue}">
+<div id="qui"><span>${prenom}<small>${esc(S.E.moi.entreprise)}</small></span>${S.E.moi.roles?.length > 1 ? `<select id="mon-role" aria-label="Activité">${S.E.moi.roles.map(r => `<option value="${r.role}" ${r.role === S.E.moi.role ? 'selected' : ''}>${r.nom}</option>`).join('')}</select>` : ''}<button data-a="sortir">Quitter</button></div></div></header><main class="v-${S.vue}">
 ${S.horsLigne ? `<p class="alerte ecran"><strong>Sans réseau.</strong> Tu vois les dernières données reçues${envoi.length ? `. ${envoi.length > 1 ? envoi.length + ' actions partiront' : 'Une action partira'} dès que tu captes` : ''}.</p>` : envoi.length ? `<p class="alerte ecran">${envoi.length > 1 ? envoi.length + ' actions en cours' : 'Une action en cours'} d’envoi.</p>` : ''}
 ${echecs.map(a => `<div class="alerte rang bords ecran"><span><strong>À revoir : ${esc(a.libelle)}</strong><br>${esc(a.erreur)}</span><button data-a="oublie" data-v="${a.op}">J’ai compris</button></div>`).join('')}
 ${S.photos.length ? `<p class="alerte ecran">${S.photos.length > 1 ? S.photos.length + ' photos partiront' : 'Une photo partira'} dès que tu captes.</p>` : ''}${S.E.suspendu ? `<p class="alerte ecran"><strong>Compte suspendu :</strong> les nouvelles commandes sont fermées.${S.E.suspendu === true ? '' : ' ' + esc(S.E.suspendu)}</p>` : ''}${VUES[S.vue](S)}</main>`;
@@ -97,11 +97,15 @@ async function ouvreTrajet(d) {
   if (dlg.open) dlg.close();
   try { S.trajet = await appel('POST', '/api/trajet', d); S.F.pile.push({ trajet: true }); dessine(); scrollTo(0, 0); } catch (e) { dit(e.message); }
 }
+/** Tout ce qui a été chargé ou tapé pour la vue en cours. */
+function efface() { S.V = {}; S.K = {}; S.P = S.A = S.B = S.X = S.W = S.R = S.Q = S.H = S.M = S.C = S.fiche = S.trajet = S.essai = null; S.F.pile = []; S.F.profils = []; S.F.qui = 'interne'; S.F.client = S.F.cible = S.F.brouillon = ''; S.vue = ''; S.menu = false; }
 async function recharge(discret) {
   try {
     if (S.file) { await S.file.vide(); for (const r of await Photos.envoie(S.E.moi.id)) dit('Une photo a été refusée : ' + r); }
     const E = await appel('GET', '/api/etat');
-    S.E = E; S.file = creeFile(E.moi.id); S.photos = await Photos.enAttente(E.moi.id); S.horsLigne = false; veilleSuivi(); garde(CLE_ETAT, JSON.stringify(E));
+    // Une autre activité, choisie ici ou dans un autre onglet : rien de la première ne reste à l'écran.
+    if (S.E && S.E.moi.role !== E.moi.role) efface();
+    S.E = E; S.file = creeFile(E.moi.id, E.moi.role); S.photos = await Photos.enAttente(E.moi.id); S.horsLigne = false; veilleSuivi(); garde(CLE_ETAT, JSON.stringify(E));
     if (S.vue === 'commander' || !S.vue) await planning();
     if (S.vue === 'pistes') await chargePistes();
     if (S.vue === 'achat') await chargeAchat();
@@ -190,7 +194,17 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     Suivi.arrete(); if (dlg.open) dlg.close();
-    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.B = S.X = S.W = S.R = S.Q = S.H = S.M = S.C = S.fiche = S.trajet = S.essai = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; efface(); S.entree = 'connexion'; dessine();
+  },
+  async prendRole(role) {
+    // Ces actions sont celles de l'activité en cours : elles partent avant d'en changer.
+    if (S.file.lit().length + S.photos.length) { dessine(); dit('Des actions attendent encore. Laisse-les partir, ou règle-les, avant de changer d’activité.'); return; }
+    try { await appel('POST', '/api/role', { role }); } catch (e) { dessine(); dit(e instanceof SansReseau ? 'Il faut du réseau pour changer d’activité.' : e.message); return; }
+    Suivi.arrete(); await recharge(); scrollTo(0, 0);
+  },
+  async ajouterRole() {
+    const role = val('ac-role') || S.E.activites[0].role;
+    if (await agit('ajouterRole', { role, code: val('ac-code') }, 'Activité')) await A.prendRole(role);
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -556,7 +570,7 @@ const A = {
     const cl = S.F.qui === 'client';
     if (cl && !val('i-client')) { dit('Choisis le client.'); return; }
     const r = await agit('inviter', { nom: val('i-nom'), email: val('i-email'), profils: S.F.profils, client: cl ? val('i-client') : null }, 'Invitation');
-    if (r) { vide('i-nom', 'i-email'); S.F.profils = []; dessine(); ouvre(dialogues.lien(r.lien)); }
+    if (r) { vide('i-nom', 'i-email'); S.F.profils = []; dessine(); if (r.lien) ouvre(dialogues.lien(r.lien)); else dit(`${r.collegue} a maintenant accès à cette activité, avec son compte habituel.`); }
   },
   personne: v => { S.personne = S.E.equipe.find(p => p.id === v); S.F.qui = S.personne.client ? 'client' : 'interne'; S.F.profils = [...S.personne.profils]; ouvre(dialogues.personne(S)); },
   changerProfils: () => agit('changerProfils', { id: S.personne.id, profils: S.F.profils }, 'Droits', 'Droits enregistrés.'),
@@ -626,6 +640,7 @@ document.addEventListener('change', async e => {
     return;
   }
   if (t.id === 'ma-filtre') { S.V[t.id] = t.value; t.blur(); await chargeMarche(); dessine(); return; }
+  if (t.id === 'mon-role') { t.blur(); await A.prendRole(t.value); return; }
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
   if (t.id === 'fa-mois') { S.V[t.id] = t.value; t.blur(); await chargeFacturation(); dessine(); return; }
   if (t.dataset.attribue) { t.blur(); await agit('attribuer', { ids: t.dataset.attribue.split(','), chauffeur: t.value || null }, 'Attribuer un arrêt', t.value ? 'Arrêt attribué.' : 'L’arrêt est de nouveau à attribuer.'); dessine(); return; }
@@ -668,7 +683,7 @@ async function demarre() {
     S.E = null; S.file = null; garde(CLE_ETAT, null); dessine(); return;
   }
   const garde_ = localStorage.getItem(CLE_ETAT);
-  if (garde_) { S.E = JSON.parse(garde_); S.file = creeFile(S.E.moi.id); S.photos = await Photos.enAttente(S.E.moi.id); dessine(); }
+  if (garde_) { S.E = JSON.parse(garde_); S.file = creeFile(S.E.moi.id, S.E.moi.role); S.photos = await Photos.enAttente(S.E.moi.id); dessine(); }
   await recharge();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -1,4 +1,5 @@
 import { droitsDe, ROLES } from './droits.js';
+import { MEMBRES } from './comptes.js';
 import { chauffeursDe, grilleDe, planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
@@ -22,11 +23,12 @@ export function etat(db, u, t = Date.now()) {
   if (u.plateforme) return etatPlateforme(db, u, t);
   const d = droitsDe(u), org = u.organisation;
   const r = {
-    moi: { id: u.id, nom: u.nom, email: u.email, role: u.role, client: u.role === 'chantier', droits: d, entreprise: db.un('SELECT nom FROM organisations WHERE id=?', org).nom },
+    moi: { id: u.id, nom: u.nom, email: u.email, role: u.role, client: u.role === 'chantier', droits: d, entreprise: db.un('SELECT nom FROM organisations WHERE id=?', org).nom, roles: nommes(u.roles.map(x => x.role)) },
     jour: m.jourDe(t), jours: m.joursReservables(t), creneaux: m.CRENEAUX.map(c => c.nom), dechets: m.DECHETS, volumes: m.VOLUMES, problemes: m.PROBLEMES,
     sujets: m.SUJETS, tickets: tickets(db, u), commandes: [],
   };
   if (d.equipe) { r.equipe = equipe(db, u); r.profils = ROLES[u.role].profils; }
+  if (d.equipe >= 3) { const pris = new Set(db.tous('SELECT role FROM roles WHERE organisation=?', org).map(x => x.role)); r.activites = nommes(Object.keys(ROLES).filter(k => !pris.has(k))); }
   const registres = typesDe(u);
   if (Object.keys(registres).length) r.registre = registres;
   const place = resumeMarche(db, u, d);
@@ -36,10 +38,11 @@ export function etat(db, u, t = Date.now()) {
   return r;
 }
 
-/** Mon organisation, et les clients dont je gère les accès. client : la fiche de ce client chez moi. */
+const nommes = L => L.map(role => ({ role, nom: ROLES[role].nom }));
+/** Mon organisation dans l'activité où je suis, et les clients dont je gère les accès. client : la fiche de ce client chez moi. */
 const equipe = (db, u) => db.tous(`SELECT u.id, u.nom, u.email, u.role, k.id AS client, u.profils, u.mdp IS NOT NULL AS pret
-  FROM utilisateurs u JOIN organisations o ON o.id=u.organisation LEFT JOIN clients k ON k.organisation=o.id AND k.prestataire=o.gerant
-  WHERE u.actif=1 AND (o.id=? OR (o.gerant=? AND k.finLe IS NULL)) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.organisation).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
+  FROM ${MEMBRES} u JOIN organisations o ON o.id=u.organisation LEFT JOIN clients k ON k.organisation=o.id AND k.prestataire=o.gerant
+  WHERE u.actif=1 AND ((o.id=? AND u.role=?) OR (o.gerant=? AND k.finLe IS NULL)) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.role, u.organisation).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
 
 /** ou : la condition qui choisit les commandes, sur la table commandes nommée c. Les archives se lisent dans l'historique. */
 function lit(db, ou, id, t) {

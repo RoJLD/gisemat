@@ -381,6 +381,13 @@ UPDATE sorties SET lot=(SELECT l.id FROM lots l WHERE l.objet='matiere' AND l.st
 -- Fin de la relation entre un client et un loueur. La fiche et ses commandes restent. finPar : le rôle de celui qui l'a décidée, seul à pouvoir revenir dessus sans code.
 ALTER TABLE clients ADD COLUMN finLe INTEGER;
 ALTER TABLE clients ADD COLUMN finPar TEXT CHECK (finPar IN ('loueur','chantier'));
+`, `
+-- Une personne peut tenir plusieurs rôles dans son organisation. Son premier rôle reste dans utilisateurs, les autres sont ici.
+CREATE TABLE casquettes (
+  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), role TEXT NOT NULL CHECK (role IN ('loueur','chantier','recyclerie')), profils TEXT NOT NULL, PRIMARY KEY (utilisateur, role)
+) STRICT;
+-- Le rôle choisi sur cet appareil. Vide : le premier.
+ALTER TABLE sessions ADD COLUMN role TEXT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
