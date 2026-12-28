@@ -34,6 +34,7 @@ export const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.m
 const prendre = (S, c, moment) => { const n = S.photos.filter(p => p.commande === c.id).length; return `<label class="bt">${n ? `${n} photo${n > 1 ? 's' : ''} à envoyer` : 'Ajouter une photo'}<input class="invisible" id="ph-${c.id}" type="file" accept="image/*" capture="environment" data-photo="${c.id}" data-moment="${moment}"></label>`; };
 const AIDE = [
   ['client', 'L’heure du passage est-elle garantie ?', 'Non. La date est confirmée par le prestataire, l’heure dépend de la tournée.'],
+  ['client', 'Pourquoi certains jours manquent-ils ?', 'Il n’y a pas de passage le week-end ni les jours fériés. Un jour où les camions sont complets ne peut pas être choisi.'],
   ['client', 'Que se passe-t-il après les jours inclus ?', 'Chaque jour en plus est facturé jusqu’à ta demande d’enlèvement.'],
   ['client', 'Quelle différence entre enlever et remplacer ?', 'Avec « Remplacer », le camion pose une benne vide et reprend la pleine au même passage.'],
   ['camions', 'Que faire sans réseau ?', 'Continue normalement. Tes actions et tes photos restent sur ce téléphone et partent quand tu captes.'],
