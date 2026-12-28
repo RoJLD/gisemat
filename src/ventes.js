@@ -68,7 +68,7 @@ export function efface(db, org, ref) {
 }
 
 const objet = v => { try { return (typeof v === 'string' ? JSON.parse(v) : v) ?? {}; } catch { return {}; } };
-const date = v => (/^\d{4}-\d{2}-\d{2}/.test(v ?? '') ? v.slice(0, 10) : null);
+const date = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 const sirens = v => (Array.isArray(v) ? v : String(v ?? '').split(',')).map(x => String(x).replace(/\s/g, '')).filter(x => /^\d{9}$/.test(x));
 /** Où en est l'entreprise d'après une annonce de procédure collective. null : elle n'est plus à reprendre, ou l'annonce n'en dit rien. */
 export function etape(nature) {
