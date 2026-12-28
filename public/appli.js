@@ -1,14 +1,15 @@
 import { appel, envoieFichier, creeFile, applique, SansReseau } from './reseau.js';
 import * as Photos from './photos.js';
 import { monte, recadre, zoome } from './carte.js';
+import * as Suivi from './suivi.js';
 import { scanne } from './scan.js';
-import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours } from './vues.js';
+import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
 const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '' }, K: {}, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
-const CLE_ETAT = 'uw-etat-3';
+const CLE_ETAT = 'uw-etat-4';
 let minuteur, eteint = null, attend = false;
 
 const dit = t => { const m = dlg.open && dlg.querySelector('#avis') || $('message'); m.textContent = t; clearTimeout(minuteur); minuteur = setTimeout(() => { m.textContent = ''; }, 5000); };
@@ -18,6 +19,7 @@ function dessine() {
   attend = false;
   if (!S.E) { app.innerHTML = connexion(S); return; }
   S.attente = S.file.lit(); S.commandes = applique(S.E.commandes, S.attente);
+  S.suivi = Suivi.actif();
   const L = onglets(S);
   if (!L.some(o => o[0] === S.vue) && !(estOuvert(S, S.vue))) S.vue = L[0][0];
   const f = document.activeElement?.id, ouverts = [...document.querySelectorAll('details')].filter(d => d.open).map(d => d.id);
@@ -46,15 +48,25 @@ async function recharge(discret) {
   try {
     if (S.file) { await S.file.vide(); for (const r of await Photos.envoie(S.E.moi.id)) dit('Une photo a été refusée : ' + r); }
     const E = await appel('GET', '/api/etat');
-    S.E = E; S.file = creeFile(E.moi.id); S.photos = await Photos.enAttente(E.moi.id); S.horsLigne = false; garde(CLE_ETAT, JSON.stringify(E));
+    S.E = E; S.file = creeFile(E.moi.id); S.photos = await Photos.enAttente(E.moi.id); S.horsLigne = false; veilleSuivi(); garde(CLE_ETAT, JSON.stringify(E));
     if (S.vue === 'commander' || !S.vue) await planning();
   } catch (e) {
     if (e instanceof SansReseau) { S.horsLigne = !!S.E; if (S.E) S.photos = await Photos.enAttente(S.E.moi.id); }
-    else if (e.code === 401) { S.E = null; S.file = null; garde(CLE_ETAT, null); }
+    else if (e.code === 401) { Suivi.arrete(); S.E = null; S.file = null; garde(CLE_ETAT, null); }
     else { dit(e.message); if (!S.E) { dessine(); return; } }
   }
   if (discret && occupe()) attend = true; else dessine();
 }
+let restait = false;
+/** Reprend le partage après un rechargement, et l'arrête après le dernier arrêt du jour. */
+function veilleSuivi() {
+  const s = S.E.suivi, reste = arretsAFaire(S).some(c => (c.statut === 'pleine' ? c.enlJour : c.jour) <= S.E.jour), fini = restait && !reste;
+  restait = reste;
+  if (!s?.depuis) { Suivi.arrete(); return; }
+  if (fini && Suivi.actif()) { A.arreterSuivi('fin'); return; }
+  if (Suivi.aReprendre(S.E.moi.id)) Suivi.demarre(S.E.moi.id, coupe);
+}
+const coupe = m => { S.file?.agit('arreterSuivi', {}, 'Arrêt du suivi').catch(() => {}); dessine(); dit(m); };
 async function agit(type, donnees, libelle, bravo) {
   try {
     const r = await S.file.agit(type, donnees, libelle);
@@ -108,7 +120,7 @@ const A = {
   },
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
-    if (dlg.open) dlg.close();
+    Suivi.arrete(); if (dlg.open) dlg.close();
     garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
@@ -177,15 +189,21 @@ const A = {
   async poser(v) {
     const c = par(v), num = val('n-' + v), e = verifieBenne(num, c.vol);
     if (e) { dit(e); return; }
-    if (await agit('poser', { id: v, num, receptionne: val('r-' + v) }, `Pose de ${num}, ${c.adresse}`, 'Pose confirmée.')) vide('n-' + v, 'r-' + v);
+    if (await agit('poser', { id: v, num, receptionne: val('r-' + v), ou: Suivi.ici() }, `Pose de ${num}, ${c.adresse}`, 'Pose confirmée.')) vide('n-' + v, 'r-' + v);
   },
   async enlever(v) {
     const c = par(v), num = val('n-' + v), numVide = val('x-' + v), n = S.commandes.find(x => x.echangeDe === v && x.statut === 'acceptee');
     const e = verifieBenne(num) ?? (cle(num) !== cle(c.num) ? `Ce chantier a la benne ${c.num}, pas ${num}.` : n && numVide ? verifieBenne(numVide, n.vol) : null);
     if (e) { dit(e); return; }
     if (n && !numVide) { dit('Scanne aussi la benne vide que tu poses.'); return; }
-    if (await agit('enlever', { id: v, num, ...(numVide ? { numVide, receptionne: val('r-' + v) } : {}) }, `Enlèvement de ${num}, ${c.adresse}`, n ? 'Échange confirmé.' : 'Enlèvement confirmé.')) vide('n-' + v, 'x-' + v, 'r-' + v);
+    if (await agit('enlever', { id: v, num, ...(numVide ? { numVide, receptionne: val('r-' + v), ou: Suivi.ici() } : {}) }, `Enlèvement de ${num}, ${c.adresse}`, n ? 'Échange confirmé.' : 'Enlèvement confirmé.')) vide('n-' + v, 'x-' + v, 'r-' + v);
   },
+  suivi: () => { if (!('geolocation' in navigator) || !isSecureContext) { dit('Ce navigateur ne donne pas la position. Ouvre l’appli en https.'); return; } ouvre(dialogues.suivi()); },
+  async suiviOui() { if (await agit('demarrerSuivi', {}, 'Suivi')) { Suivi.demarre(S.E.moi.id, coupe); dessine(); dit('Ta position est partagée.'); } },
+  async arreterSuivi(v) { Suivi.arrete(); await agit('arreterSuivi', {}, 'Arrêt du suivi', v === 'fin' ? 'Dernier arrêt du jour fait : ta position n’est plus partagée.' : 'Ta position n’est plus partagée.'); },
+  benneEnPlace: v => agit('benneEnPlace', { num: v }, 'Emplacement', 'Nouvel endroit gardé.'),
+  poserTraceur: v => { const ref = val('tr-ref'); delete S.V['tr-ref']; return agit('poserTraceur', { num: v, ref }, 'Traceur', ref ? 'Traceur posé sur ' + v + '.' : 'Traceur retiré.'); },
+  async cleTraceurs() { const r = await agit('cleTraceurs', {}, 'Traceurs'); if (r) ouvre(dialogues.cle(r.secret, 'Clé des traceurs', 'au fabricant des traceurs')); },
   signaler: v => ouvre(dialogues.probleme(S, par(v))),
   async signalerOk(v) {
     const f = $('p-photo').files[0], adresse = par(v).adresse, d = { id: v, type: val('p-type'), note: val('p-note') };
@@ -302,6 +320,8 @@ document.addEventListener('submit', async e => {
 document.addEventListener('focusout', () => setTimeout(() => { if (attend && !occupe()) dessine(); }, 200));
 const reveil = () => { if (S.E && document.visibilityState === 'visible') recharge(true); };
 addEventListener('online', reveil); document.addEventListener('visibilitychange', reveil); setInterval(reveil, 20000);
+// Les camions bougent : la carte se met à jour plus souvent
+setInterval(() => { if (S.vue === 'carte') reveil(); }, 7000);
 // Suit la bascule seulement quand son écran est ouvert
 setInterval(async () => {
   if (!S.E?.basculeBranchee || S.vue !== 'bascule' || document.visibilityState !== 'visible' || !S.commandes.some(c => c.statut === 'enlevee')) return;
@@ -313,7 +333,7 @@ addEventListener('offline', () => { if (S.E) { S.horsLigne = true; if (!occupe()
 addEventListener('hashchange', demarre);
 
 async function demarre() {
-  for (const k of ['uw-etat', 'uw-etat-2']) garde(k, null);
+  for (const k of ['uw-etat', 'uw-etat-2', 'uw-etat-3']) garde(k, null);
   const jeton = location.hash.match(/^#invitation\/([\w-]+)$/)?.[1];
   if (jeton) {
     try { S.lien = { jeton, ...(await appel('POST', '/api/lien', { jeton })) }; S.entree = 'lien'; } catch (e) { S.entree = 'connexion'; dit(e.message); }

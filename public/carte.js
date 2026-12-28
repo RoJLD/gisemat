@@ -1,45 +1,90 @@
-// Carte sans service extérieur : contours des départements, et chaque chantier au centre de sa commune.
-const KX = Math.cos(46.6 * Math.PI / 180) * 111.32, KY = 111.32, xy = o => [o.lon * KX, -o.lat * KY];
-let fond, C = null;
-const contours = () => (fond ??= fetch('/departements.json').then(r => r.json()).then(D => D.map(([, P]) => P.map(p => 'M' + p.map(([lon, lat]) => (lon * KX).toFixed(1) + ' ' + (-lat * KY).toFixed(1)).join('L') + 'Z').join('')).join('')).catch(() => { fond = null; return ''; }));
+// Fond Plan IGN, avec les contours des départements dessous quand il n'y a pas de réseau. Unités : Mercator, le monde fait N de large.
+const N = 2 ** 20, X0 = lon => (lon + 180) / 360 * N, Y0 = lat => (0.5 - Math.asinh(Math.tan(lat * Math.PI / 180)) / (2 * Math.PI)) * N, xy = o => [X0(o.lon), Y0(o.lat)];
+const TUILE = (z, x, y) => `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX=${z}&TILEROW=${y}&TILECOL=${x}`;
+const K = z => 256 * 2 ** z / N, SVG = 'http://www.w3.org/2000/svg';
+let fond, C = null, elt = null, trace = () => {};
+const contours = () => (fond ??= fetch('/departements.json').then(r => r.json()).then(D => D.map(([, P]) => P.map(p => 'M' + p.map(([lon, lat]) => Math.round(X0(lon)) + ' ' + Math.round(Y0(lat))).join('L') + 'Z').join('')).join('')).catch(() => { fond = null; return ''; }));
 
 export const ACTIVES = ['attente', 'proposee', 'acceptee', 'posee', 'pleine'];
-/** Un point par commune, sans les commandes confiées à un confrère : [{ ville, ou, commandes }] */
-export const points = S => Object.values(Object.groupBy(S.commandes.filter(c => c.ou && !c.confie && ACTIVES.includes(c.statut)), c => c.ou.ville)).map(L => ({ ville: L[0].ou.ville, ou: L[0].ou, commandes: L }));
+/** Les chantiers en cours, sans les commandes confiées à un confrère. */
+export const chantiers = S => S.commandes.filter(c => c.ou && !c.confie && ACTIVES.includes(c.statut));
+export const parties = S => (S.E.bennes ?? []).filter(b => b.partie);
+/** Kilomètres par la route, à peu près : 1,3 fois le vol d'oiseau. */
 export const distance = (a, b) => { const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return Math.round(12742 * Math.asin(Math.sqrt(h)) * 1.3); };
 
 function cadre(S, svg) {
-  const P = [...points(S).map(p => xy(p.ou)), ...(S.E.depot?.ou ? [xy(S.E.depot.ou)] : [])], L = P.length ? P : [[-5 * KX, -51.1 * KY], [9.6 * KX, -41.3 * KY]];
-  const X = L.map(p => p[0]), Y = L.map(p => p[1]), l = svg.clientWidth, h = svg.clientHeight, w = Math.max(12, Math.max(...X) - Math.min(...X)) * 1.5, v = Math.max(12, Math.max(...Y) - Math.min(...Y)) * 1.5;
-  C = { x: (Math.min(...X) + Math.max(...X)) / 2, y: (Math.min(...Y) + Math.max(...Y)) / 2, k: Math.min(l / w, h / v) };
+  const P = [...chantiers(S).map(c => xy(c.ou)), ...(S.E.camions ?? []).map(xy), ...parties(S).map(b => xy(b.partie)), ...(S.E.depot?.ou ? [xy(S.E.depot.ou)] : [])], L = P.length ? P : [[X0(-5), Y0(51.1)], [X0(9.6), Y0(41.3)]];
+  const X = L.map(p => p[0]), Y = L.map(p => p[1]), l = svg.clientWidth, h = svg.clientHeight, w = Math.max(60, (Math.max(...X) - Math.min(...X)) * 1.4), v = Math.max(60, (Math.max(...Y) - Math.min(...Y)) * 1.4);
+  C = { x: (Math.min(...X) + Math.max(...X)) / 2, y: (Math.min(...Y) + Math.max(...Y)) / 2, k: Math.min(l / w, h / v, K(17)) };
 }
 export const recadre = () => { C = null; };
-export const zoome = f => { if (C) C.k = Math.min(40, Math.max(0.3, C.k * f)); };
+export const zoome = f => { if (C) C.k = Math.min(K(19), Math.max(K(5), C.k * f)); };
+
+function tuiles(g, l, h) {
+  const z = Math.min(19, Math.max(5, Math.round(Math.log2(C.k * N / 256)))), t = N / 2 ** z, vues = new Set();
+  for (let x = Math.floor((C.x - l / 2 / C.k) / t); x <= (C.x + l / 2 / C.k) / t; x++) for (let y = Math.floor((C.y - h / 2 / C.k) / t); y <= (C.y + h / 2 / C.k) / t; y++) {
+    if (x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) continue;
+    const cle = `${z}-${x}-${y}`; vues.add(cle);
+    let i = g.querySelector(`[data-t="${cle}"]`);
+    if (!i) { i = document.createElementNS(SVG, 'image'); i.dataset.t = cle; i.onerror = () => i.remove(); i.setAttribute('href', TUILE(z, x, y)); g.append(i); }
+    // Un demi-pixel de plus cache le joint entre deux images
+    for (const [a, v] of [['x', (x * t - C.x) * C.k + l / 2], ['y', (y * t - C.y) * C.k + h / 2], ['width', t * C.k + 0.5], ['height', t * C.k + 0.5]]) i.setAttribute(a, v);
+  }
+  for (const i of [...g.children]) if (!vues.has(i.dataset.t)) i.remove();
+}
+
+function objets(S, esc, l, h) {
+  const px = o => { const [x, y] = xy(o); return [(x - C.x) * C.k + l / 2, (y - C.y) * C.k + h / 2]; }, B = [], noms = [], G = [], choisi = new Set((S.F.point ?? '').split(','));
+  // Les chantiers trop proches à cette échelle forment un seul point
+  for (const c of chantiers(S)) { const p = px(c.ou), g = G.find(g => Math.hypot(g.p[0] - p[0], g.p[1] - p[1]) < 32); g ? g.L.push(c) : G.push({ p, L: [c] }); }
+  const point = (id, p, nom, dessin, dit, plus = '') => { const sel = id.split(',').some(i => choisi.has(i)); return `<g data-a="point" data-v="${esc(id)}" tabindex="0" role="button" aria-label="${esc(dit)}" class="${sel ? 'choisi' : ''} ${plus}" transform="translate(${p[0]} ${p[1]})"><circle r="22" fill="transparent"/>${dessin}</g>`; };
+  const bruts = [];
+  for (const { p, L } of G) {
+    const rouge = L.some(c => c.statut === 'pleine' || c.reste < 0), bouge = L.some(c => c.bouge), nom = L.length === 1 ? L[0].num ?? 'À poser' : L.every(c => c.adresse === L[0].adresse) ? L[0].adresse.split(',')[0] : L[0].ou.ville.replace(/ Arrondissement$/, '');
+    bruts.push([p, nom, point(L.map(c => c.id).join(','), p, nom, `<circle r="15" class="rond" fill="var(--${rouge ? 'plein' : L.some(c => c.statut === 'posee') ? 'encre' : 'bleu'})"/><text class="nb" y="5" text-anchor="middle">${bouge ? '!' : L.length}</text>`, `${nom}, ${L.length > 1 ? L.length + ' chantiers' : 'un chantier'}${bouge ? ', benne déplacée' : ''}`)]);
+  }
+  for (const b of parties(S)) bruts.push([px(b.partie), b.num, point('benne:' + b.num, px(b.partie), b.num, '<circle r="15" class="rond" fill="var(--plein)"/><text class="nb" y="5" text-anchor="middle">!</text>', b.num + ', loin du dépôt')]);
+  for (const k of S.E.camions ?? []) bruts.push([px(k), k.nom, point('camion:' + k.id, px(k), k.nom, '<rect class="rond" x="-19" y="-13" width="38" height="26" rx="4" fill="var(--bleu)"/><path d="M-12 5V-6H3V5M3-2H8L12 2V5H-12" fill="none" stroke="var(--fond)" stroke-width="2"/><circle cx="-6" cy="6" r="2.5" fill="var(--fond)"/><circle cx="7" cy="6" r="2.5" fill="var(--fond)"/>', 'Camion de ' + k.nom, Date.now() - k.le > 120000 ? 'vieux' : '')]);
+  if (S.E.depot?.ou) bruts.unshift([px(S.E.depot.ou), 'Dépôt', `<rect class="rond" x="-10" y="-10" width="20" height="20" fill="var(--encre)" transform="translate(${px(S.E.depot.ou).join(' ')})"/>`]);
+  // Un nom qui en recouvrirait un autre, ou un point, est omis : il se lit en touchant le point
+  for (const [[x, y]] of bruts) B.push([x - 17, y - 17, x + 17, y + 17]);
+  for (const [[x, y], t] of bruts) { const w = t.length * 4 + 4; for (const dy of [33, -23]) { const b = [x - w, y + dy - 13, x + w, y + dy + 3]; if (!B.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) { B.push(b); noms.push(`<text x="${x}" y="${y + dy}" text-anchor="middle">${esc(t)}</text>`); break; } } }
+  const km = C.k * N / (40075 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * C.y / N))))), pas = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200].find(p => p * km >= 60) ?? 200;
+  return bruts.map(b => b[2]).join('') + noms.join('') + `<path d="M14 ${h - 16}v5h${pas * km}v-5" fill="none" stroke="var(--encre)" stroke-width="2"/><text x="${22 + pas * km}" y="${h - 10}">${pas < 1 ? pas * 1000 + ' m' : pas + ' km'}</text>`;
+}
 
 export async function monte(S, esc) {
-  const svg = document.getElementById('carte'), chemin = await contours();
-  if (!svg?.isConnected) return;
-  const trace = () => {
-    if (!C) cadre(S, svg);
-    const l = svg.clientWidth, h = svg.clientHeight, X = x => (x - C.x) * C.k + l / 2, Y = y => (y - C.y) * C.k + h / 2, place = o => { const [x, y] = xy(o); return `translate(${X(x)} ${Y(y)})`; };
-    const pas = [1, 2, 5, 10, 20, 50, 100, 200].find(p => p * C.k >= 60) ?? 200;
-    // Un nom qui en recouvrirait un autre, ou un point, est omis : il se lit en touchant le point
-    const court = v => v.replace(/ Arrondissement$/, ''), L = points(S).sort((a, b) => (b.ville === S.F.point) - (a.ville === S.F.point) || b.commandes.length - a.commandes.length), B = L.map(p => { const [x, y] = xy(p.ou); return [X(x) - 17, Y(y) - 17, X(x) + 17, Y(y) + 17]; }), noms = [];
-    const libre = b => !B.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
-    if (S.E.depot?.ou) { const [x, y] = xy(S.E.depot.ou); B.push([X(x) - 11, Y(y) - 11, X(x) + 11, Y(y) + 11]); }
-    for (const [o, t] of [...L.map(p => [p.ou, court(p.ville)]), ...(S.E.depot?.ou ? [[S.E.depot.ou, 'Dépôt']] : [])]) {
-      const [x, y] = xy(o), w = t.length * 4 + 4;
-      for (const dy of [33, -23]) { const b = [X(x) - w, Y(y) + dy - 13, X(x) + w, Y(y) + dy + 3]; if (libre(b)) { B.push(b); noms.push(`<text x="${X(x)}" y="${Y(y) + dy}" text-anchor="middle">${esc(t)}</text>`); break; } }
-    }
-    svg.innerHTML = `<path d="${chemin}" transform="translate(${l / 2 - C.x * C.k} ${h / 2 - C.y * C.k}) scale(${C.k})" fill="var(--fond)" stroke="var(--trait)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
-${S.E.depot?.ou ? `<g transform="${place(S.E.depot.ou)}"><rect x="-9" y="-9" width="18" height="18" fill="var(--encre)" stroke="var(--fond)" stroke-width="2"/></g>` : ''}
-${points(S).map(p => { const c = p.commandes.some(c => c.statut === 'pleine' || c.reste < 0) ? 'var(--plein)' : p.commandes.some(c => c.statut === 'posee') ? 'var(--encre)' : 'var(--bleu)'; return `<g data-a="point" data-v="${esc(p.ville)}" tabindex="0" role="button" aria-label="${esc(p.ville)}, ${p.commandes.length}" transform="${place(p.ou)}"><circle r="22" fill="transparent"/><circle r="15" fill="${c}" stroke="${S.F.point === p.ville ? 'var(--bleu)' : 'var(--fond)'}" stroke-width="${S.F.point === p.ville ? 5 : 2}"/><text class="nb" y="5" text-anchor="middle">${p.commandes.length}</text></g>`; }).join('')}
-${noms.join('')}
-<path d="M14 ${h - 16}v5h${pas * C.k}v-5" fill="none" stroke="var(--encre)" stroke-width="2"/><text x="${22 + pas * C.k}" y="${h - 10}">${pas} km</text>`;
+  const neuf = document.getElementById('carte');
+  // L'élément est gardé d'un affichage à l'autre : le fond ne clignote pas
+  if (elt && neuf && neuf !== elt) neuf.replaceWith(elt);
+  if (!elt) {
+    if (!neuf) return;
+    elt = neuf; elt.innerHTML = '<path/><g id="fond"></g><g id="objets"></g>';
+    const doigts = new Map(); let bouge = false;
+    elt.onpointerdown = e => { if (!doigts.size) bouge = false; doigts.set(e.pointerId, [e.clientX, e.clientY]); };
+    elt.onpointermove = e => {
+      const a = doigts.get(e.pointerId); if (!a || !C) return;
+      const dx = e.clientX - a[0], dy = e.clientY - a[1];
+      if (!bouge && doigts.size < 2 && Math.hypot(dx, dy) < 6) return;
+      if (!bouge) { bouge = true; elt.setPointerCapture(e.pointerId); }
+      const autre = [...doigts].find(([id]) => id !== e.pointerId)?.[1];
+      if (autre) zoome(Math.hypot(e.clientX - autre[0], e.clientY - autre[1]) / Math.max(1, Math.hypot(a[0] - autre[0], a[1] - autre[1])));
+      const part = autre ? 2 : 1; C.x -= dx / part / C.k; C.y -= dy / part / C.k;
+      doigts.set(e.pointerId, [e.clientX, e.clientY]); trace();
+    };
+    elt.onpointerup = elt.onpointercancel = e => { doigts.delete(e.pointerId); };
+    new ResizeObserver(() => { if (elt.isConnected && elt.clientWidth) trace(); }).observe(elt);
+  }
+  const chemin = await contours();
+  if (!elt.isConnected || !S.E) return;
+  const [dessous, g, o] = elt.children;
+  if (!dessous.getAttribute('d')) for (const [a, v] of Object.entries({ d: chemin, fill: 'var(--fond)', stroke: 'var(--trait)', 'stroke-width': 1.2, 'vector-effect': 'non-scaling-stroke' })) dessous.setAttribute(a, v);
+  trace = () => {
+    if (!S.E) return;
+    if (!C) cadre(S, elt);
+    const l = elt.clientWidth, h = elt.clientHeight;
+    dessous.setAttribute('transform', `translate(${l / 2 - C.x * C.k} ${h / 2 - C.y * C.k}) scale(${C.k})`);
+    tuiles(g, l, h); o.innerHTML = objets(S, esc, l, h);
   };
   trace();
-  let d = null;
-  svg.onpointerdown = e => { d = { x: e.clientX, y: e.clientY, bouge: false }; };
-  svg.onpointermove = e => { if (!d || !e.buttons) return; const x = e.clientX - d.x, y = e.clientY - d.y; if (!d.bouge && Math.hypot(x, y) < 6) return; if (!d.bouge) { d.bouge = true; svg.setPointerCapture(e.pointerId); } C.x -= x / C.k; C.y -= y / C.k; d.x = e.clientX; d.y = e.clientY; trace(); };
-  svg.onpointerup = svg.onpointercancel = () => { d = null; };
 }

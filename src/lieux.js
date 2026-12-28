@@ -21,3 +21,34 @@ export function situe(adresse) {
   memoire.set(adresse, r);
   return r;
 }
+
+/** Kilomètres à vol d'oiseau. */
+export const distance = (a, b) => { const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+export const exacte = (db, adresse) => db.un('SELECT lat, lon FROM adresses WHERE adresse=? AND lat IS NOT NULL', adresse) ?? null;
+/** L'adresse exacte si elle est connue, sinon le centre de la commune. */
+export function lieu(db, adresse) {
+  const c = situe(adresse), x = exacte(db, adresse);
+  return x ? { ville: c?.ville ?? '', ...x, source: 'adresse' } : c && { ...c, source: 'commune' };
+}
+
+export const GEOCODEUR = 'https://data.geopf.fr/geocodage/search';
+/** Cherche une seule fois chaque adresse, dans la Base Adresse Nationale. Seul le texte de l'adresse est envoyé. */
+export function geocodeur(db, { url, requete = fetch }) {
+  let enCours = false;
+  return async function cherche() {
+    if (!url || enCours) return;
+    enCours = true;
+    try {
+      const L = db.tous(`SELECT adresse FROM (SELECT adresse FROM commandes WHERE statut IN ('attente','proposee','acceptee','posee','pleine') UNION SELECT depot FROM organisations WHERE depot IS NOT NULL)
+        WHERE adresse NOT IN (SELECT adresse FROM adresses) LIMIT 20`);
+      for (const { adresse } of L) {
+        const r = await requete(`${url}?${new URLSearchParams({ q: adresse.slice(0, 200), limit: '1' })}`, { signal: AbortSignal.timeout(10e3) });
+        // Une panne ou une limite de débit : on réessaie à la minute suivante.
+        if (r.status >= 500 || r.status === 429) return;
+        const f = r.ok ? (await r.json()).features?.[0] : null, [lon, lat] = f?.geometry?.coordinates ?? [], c = situe(adresse);
+        const bon = f?.properties?.type === 'housenumber' && f.properties.score >= 0.7 && Number.isFinite(lat) && Number.isFinite(lon) && (!c || distance(c, { lat, lon }) < 30);
+        db.fait('INSERT OR REPLACE INTO adresses VALUES (?,?,?)', adresse, bon ? lat : null, bon ? lon : null);
+      }
+    } catch (e) { console.error('Adresses', e.message); } finally { enCours = false; }
+  };
+}

@@ -11,7 +11,7 @@ const local = ['127.0.0.1', 'localhost'].includes(hote), MDP = process.env.MDP_D
 if (MDP.length < 10) { console.error('Choisis un mot de passe de démo d’au moins 10 caractères dans MDP_DEMO.'); process.exit(1); }
 for (const f of [base, base + '-wal', base + '-shm']) rmSync(f, { force: true });
 const CODE = local ? '' : randomUUID();
-const { serveur, db, comptes, agit } = creeServeur({ ...configEnv({ PRODUCTION: process.env.PRODUCTION, PROXY: process.env.PROXY }), base, codeInscription: CODE });
+const { serveur, db, comptes, agit, positions } = creeServeur({ ...configEnv({ PRODUCTION: process.env.PRODUCTION, PROXY: process.env.PROXY }), base, codeInscription: CODE });
 
 const J = 864e5, t0 = Date.now() - 20 * J, compte = id => { const u = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
 const parMail = email => compte(db.un('SELECT id FROM utilisateurs WHERE email=?', email).id);
@@ -19,11 +19,14 @@ const fais = (u, type, donnees, t = Date.now()) => agit(u, { op: randomUUID(), t
 // En ligne, le code est inventé à chaque lancement : personne d'autre ne peut créer d'entreprise dans la démo.
 await comptes.inscrit({ code: CODE, entreprise: 'Bennes du Rhône (fictif)', nom: 'Camille, patron', email: 'patron@demo.test', mdp: MDP }, 'demo');
 const patron = parMail('patron@demo.test');
-fais(patron, 'regler', { camions: 2 }, t0); fais(patron, 'placerDepot', { adresse: '1 chemin du Dépôt, 69200 Vénissieux' }, t0);
+// Adresses fictives : leurs positions sont inventées, rien n'est demandé à l'extérieur.
+const LIEUX = { '1 chemin du Dépôt, 69200 Vénissieux': [45.7052, 4.8712], '12 rue des Essais, 69003 Lyon': [45.7578, 4.8613], '4 quai du Test, 69007 Lyon': [45.7371, 4.8262], '8 allée Modèle, 69100 Villeurbanne': [45.7719, 4.8902], '15 rue Inventée, 69500 Bron': [45.7391, 4.9146], '20 avenue Fictive, 13001 Marseille': [43.2985, 5.3781] };
+for (const [adresse, [lat, lon]] of Object.entries(LIEUX)) db.ajoute('adresses', { adresse, lat, lon });
+fais(patron, 'regler', { camions: 2, suivi: 1 }, t0); fais(patron, 'placerDepot', { adresse: '1 chemin du Dépôt, 69200 Vénissieux' }, t0);
 for (const [num, vol, nb] of [['B-101', 8, 4], ['B-201', 10, 3], ['B-301', 15, 3], ['B-401', 30, 2]]) fais(patron, 'ajouterBennes', { num, vol, nb }, t0);
 const client = fais(patron, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id;
 const gens = {};
-for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['chauffeur']], ['bascule', 'Lou, bascule', ['peseur']], ['chef', 'Sacha, chef de chantier', ['chef'], client], ['siege', 'Alix, siège du client', ['siege'], client]]) {
+for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['chauffeur']], ['simule', 'Maxime, chauffeur simulé', ['chauffeur']], ['bascule', 'Lou, bascule', ['peseur']], ['chef', 'Sacha, chef de chantier', ['chef'], client], ['siege', 'Alix, siège du client', ['siege'], client]]) {
   const { lien } = fais(patron, 'inviter', { nom, email: cle + '@demo.test', profils, client: cl });
   await comptes.utiliseLien({ jeton: lien.split('/').at(-1), mdp: MDP }, 'demo');
   gens[cle] = parMail(cle + '@demo.test');
@@ -35,7 +38,20 @@ const a = commande(t0, { dechet: 'gravats' }); pose(a, 'B-101', t0 + J); enl(a, 
 const b = commande(Date.now() - 9 * J, { dechet: 'melange', vol: 10, adresse: '4 quai du Test, 69007 Lyon' }); pose(b, 'B-201', Date.now() - 8 * J);
 const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now() - 5 * J); enl(c, Date.now(), { remplacer: true });
 const d = commande(Date.now() - 6 * J, { dechet: 'cartons', vol: 30, adresse: '8 allée Modèle, 69100 Villeurbanne' }); pose(d, 'B-401', Date.now() - 5 * J); enl(d, Date.now() - 2 * J); fais(gens.chauffeur, 'enlever', { id: d, num: 'B-401' }, Date.now() - 36e5);
+const e = commande(Date.now() - 4 * J, { dechet: 'metaux', vol: 10, adresse: '15 rue Inventée, 69500 Bron' }); pose(e, 'B-202', Date.now() - 3 * J);
 commande(Date.now(), { prio: true }); commande(Date.now(), { dechet: 'platre', vol: 10, sol: 'rue', adresse: '4 quai du Test, 69007 Lyon' });
+
+// Traceurs et camion simulés. B-202 a quitté son chantier sans mission : la carte le signale. Le traceur de B-102 est muet.
+const cleTraceurs = fais(patron, 'cleTraceurs', {}).secret, traceurs = { 'B-201': [45.7374, 4.8266], 'B-202': [45.7203, 4.9437], 'B-301': [45.7577, 4.8617] };
+for (const num of [...Object.keys(traceurs), 'B-102']) fais(patron, 'poserTraceur', { num, ref: 'SIMULE-' + num }, Date.now() - 3 * J);
+const emet = () => positions.recoit(cleTraceurs, Object.entries(traceurs).map(([num, [lat, lon]]) => ({ traceur: 'SIMULE-' + num, lat, lon, precision: 15, pile: 88 })));
+emet(); setInterval(emet, 36e5).unref();
+const tour = Object.values(LIEUX).slice(0, 5), PAS = 45; let pas = 10;
+const roule = () => {
+  const i = Math.floor(pas / PAS) % tour.length, [a, b] = [tour[i], tour[(i + 1) % tour.length]], f = (pas++ % PAS) / PAS;
+  fais(gens.simule, 'demarrerSuivi', {}); positions.camion(gens.simule, { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, precision: 12 });
+};
+roule(); setInterval(roule, 6000).unref();
 
 // Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.
 const { codeLoueur } = fais(gens.siege, 'creerCode', {});

@@ -11,6 +11,8 @@ import { facteur } from './sms.js';
 import { creeBascule } from './bascule.js';
 import { creeDocuments } from './documents.js';
 import { creePhotos } from './photos.js';
+import { creePositions, arrete } from './positions.js';
+import { geocodeur, GEOCODEUR } from './lieux.js';
 import { sauvegarde } from './sauvegarde.js';
 import { Refus } from './refus.js';
 import { NOM, DOSSIER, habille } from './marque.js';
@@ -25,8 +27,8 @@ const VENDEURS = {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const TYPES_JSON = 'application/json; charset=utf-8';
 const ENTETES = {
-  'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
-  'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(self), microphone=(), geolocation=()',
+  'content-security-policy': "default-src 'self'; img-src 'self' data: https://data.geopf.fr; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+  'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(self), microphone=(), geolocation=(self)',
 };
 
 /** Les fichiers sont chargés une fois : seules ces adresses existent. */
@@ -54,7 +56,7 @@ async function corps(req) {
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), agit = actions(db, C, B), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), T = creePositions(db), agit = actions(db, C, B, T), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
@@ -64,10 +66,13 @@ export function creeServeur(config) {
   const ROUTES = {
     'GET /api/etat': req => ({ corps: etat(db, connecte(req)) }),
     'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
-    'POST /api/action': async req => { const u = connecte(req), r = agit(u, await corps(req)); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
+    'POST /api/action': async req => { const u = connecte(req), r = agit(u, await corps(req)); situeAdresses(); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
     'GET /api/bascule': req => { const u = connecte(req); return { corps: B.montre(u) }; },
     // Appelée par le boîtier de la bascule, avec sa clé et sans compte
     'POST /api/bascule': async req => ({ corps: B.recoit(req.headers.authorization, await corps(req)) }),
+    // Appelée par le serveur du fabricant de traceurs, avec la clé du loueur
+    'POST /api/traceurs': async req => ({ corps: T.recoit(req.headers.authorization, await corps(req)) }),
+    'POST /api/position': async req => { const u = connecte(req); return { corps: T.camion(u, await corps(req)) }; },
     'POST /api/document': async (req, url) => { const u = connecte(req); D.droit(u); return { corps: D.depose(u, url.searchParams, await octets(req, 10 * 1024 * 1024)) }; },
     'GET /api/document': (req, url) => ({ fichier: D.lit(connecte(req), url.searchParams.get('id')) }),
     'POST /api/photo': async (req, url) => { const u = connecte(req); return { corps: P.depose(u, url.searchParams, await octets(req, 3 * 1024 * 1024)) }; },
@@ -76,7 +81,7 @@ export function creeServeur(config) {
     'POST /api/connexion': async (req, _, ip) => ouvre(await C.connecte(await corps(req), ip)),
     'POST /api/lien': async (req, _, ip) => ({ corps: C.litLien(await corps(req), ip) }),
     'POST /api/lien/utiliser': async (req, _, ip) => ouvre(await C.utiliseLien(await corps(req), ip)),
-    'POST /api/deconnexion': req => { C.deconnecte(jetonDe(req) ?? ''); return { corps: {}, cookie: cookie('', 0) }; },
+    'POST /api/deconnexion': req => { const u = C.utilisateur(jetonDe(req)); if (u) arrete(db, u.id, Date.now()); C.deconnecte(jetonDe(req) ?? ''); return { corps: {}, cookie: cookie('', 0) }; },
     'GET /api/sante': () => ({ corps: { ok: true } }),
   };
 
@@ -103,18 +108,20 @@ export function creeServeur(config) {
     }
   });
   const garde = () => { try { sauvegarde(db, config.base); } catch (e) { console.error('Sauvegarde', e); } };
-  garde();
+  garde(); T.purge(); situeAdresses();
   const minuteur = setInterval(() => {
     garde();
+    T.purge(); situeAdresses();
     envoie().catch(e => console.error('SMS', e));
     db.fait('DELETE FROM operations WHERE le<?', Date.now() - 60 * 864e5);
   }, 60e3).unref();
   serveur.on('close', () => { clearInterval(minuteur); db.ferme(); });
-  return { serveur, db, comptes: C, agit, envoie };
+  return { serveur, db, comptes: C, agit, envoie, positions: T, situeAdresses };
 }
 
 export const configEnv = (e = process.env) => ({
   base: e.BASE || join(RACINE, 'donnees/uberwaste.db'), production: e.PRODUCTION === '1', proxy: e.PROXY === '1', codeInscription: e.CODE_INSCRIPTION || '',
+  geocodage: { url: e.GEOCODAGE === '0' ? '' : GEOCODEUR },
   sms: { cle: e.BREVO_CLE || '', expediteur: e.SMS_EXPEDITEUR || NOM },
 });
 

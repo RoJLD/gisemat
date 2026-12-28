@@ -13,7 +13,7 @@ export const REGLAGES = {
   gravats: 0, melange: 110, bois: 20, metaux: -120, platre: 90, cartons: -60,
   prio: 60, jours: 10, rappel: 3, location: 8,
   incGravats: 10, incAutres: 2, supGravats: 40, supAutres: 160,
-  camions: 1, arretsJour: 9, prioMax: 3, auto: 1, sms: 1,
+  camions: 1, arretsJour: 9, prioMax: 3, auto: 1, sms: 1, suivi: 0,
 };
 
 const FUSEAU = 'Europe/Paris';

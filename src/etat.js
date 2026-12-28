@@ -2,7 +2,8 @@ import { droitsDe, ROLES } from './droits.js';
 import { planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
-import { situe } from './lieux.js';
+import { lieu } from './lieux.js';
+import { ouEst, suitBenne, camions, voitCamions, suiviDe } from './positions.js';
 import * as m from './metier.js';
 
 const PRIX = ['prix', 'locJour', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
@@ -37,12 +38,12 @@ function lit(db, ou, id) {
   const problemes = Map.groupBy(db.tous(`SELECT p.* FROM problemes p JOIN commandes c ON c.id=p.commande WHERE ${ou} AND p.regle=0 ORDER BY p.id`, id), x => x.commande);
   const commandes = [...tout("NOT IN ('terminee','refusee','annulee')"), ...tout("IN ('terminee','refusee','annulee') ORDER BY c.cree DESC LIMIT 1000")];
   const photos = Map.groupBy(db.tous(`SELECT f.id, f.commande, f.moment, f.le FROM photos f JOIN commandes c ON c.id=f.commande WHERE ${ou} ORDER BY f.le`, id), x => x.commande);
-  return { commandes, details: { problemes, photos } };
+  return { commandes, details: { db, problemes, photos } };
 }
-function montre(c, v, { problemes, photos }, d, t) {
+function montre(c, v, { db, problemes, photos }, d, t) {
   const o = garde(c, ['num'], BASE, v.suivi ? SUIVI : [], v.pesee ? PESEE : [], d.prix ? PRIX : []);
   o.photos = photos.get(c.id) ?? [];
-  if (v.suivi && !['terminee', 'refusee', 'annulee'].includes(c.statut)) o.ou = situe(c.adresse);
+  if (v.suivi && !['terminee', 'refusee', 'annulee'].includes(c.statut)) o.ou = ouEst(db, c).ou;
   if (v.suivi) o.problemes = (problemes.get(c.id) ?? []).map(x => ({ type: x.type, note: x.note, le: x.le }));
   if (d.prix) o.total = m.total(c) + (c.statut === 'posee' ? m.locationDue(c, t) : 0);
   if (c.statut === 'posee') o.reste = c.joursInclus - m.ecart(m.jourDe(c.poseLe), m.jourDe(t));
@@ -68,15 +69,20 @@ function vueLoueur(db, u, d, t) {
   r.commandes = commandes.flatMap(c => {
     const v = vueDe(u, c, d), recue = c.confieA === org, b = besoins.get(c.id);
     if (!v) return [];
-    if (!recue) return [{ ...montre(c, v, details, d, t), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
+    const bouge = (d.commandes || d.parc) && executant(c) === org && ouEst(db, c).bouge;
+    if (!recue) return [{ ...montre(c, v, details, d, t), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
     // Le confrère reçoit de quoi faire le travail, jamais le nom du client ni ce qu'il paie.
     const { client, ...o } = montre(c, v, details, { ...d, prix: 0 }, t);
-    return [{ ...o, recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
+    return [{ ...o, ...(bouge ? { bouge } : {}), recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
   });
   if (d.prix || d.finances) r.tarifs = p.reglages;
   const occupees = new Map(p.commandes.filter(m.occupe).map(c => [c.benne, c.statut]));
   // Le chauffeur a besoin des numéros pour vérifier un scan sans réseau.
-  if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre') }));
+  const { suspendu, depot } = db.un('SELECT suspendu, depot FROM organisations WHERE id=?', org), enRoute = p.commandes.filter(c => c.statut === 'acceptee' && c.route);
+  if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre'), ...(d.parc || d.commandes ? suitBenne(db, b, !occupees.has(b.id), depot, enRoute, t) : {}) }));
+  if (voitCamions(d)) r.camions = camions(db, org, t);
+  if (d.camions >= 2) r.suivi = { permis: !!p.reglages.suivi, depuis: suiviDe(db, u, t) };
+  if (d.parc >= 3) r.traceursBranches = !!db.un('SELECT 1 FROM clesTraceurs WHERE loueur=?', org);
   // Un échange, une pose et un enlèvement au même endroit, compte pour un seul arrêt.
   if (d.camions) {
     const jour = m.jourDe(t), T = db.tous('SELECT id, poseLe, enleveLe, echangeDe FROM commandes WHERE coalesce(confieA, prestataire)=? AND (poseLe>? OR enleveLe>?)', org, t - 2 * 864e5, t - 2 * 864e5), le = x => x && m.jourDe(x) === jour;
@@ -95,8 +101,7 @@ function vueLoueur(db, u, d, t) {
   }
   if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', org);
   if (d.matiere) { r.stock = stock(db, org); r.sorties = db.tous('SELECT * FROM sorties WHERE prestataire=? ORDER BY id DESC LIMIT 200', org); }
-  const { suspendu, depot } = db.un('SELECT suspendu, depot FROM organisations WHERE id=?', org);
-  if (depot && (d.commandes || d.camions || d.parc)) r.depot = { adresse: depot, ou: situe(depot) };
+  if (depot && (d.commandes || d.camions || d.parc)) r.depot = { adresse: depot, ou: lieu(db, depot) };
   if (suspendu) r.suspendu = d.equipe || d.commandes ? suspendu : true;
   if (d.equipe) { r.documents = dossier(db, org, t); r.typesDocuments = m.DOCUMENTS; r.profilsClient = ROLES.chantier.profils; }
   return r;

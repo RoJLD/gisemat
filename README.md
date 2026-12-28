@@ -39,9 +39,24 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
 - **Photos :** réduites sur le téléphone, sans position GPS, gardées jusqu’au retour du réseau. Elles sont stockées dans la base : 3 Mo et 20 photos par commande au plus.
 - **Aide et support :** les demandes ne sont lues que par leur auteur et la plateforme.
-- **Carte :** un point au centre de chaque commune, sans service extérieur. Ce n’est pas une position GPS. Communes : geo.api.gouv.fr. Contours : Natural Earth.
+- **Carte en direct :** les bennes sont placées par leur traceur, sinon à l’endroit de la pose, sinon à l’adresse exacte. Une benne qui s’éloigne de plus de 300 m sans camion en route, ou un traceur muet depuis 48 h, est signalé. Le fond vient du Plan IGN et les adresses de la Base Adresse Nationale : l’IGN reçoit le texte des adresses et la zone affichée. `GEOCODAGE=0` coupe la recherche d’adresses.
+- **Camions :** le chauffeur démarre et arrête le partage de sa position. Il faut d’abord l’ouvrir dans Réglages, après avoir informé les chauffeurs. Les clients ne voient jamais les camions. Le trajet est effacé après 60 jours. Une appli web ne donne la position que si elle reste ouverte à l’écran.
 
 Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+
+## Brancher des traceurs
+
+Dans Parc, crée la clé des traceurs, puis touche chaque benne pour y noter le numéro de série de son traceur. Le fabricant, ou un petit relais, envoie ensuite une position ou une liste de 100 au plus :
+
+```
+POST /api/traceurs
+Authorization: Bearer <clé>
+Content-Type: application/json
+
+[{ "traceur": "numéro de série", "lat": 45.75, "lon": 4.85, "precision": 15, "le": "2026-12-28T10:00:00Z", "pile": 88 }]
+```
+
+`precision` est en mètres et `pile` en pourcentage. Seuls `traceur`, `lat` et `lon` sont obligatoires. La réponse donne le nombre de positions gardées et les traceurs inconnus.
 
 ## Mettre en ligne
 

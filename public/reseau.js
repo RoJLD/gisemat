@@ -1,5 +1,5 @@
 // Envoi des actions. Sans réseau, celles du terrain attendent sur le téléphone et repartent dans l'ordre.
-const TERRAIN = ['partir', 'poser', 'enlever', 'signaler', 'peserPlein', 'peserVide'];
+const TERRAIN = ['partir', 'poser', 'enlever', 'signaler', 'peserPlein', 'peserVide', 'arreterSuivi'];
 export class SansReseau extends Error {}
 export class Refuse extends Error { constructor(message, code) { super(message); this.code = code; } }
 
@@ -41,7 +41,7 @@ export function creeFile(utilisateur) {
     oublie: op => ecrit(lit().filter(x => x.op !== op)),
     /** Renvoie la réponse du serveur, ou { differe: true } si l'action attend le réseau. */
     async agit(type, donnees, libelle) {
-      const sujet = type + JSON.stringify(donnees), a = enCours.get(sujet) ?? { op: crypto.randomUUID(), type, donnees, faitLe: Date.now(), libelle };
+      const sujet = type + JSON.stringify({ ...donnees, ou: undefined }), a = enCours.get(sujet) ?? { op: crypto.randomUUID(), type, donnees, faitLe: Date.now(), libelle };
       enCours.set(sujet, a);
       if (!lit().some(x => !x.erreur)) {
         try { const r = await envoie(a); enCours.delete(sujet); return r; } catch (e) {

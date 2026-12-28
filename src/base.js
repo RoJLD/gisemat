@@ -156,6 +156,31 @@ CREATE TABLE besoins (
   statut TEXT NOT NULL DEFAULT 'ouvert' CHECK (statut IN ('ouvert','pris','retire','rendu')), par TEXT REFERENCES organisations(id), cree INTEGER NOT NULL
 ) STRICT;
 CREATE UNIQUE INDEX unBesoinParCommande ON besoins(commande) WHERE statut IN ('ouvert','pris');
+`, `
+-- Position d'une adresse, cherchée une fois. lat NULL : introuvable.
+CREATE TABLE adresses (adresse TEXT PRIMARY KEY, lat REAL, lon REAL) STRICT;
+-- Journal des positions : on ajoute, on ne réécrit pas. objet 'benne' : ref est la benne. objet 'suivi' : ref est la tournée suivie d'un chauffeur.
+-- commande : le chantier où la benne est posée à ce moment, vide pendant un transport.
+CREATE TABLE positions (
+  id INTEGER PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), objet TEXT NOT NULL CHECK (objet IN ('benne','suivi')), ref TEXT NOT NULL,
+  commande TEXT REFERENCES commandes(id), source TEXT NOT NULL CHECK (source IN ('traceur','pose','telephone')),
+  lat REAL NOT NULL, lon REAL NOT NULL, precis INTEGER, le INTEGER NOT NULL, recu INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX positionsParObjet ON positions(objet, ref, le, source);
+CREATE INDEX positionsParDate ON positions(le);
+CREATE TABLE traceurs (
+  loueur TEXT NOT NULL REFERENCES organisations(id), ref TEXT NOT NULL, benne TEXT NOT NULL UNIQUE REFERENCES bennes(id),
+  depuis INTEGER NOT NULL, vu INTEGER, pile INTEGER, PRIMARY KEY (loueur, ref)
+) STRICT;
+CREATE TABLE clesTraceurs (loueur TEXT PRIMARY KEY REFERENCES organisations(id), hash TEXT NOT NULL UNIQUE) STRICT;
+-- Le chauffeur partage sa position du début à la fin de sa tournée, jamais en dehors.
+CREATE TABLE suivis (
+  id TEXT PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), debut INTEGER NOT NULL, fin INTEGER
+) STRICT;
+CREATE INDEX suivisOuverts ON suivis(loueur) WHERE fin IS NULL;
+-- Endroit où la benne doit rester. Vide : l'adresse du chantier, ou du dépôt.
+ALTER TABLE bennes ADD COLUMN ancre TEXT;
+ALTER TABLE commandes ADD COLUMN routePar TEXT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
