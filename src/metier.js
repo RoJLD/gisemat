@@ -26,7 +26,20 @@ export const plus = (j, n) => { const d = enDate(j); d.setUTCDate(d.getUTCDate()
  * Renvoie l'instant avant lequel tout est archivé. Deux heures de marge couvrent le décalage avec l'heure de Paris.
  */
 export const archivesAvant = t => Date.parse(jourDe(t - 90 * 864e5).slice(0, 8) + '01T00:00:00Z') - 72e5;
-export const ouvre = j => enDate(j).getUTCDay() % 6 !== 0;
+/** Dimanche de Pâques, calendrier grégorien (algorithme de Meeus). */
+const paques = a => {
+  const g = a % 19, s = Math.floor(a / 100), r = a % 100, e = (19 * g + s - Math.floor(s / 4) - Math.floor((s - Math.floor((s + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (s % 4) + 2 * Math.floor(r / 4) - e - (r % 4)) % 7, n = e + l - 7 * Math.floor((g + 11 * e + 22 * l) / 451) + 114;
+  return `${a}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String((n % 31) + 1).padStart(2, '0')}`;
+};
+const FIXES = ['01-01', '05-01', '05-08', '07-14', '08-15', '11-01', '11-11', '12-25'], feries = new Map();
+/** Les 11 jours fériés nationaux. Ceux propres à l'Alsace-Moselle et à l'outre-mer n'y sont pas. */
+export const ferie = j => {
+  const a = j.slice(0, 4);
+  if (!feries.has(a)) { const p = paques(Number(a)); feries.set(a, new Set([...FIXES.map(x => a + '-' + x), ...[1, 39, 50].map(n => plus(p, n))])); }
+  return feries.get(a).has(j);
+};
+export const ouvre = j => enDate(j).getUTCDay() % 6 !== 0 && !ferie(j);
 export const ecart = (a, b) => Math.round((enDate(b) - enDate(a)) / 864e5);
 export const ouvreSuivant = j => { do j = plus(j, 1); while (!ouvre(j)); return j; };
 

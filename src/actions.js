@@ -46,7 +46,7 @@ export const stock = (db, prestataire) => Object.fromEntries(Object.keys(m.DECHE
 /** Commission entre confrères, en %. null tant que la plateforme ne l'a pas fixée. */
 export const tauxConfreres = db => { const v = db.un("SELECT valeur FROM plateforme WHERE cle='commissionConfreres'")?.valeur; return v === undefined ? null : Number(v); };
 
-export function actions(db, comptes, bascule, positions) {
+export function actions(db, comptes, bascule, positions, identite) {
   const interne = (d, n) => x => x.u.role === 'loueur' && x.droits[d] >= n;
   const client = x => x.u.role === 'chantier';
   const gereAcces = x => x.droits.equipe >= 3;
@@ -179,7 +179,7 @@ export function actions(db, comptes, bascule, positions) {
     return f;
   };
   const gere = (x, organisation) => db.un('SELECT gerant FROM organisations WHERE id=?', organisation).gerant === x.u.organisation;
-  const fermeAcces = id => { P.arrete(db, id, Date.now()); db.fait('DELETE FROM sessions WHERE utilisateur=?', id); db.fait('DELETE FROM liens WHERE utilisateur=?', id); };
+  const fermeAcces = id => { P.arrete(db, id, Date.now()); db.fait('DELETE FROM sessions WHERE utilisateur=?', id); db.fait('DELETE FROM liens WHERE utilisateur=?', id); db.fait('DELETE FROM verifications WHERE utilisateur=?', id); };
   const nomLibre = (x, nom) => {
     if (db.tous('SELECT nom FROM clients WHERE prestataire=?', x.u.organisation).some(c => c.nom.toLowerCase() === nom.toLowerCase())) throw new Refus(`Tu as déjà un client ${nom}.`);
   };
@@ -528,6 +528,8 @@ export function actions(db, comptes, bascule, positions) {
       // Ce loueur avait déjà sa fiche : elle garde ses commandes et rejoint la vraie organisation, le double disparaît.
       const f = clientDe(x, d.client), double = f.organisation;
       if (!gere(x, double)) throw new Refus('Ce client est déjà relié à son propre compte.');
+      // La fiche apporte ses commandes et leurs prix : ils ne partent pas chez quelqu'un qui a seulement pris le nom de ce client.
+      if (!identite.verifiee(organisation)) throw new Refus(`L’identité de ${nom} n’est pas vérifiée. Demande-lui de le faire dans son onglet « Loueurs », puis recommence avec le même code.`, 409);
       // Le chantier n'a pas choisi ces personnes. À lui de les réinviter : elles retrouveront alors leurs commandes.
       for (const { id } of db.tous('SELECT id FROM utilisateurs WHERE organisation=?', double)) { fermeAcces(id); db.change('utilisateurs', id, { organisation, actif: 0, mdp: null }); }
       db.change('clients', f.id, { organisation });
@@ -541,6 +543,14 @@ export function actions(db, comptes, bascule, positions) {
       note(x, null, 'Code pour un loueur');
       return { codeLoueur: comptes.creeCode(x.u.organisation) };
     }],
+    demanderVerification: [x => identite.peut(x.u), (x, d) => { identite.demande(x.u, d.siren, x.t); note(x, null, 'Vérification demandée'); }],
+    // Pour reprendre ses accès à un loueur, la preuve passe par comptes.reprend, avec un nouveau mot de passe.
+    prouverIdentite: [x => identite.peut(x.u), (x, d) => {
+      if (x.u.gerant) throw new Refus('Reprends d’abord la gestion de tes accès.', 409);
+      identite.prouve(x.u, d.code, x.t);
+    }],
+    codeIdentite: [plateforme, (x, d) => { const r = identite.code(d.id, d.contact, x.t); x.cible = r.organisation; note(x, null, 'Code d’identité donné', `${r.siren}, ${r.contact}`); return { codeIdentite: r.code }; }],
+    refuserIdentite: [plateforme, (x, d) => { const r = identite.refuse(d.id, d.motif); x.cible = r.organisation; note(x, null, 'Identité refusée', r.motif); }],
     inviter: [gereAcces, (x, d) => {
       const email = courriel(d.email), nom = texte(d.nom, 'le nom', 100), f = x.u.role === 'loueur' && d.client ? clientDe(x, d.client) : null;
       if (f && !gere(x, f.organisation)) throw new Refus('Ce client gère lui-même ses accès.');
@@ -631,7 +641,7 @@ export function actions(db, comptes, bascule, positions) {
       if (u.role === 'loueur') touches.add(u.organisation);
       for (const loueur of [...touches]) sertFile(loueur, t);
       // Un lien d'accès, un code ou une clé vaut un mot de passe : on ne le garde pas en clair.
-      db.ajoute('operations', { id: op, utilisateur: u.id, reponse: JSON.stringify(r.lien || r.codeLoueur || r.secret ? {} : r), le: t });
+      db.ajoute('operations', { id: op, utilisateur: u.id, reponse: JSON.stringify(r.lien || r.codeLoueur || r.codeIdentite || r.secret ? {} : r), le: t });
       return r;
     });
   };
