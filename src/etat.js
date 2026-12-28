@@ -4,6 +4,8 @@ import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
 import { resumeMarche } from './marche.js';
 import { identites } from './identite.js';
+import { exutoiresDe, TRAITEMENTS } from './exutoires.js';
+import { typesDe } from './registre.js';
 import { SIGNATURES } from './signatures.js';
 import { lieu } from './lieux.js';
 import { ouEst, suitBenne, camions, voitCamions, suiviDe, camionDe } from './positions.js';
@@ -12,7 +14,7 @@ import * as m from './metier.js';
 const PRIX = ['prix', 'locJour', 'tonnesIncluses', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
 const BASE = ['id', 'ref', 'statut', 'dechet', 'vol', 'adresse', 'cree'];
 const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'fileMax', 'prio', 'echangeDe', 'joursInclus', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
-const PESEE = ['plein', 'vide', 'pleinPar', 'videPar', 'net', 'constate', 'peseLe'];
+const PESEE = ['plein', 'vide', 'pleinPar', 'videPar', 'net', 'constate', 'peseLe', 'exutoire', 'exutoireNom', 'ticket', 'traitement', 'traitementFinal'];
 const garde = (c, ...listes) => Object.fromEntries(listes.flat().map(k => [k, c[k]]));
 
 /** Tout ce que la personne a le droit de voir, et rien d'autre. */
@@ -25,6 +27,8 @@ export function etat(db, u, t = Date.now()) {
     sujets: m.SUJETS, tickets: tickets(db, u), commandes: [],
   };
   if (d.equipe) { r.equipe = equipe(db, u); r.profils = ROLES[u.role].profils; }
+  const registres = typesDe(u);
+  if (Object.keys(registres).length) r.registre = registres;
   const place = resumeMarche(db, u, d);
   if (place) r.marche = place;
   if (u.role === 'chantier') return Object.assign(r, vueChantier(db, u, d, t), { gereParLoueur: !!u.gerant, ...(d.prix ? { identite: identites(db).etat(u, t) } : {}) });
@@ -125,6 +129,9 @@ function vueLoueur(db, u, d, t) {
       .map(({ prix, taux, tonnes, prixSup, ...b }) => ({ ...b, ...(d.prix ? { prix, taux, tonnes, prixSup, commission: m.commission(prix, taux) } : {}) }));
   }
   if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', org);
+  if (d.camions >= 2 || d.bascule >= 2 || d.matiere >= 2) r.exutoires = exutoiresDe(db, org);
+  if (d.bascule >= 3) r.traitements = TRAITEMENTS;
+  if (d.matiere >= 2 && !r.flotte) r.flotte = db.tous("SELECT id, nom FROM camions WHERE loueur=? AND etat='ok' ORDER BY nom COLLATE NOCASE", org);
   if (d.matiere) { r.stock = stock(db, org); r.sorties = db.tous('SELECT * FROM sorties WHERE prestataire=? ORDER BY id DESC LIMIT 200', org); }
   if (depot && (d.commandes || d.camions || d.parc)) r.depot = { adresse: depot, ou: lieu(db, depot) };
   if (suspendu) r.suspendu = d.equipe || d.commandes ? suspendu : true;

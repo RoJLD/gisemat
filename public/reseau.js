@@ -1,5 +1,5 @@
 // Envoi des actions. Sans réseau, celles du terrain attendent sur le téléphone et repartent dans l'ordre.
-const TERRAIN = ['choisirCamion', 'partir', 'poser', 'enlever', 'signaler', 'peserPlein', 'peserVide', 'arreterSuivi'];
+const TERRAIN = ['choisirCamion', 'partir', 'poser', 'enlever', 'signaler', 'peserPlein', 'peserVide', 'viderExutoire', 'arreterSuivi'];
 export class SansReseau extends Error {}
 export class Refuse extends Error { constructor(message, code) { super(message); this.code = code; } }
 
@@ -74,6 +74,7 @@ export function applique(commandes, file) {
     if (type === 'signaler') { c.problemes = [...(c.problemes ?? []), { type: d.type, note: d.note, le: faitLe }]; c.route = null; }
     if (type === 'peserPlein') c.plein = d.kg;
     if (type === 'peserVide') Object.assign(c, { statut: 'terminee', vide: d.kg, net: c.plein - d.kg, constate: d.constate, peseLe: faitLe, attend: true });
+    if (type === 'viderExutoire') Object.assign(c, { statut: 'terminee', plein: d.plein, vide: d.vide, net: d.plein - d.vide, constate: d.constate, peseLe: faitLe, attend: true });
   }
   return C;
 }

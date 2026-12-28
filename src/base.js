@@ -346,6 +346,26 @@ CREATE INDEX lotsParPreneur ON lots(preneur) WHERE preneur IS NOT NULL;
 -- Une photo par annonce, réduite sur l'appareil.
 CREATE TABLE photosLots (lot TEXT PRIMARY KEY REFERENCES lots(id), contenu BLOB NOT NULL, le INTEGER NOT NULL) STRICT;
 `, `
+-- Les sites où ce loueur vide ses bennes. traitements, en JSON : par déchet, le code de traitement et le traitement final. On retire un site, on ne l'efface pas.
+CREATE TABLE exutoires (
+  id TEXT PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), nom TEXT NOT NULL, siret TEXT NOT NULL DEFAULT '', adresse TEXT NOT NULL,
+  traitements TEXT NOT NULL DEFAULT '{}', etat TEXT NOT NULL DEFAULT 'ok' CHECK (etat IN ('ok','retire')), cree INTEGER NOT NULL
+) STRICT;
+CREATE INDEX exutoiresParLoueur ON exutoires(loueur);
+-- exutoire vide : la benne est vidée au dépôt et sa matière entre en stock. ticket : le numéro du bon de pesée du site.
+ALTER TABLE commandes ADD COLUMN exutoire TEXT REFERENCES exutoires(id);
+ALTER TABLE commandes ADD COLUMN ticket TEXT;
+ALTER TABLE commandes ADD COLUMN traitement TEXT;
+ALTER TABLE commandes ADD COLUMN traitementFinal TEXT;
+ALTER TABLE sorties ADD COLUMN exutoire TEXT REFERENCES exutoires(id);
+ALTER TABLE sorties ADD COLUMN ticket TEXT;
+ALTER TABLE sorties ADD COLUMN traitement TEXT;
+ALTER TABLE sorties ADD COLUMN traitementFinal TEXT;
+ALTER TABLE sorties ADD COLUMN camion TEXT REFERENCES camions(id);
+`, `
+-- Ce que le registre des déchets dit du loueur, en JSON : raison, siret, adresse, recepisse, traitement au dépôt.
+ALTER TABLE organisations ADD COLUMN registre TEXT NOT NULL DEFAULT '{}';
+`, `
 -- Le tarif propre à un loueur, à partir d'un mois. general : la grille de la plateforme. convenu : prix, en euros HT par mois, sans compter camions ni bennes.
 CREATE TABLE tarifsLoueur (
   loueur TEXT NOT NULL REFERENCES organisations(id), depuis TEXT NOT NULL, par TEXT NOT NULL CHECK (par IN ('general','camion','benne','convenu')), prix INTEGER,
