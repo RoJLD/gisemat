@@ -15,10 +15,13 @@ const loueur = async nom => { const v = await A.entreprise(nom); await v.agit('a
 /** Un chantier suivi par un premier loueur, puis relié à un deuxième. */
 const deuxLoueurs = async () => {
   const un = await loueur('Loueur Un'), deux = await loueur('Loueur Deux');
-  const { id: fiche } = await un.agit('ajouterClient', { nom: 'BTP Exemple' }), siege = await A.invite(un, ['siege'], fiche), chef = await A.invite(un, ['chef'], fiche);
+  const { id: fiche } = await un.agit('ajouterClient', { nom: 'BTP Exemple' }), siege = await A.invite(un, ['siege'], fiche);
+  await reprise(siege); const chef = await A.invite(siege, ['chef']);
   const { codeLoueur } = await siege.agit('creerCode');
   return { un, deux, fiche, siege, chef, codeLoueur, lie: await deux.agit('relierClient', { code: codeLoueur }) };
 };
+/** Le siège reprend la gestion de ses accès, avec un nouveau mot de passe. */
+const NEUF = 'nouveau-mot-de-passe', reprise = async v => assert.equal((await v.post('/api/reprise', { mdp: NEUF })).code, 200);
 const org = async v => (await v.etat()).moi;
 
 test('un chantier commande chez deux loueurs avec un seul compte', async () => {
@@ -49,17 +52,38 @@ test('avec un deuxième loueur, le premier ne gère plus les accès du client', 
   const { lien } = await un.agit('inviter', { nom: 'En attente', email: 'attente@exemple.fr', profils: ['siege'], client: fiche });
   const idSiege = (await un.etat()).equipe.find(p => p.client && p.pret).id;
   assert.equal((await siege.etat()).equipe, undefined); assert.equal((await siege.agit('inviter', { nom: 'X', email: 'x1@exemple.fr', profils: ['chef'] })).code, 403);
-  await siege.agit('creerCode');
+  assert.equal((await siege.agit('creerCode')).code, 409, 'pas de code tant que le loueur gère les accès');
+  await reprise(siege); assert.equal((await siege.agit('creerCode')).code, 200);
   assert.equal((await un.agit('nouveauLien', { id: idSiege })).code, 404);
   assert.equal((await un.agit('retirerAcces', { id: idSiege })).code, 404);
   assert.match((await un.agit('inviter', { nom: 'X', email: 'x2@exemple.fr', profils: ['siege'], client: fiche })).erreur, /gère lui-même/);
   assert.ok((await un.etat()).equipe.every(p => !p.client));
   assert.equal((await A.visiteur().post('/api/lien', { jeton: lien.split('/').at(-1) })).code, 410, 'les liens déjà donnés par le loueur ne servent plus');
   const e = await siege.etat();
-  assert.equal(e.equipe.length, 2);
+  assert.equal(e.equipe.length, 1);
   assert.ok((await siege.agit('inviter', { nom: 'Chef', email: 'chef-siege@exemple.fr', profils: ['chef'] })).lien);
   assert.equal((await siege.agit('inviter', { nom: 'X', email: 'x3@exemple.fr', profils: ['patron'] })).code, 400);
   assert.equal((await siege.agit('retirerAcces', { id: e.moi.id })).code, 400, 'il reste toujours quelqu’un pour gérer les accès');
+});
+
+test('quand le client reprend ses accès, ceux que le loueur a ouverts sont fermés', async () => {
+  const un = await loueur('Loueur Un'), deux = await loueur('Loueur Deux'), { id: fiche } = await un.agit('ajouterClient', { nom: 'BTP Exemple' });
+  const siege = await A.invite(un, ['siege'], fiche), autre = await A.invite(un, ['siege'], fiche), chef = await A.invite(un, ['chef'], fiche);
+  await chef.agit('commander', demande());
+  const { email } = (await siege.etat()).moi, chefMail = (await chef.etat()).moi.email, autreMail = (await autre.etat()).moi.email;
+  const second = A.visiteur(); await second.post('/api/connexion', { email, mdp: MDP }); assert.equal((await second.etat()).code, 200);
+  for (const [v, mdp, code] of [[chef, NEUF, 403], [un, NEUF, 403], [A.visiteur(), NEUF, 401], [siege, 'court', 400], [siege, MDP, 400]]) assert.equal((await v.post('/api/reprise', { mdp })).code, code);
+  assert.equal((await autre.etat()).code, 200, 'un refus ne ferme rien');
+  await reprise(siege);
+  assert.equal((await siege.etat()).code, 200); assert.equal((await siege.post('/api/reprise', { mdp: MDP })).code, 409);
+  for (const v of [second, autre, chef]) assert.equal((await v.etat()).code, 401);
+  for (const [e, mdp, code] of [[email, MDP, 401], [autreMail, MDP, 401], [chefMail, MDP, 401], [email, NEUF, 200]]) assert.equal((await A.visiteur().post('/api/connexion', { email: e, mdp })).code, code);
+  assert.match((await un.agit('inviter', { nom: 'X', email: autreMail, profils: ['siege'], client: fiche })).erreur, /gère lui-même/);
+  assert.equal((await un.agit('inviter', { nom: 'X', email: autreMail, profils: ['chauffeur'] })).code, 400);
+  assert.equal((await deux.agit('relierClient', { code: (await siege.agit('creerCode')).codeLoueur })).code, 200);
+  const { lien } = await siege.agit('inviter', { nom: 'Chef', email: chefMail, profils: ['chef'] });
+  await chef.post('/api/lien/utiliser', { jeton: lien.split('/').at(-1), mdp: NEUF });
+  assert.equal((await chef.etat()).commandes.length, 1, 'le chef retrouve ses commandes');
 });
 
 test('un code ne sert qu’une fois, et un code inventé est refusé', async () => {
@@ -77,7 +101,7 @@ test('un client créé en double chez deux loueurs redevient une seule organisat
   const un = await loueur('Loueur Un'), deux = await loueur('Loueur Deux');
   const { id: f1 } = await un.agit('ajouterClient', { nom: 'BTP Exemple' }), { id: f2 } = await deux.agit('ajouterClient', { nom: 'BTP Exemple' });
   const siege = await A.invite(un, ['siege'], f1), double = await A.invite(deux, ['chef'], f2);
-  await double.agit('commander', demande());
+  await double.agit('commander', demande()); await reprise(siege);
   const email = (await deux.etat()).equipe.find(p => p.client).email, { codeLoueur } = await siege.agit('creerCode');
   assert.match((await deux.agit('relierClient', { code: codeLoueur })).erreur, /déjà un client/);
   assert.equal((await deux.agit('relierClient', { code: codeLoueur, client: f2 })).id, f2);

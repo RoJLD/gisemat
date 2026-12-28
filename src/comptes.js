@@ -1,7 +1,7 @@
 import { scrypt, randomBytes, randomInt, timingSafeEqual, createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { Refus } from './refus.js';
-import { ROLES } from './droits.js';
+import { ROLES, droitsDe } from './droits.js';
 
 const scryptAsync = promisify(scrypt);
 const derive = (mdp, sel, N) => scryptAsync(mdp.normalize('NFKC'), sel, 32, { N, r: 8, p: 3, maxmem: 256 * N * 8 });
@@ -116,6 +116,32 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
         db.change('utilisateurs', u.id, { mdp: h });
         db.fait('DELETE FROM liens WHERE utilisateur=?', u.id);
         db.fait('DELETE FROM sessions WHERE utilisateur=?', u.id);
+        return ouvreSession(u.id);
+      });
+    },
+    /**
+     * Le chantier reprend la gestion de ses accès. Le loueur a pu ouvrir des comptes et connaître des mots de passe :
+     * tous les autres accès sont fermés, et la personne qui reprend choisit un nouveau mot de passe.
+     */
+    async reprend(jeton, { mdp }) {
+      const peut = () => {
+        const u = this.utilisateur(jeton);
+        if (!u) throw new Refus('Reconnecte-toi.', 401);
+        if (u.role !== 'chantier' || droitsDe(u).prix < 1) throw new Refus('Tu n’as pas le droit de faire ça.', 403);
+        if (!u.gerant) throw new Refus('Ton entreprise gère déjà ses accès.', 409);
+        return u;
+      };
+      const avant = peut();
+      limite('reprise ' + avant.id, 10);
+      if (await verifie(motDePasse(mdp), db.un('SELECT mdp FROM utilisateurs WHERE id=?', avant.id).mdp)) throw new Refus('Choisis un mot de passe différent de l’ancien.');
+      const h = await hache(mdp, coutMdp);
+      return db.transaction(() => {
+        const u = peut(), t = Date.now();
+        for (const x of ['sessions', 'liens']) db.fait(`DELETE FROM ${x} WHERE utilisateur IN (SELECT id FROM utilisateurs WHERE organisation=?)`, u.organisation);
+        db.fait('UPDATE utilisateurs SET actif=0, mdp=NULL WHERE organisation=? AND id<>?', u.organisation, u.id);
+        db.change('utilisateurs', u.id, { mdp: h });
+        db.change('organisations', u.organisation, { gerant: null });
+        db.ajoute('journal', { organisation: u.organisation, par: u.nom, quoi: 'Accès repris en main', detail: '', le: t, recu: t });
         return ouvreSession(u.id);
       });
     },
