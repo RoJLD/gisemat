@@ -8,6 +8,7 @@ import { opposee } from './oppositions.js';
 import { suitPistes, TYPES, RAYONS } from './pistes.js';
 import * as V from './ventes.js';
 import { suitCibles, litPrive } from './cibles.js';
+import { importe } from './importe.js';
 import * as m from './metier.js';
 
 const OPPOSEE = 'Cette entreprise refuse le démarchage dans la base officielle des entreprises.';
@@ -503,6 +504,8 @@ export function actions(db, comptes, bascule, positions, identite) {
       db.change('organisations', x.u.organisation, { reglages: JSON.stringify({ ...reglagesDe(db, x.u.organisation), ...r }) }); note(x, null, 'Réglages changés', JSON.stringify(r));
       if (r.suivi === 0) db.fait('UPDATE suivis SET fin=? WHERE loueur=? AND fin IS NULL', x.t, x.u.organisation);
     }],
+    importer: [x => interne('parc', 3)(x) && interne('commandes', 3)(x), (x, d) =>
+      importe(db, x.u, { texte: d.texte, location: d.location, essai: d.essai === true }, reglagesDe(db, x.u.organisation), x.t, (c, quoi, detail) => note(x, c, quoi, detail))],
     ajouterClient: [interne('commandes', 2), (x, d) => {
       const nom = texte(d.nom, 'le nom du client'), id = randomUUID(), organisation = randomUUID();
       nomLibre(x, nom);
