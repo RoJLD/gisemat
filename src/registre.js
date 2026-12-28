@@ -66,7 +66,8 @@ export function registre(db, u, { type, periode }) {
   const depot = c => loueur(executant(c)), arrivee = c => (c.exutoire ? site(c.exutoire) : c.statut === 'terminee' ? depot(c) : {});
   const traitement = c => (c.exutoire ? traite(c.traitement, c.traitementFinal) : traite(c.statut === 'terminee' ? depot(c).traitement : '', finalDe(depot(c).traitement)));
   const commandes = (ou, quand) => db.tous(`${COMMANDE} WHERE ${ou} AND c.${quand}>=? AND c.${quand}<? ORDER BY c.${quand}`, org, du, au).filter(c => dans(c[quand]));
-  const sorties = () => db.tous('SELECT s.*, k.plaque FROM sorties s LEFT JOIN camions k ON k.id=s.camion WHERE s.prestataire=? AND s.le>=? AND s.le<? ORDER BY s.le', org, du, au).filter(s => dans(s.le));
+  // Une matière vendue comme produit n'est plus un déchet : elle ne va pas au registre.
+  const sorties = () => db.tous("SELECT s.*, k.plaque FROM sorties s LEFT JOIN camions k ON k.id=s.camion LEFT JOIN lots l ON l.id=s.lot WHERE l.regime IS NOT 'produit' AND s.prestataire=? AND s.le>=? AND s.le<? ORDER BY s.le", org, du, au).filter(s => dans(s.le));
   // La matière achetée à un autre professionnel, sauf si le vendeur la déclare sortie du statut de déchet.
   const achats = () => db.tous("SELECT * FROM lots WHERE objet='matiere' AND statut='conclu' AND (organisation=?1 OR preneur=?1) AND regime IS NOT 'produit'", org).filter(l => receveur(l) === org && dans(l.concluLe));
   const versDe = s => (s.exutoire ? site(s.exutoire) : { nom: s.vers }), bordereau = ['Bordereau (s’il y en a un)', ''], plusieurs = [...qui('Producteur', { nom: 'Plusieurs producteurs' }).slice(0, 1), ['Communes d’origine (codes INSEE)', '', 1]];

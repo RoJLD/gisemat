@@ -388,6 +388,13 @@ const A = {
   brouillon: v => { S.F.brouillon = v; dessine(); scrollTo(0, 0); },
   preparerMois: v => agit('preparerMois', { mois: v }, 'Facturation', 'Mois préparé.'),
   abonnement: v => ouvre(dialogues.abonnement(S, S.B.loueurs.find(l => l.id === v))),
+  tarifLoueur: v => ouvre(dialogues.tarifLoueur(S, S.B.loueurs.find(l => l.id === v))),
+  choisirTarif: v => agit('choisirTarif', { id: v, par: val('tl-par') }, 'Abonnement', 'Grille enregistrée.'),
+  convenirPrix(v) {
+    const p = val('tl-prix');
+    if (!/^\d+$/.test(p)) { dit('Tape le prix convenu, sans virgule.'); return; }
+    return agit('convenirPrix', { id: v, prix: Number(p), depuis: val('tl-depuis') }, 'Abonnement', 'Prix enregistré.');
+  },
   abonner: v => agit('abonner', { id: v, depuis: val('ab-depuis') }, 'Abonnement', 'Abonnement démarré.'),
   arreterAbonnement: v => agit('arreterAbonnement', { id: v }, 'Abonnement', 'Abonnement arrêté.'),
   async fixerAbonnement(par) {
