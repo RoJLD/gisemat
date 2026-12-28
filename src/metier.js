@@ -3,6 +3,8 @@ export const DECHETS = { gravats: 'Gravats', melange: 'Mélange', bois: 'Bois', 
 export const VOLUMES = [8, 10, 15, 20, 30];
 export const CRENEAUX = [{ nom: '7 h à 9 h', fin: 9 }, { nom: '9 h à 12 h', fin: 12 }, { nom: '14 h à 16 h', fin: 16 }];
 export const DOCUMENTS = { kbis: 'Extrait Kbis', transport: 'Récépissé de transport de déchets', assurance: 'Assurance professionnelle', vigilance: 'Attestation de vigilance' };
+export const SUJETS = ['Ma commande ou ma benne', 'Contester un poids ou un prix', 'L’appli ne marche pas', 'Une idée ou une remarque', 'Autre demande'];
+export const MOMENTS = ['Pose', 'Enlèvement', 'Problème', 'Pesée'];
 export const PROBLEMES = ['Accès impossible', 'Personne sur place', 'Benne surchargée', 'Déchet interdit ou mal trié', 'Benne abîmée', 'Autre'];
 
 // Valeurs d'exemple, à remplacer par le prestataire.

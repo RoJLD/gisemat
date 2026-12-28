@@ -70,6 +70,19 @@ test('le confrère fait le travail, le client et ses prix restent au premier lou
   assert.equal(nom, 'Loueur Un'); assert.equal(n, 3);
 });
 
+test('les photos d’une commande confiée viennent du confrère, et les deux loueurs les voient', async () => {
+  const { un, deux, trois, siege, id, confie } = await reseau(), jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]); await confie();
+  await deux.agit('prendre', { id: (await besoin(deux)).id });
+  const ph = crypto.randomUUID(), envoi = (v, n = ph) => v.brut('POST', '/api/photo?' + new URLSearchParams({ id: n, commande: id, moment: 'Pose', le: Date.now() }), jpg);
+  for (const v of [un, trois]) assert.equal((await envoi(v, crypto.randomUUID())).code, 404);
+  assert.equal((await envoi(deux)).code, 200);
+  for (const [v, code] of [[un, 200], [deux, 200], [siege, 200], [trois, 404]]) assert.equal((await v.brut('GET', '/api/photo?id=' + ph)).code, code);
+  const chauffeur = await A.invite(un, ['chauffeur']), sien = await A.invite(deux, ['chauffeur']);
+  assert.equal((await chauffeur.etat()).commandes.length, 0, 'le chauffeur du premier loueur n’a rien à y faire');
+  assert.equal((await sien.etat()).commandes.length, 1);
+  assert.equal((await chauffeur.brut('GET', '/api/photo?id=' + ph)).code, 404);
+});
+
 test('un confrère sans benne libre ne peut pas promettre', async () => {
   const { deux, trois, un, confie } = await reseau(); await confie();
   for (const num of ['B-1', 'B-2']) await deux.agit('retirerBenne', { num });

@@ -2,6 +2,7 @@ import { randomUUID, randomInt } from 'node:crypto';
 import { Refus } from './refus.js';
 import { texte, courriel } from './comptes.js';
 import { droitsDe, ROLES } from './droits.js';
+import { voitCommande, executant } from './visible.js';
 import * as m from './metier.js';
 
 const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
@@ -19,8 +20,6 @@ export const planning = (db, prestataire) => ({
   commandes: db.tous(`SELECT * FROM commandes WHERE coalesce(confieA, prestataire)=? AND statut IN ${ACTIVES}`, prestataire),
 });
 
-/** Le loueur qui fait le travail. */
-export const executant = c => c.confieA ?? c.prestataire;
 /** Une commande hors de portée répond comme une commande qui n'existe pas. */
 export function commandeVue(db, u, droits, id) {
   const c = db.un('SELECT * FROM commandes WHERE id=?', String(id));
@@ -103,6 +102,12 @@ export function actions(db, comptes, bascule) {
     if (!p || ![p.organisation, p.gerant].includes(x.u.organisation)) throw new Refus('Cette personne est introuvable.', 404);
     return p;
   };
+  const ticket = (x, id) => {
+    const k = db.un('SELECT * FROM tickets WHERE id=?', String(id));
+    if (!k || (!x.u.plateforme && k.auteur !== x.u.id)) throw new Refus('Cette demande est introuvable.', 404);
+    return k;
+  };
+  const visible = (x, id) => { if (!voitCommande(db, x.u, id)) throw new Refus('Cette commande est introuvable.', 404); return id; };
   const garderUnPatron = x => {
     if (!db.tous('SELECT profils, role FROM utilisateurs WHERE organisation=? AND actif=1 AND mdp IS NOT NULL', x.u.organisation)
       .some(u => droitsDe({ role: u.role, profils: JSON.parse(u.profils) }).equipe >= 3)) throw new Refus('Il faut garder au moins une personne qui gère les accès.');
@@ -437,6 +442,21 @@ export function actions(db, comptes, bascule) {
       db.change('utilisateurs', p.id, { actif: 0 }); fermeAcces(p.id);
       garderUnPatron(x); note(x, null, 'Accès retiré', p.nom);
     }],
+    placerDepot: [interne('parc', 3), (x, d) => { const depot = texte(d.adresse, 'l’adresse du dépôt'); db.change('organisations', x.u.organisation, { depot }); note(x, null, 'Adresse du dépôt', depot); }],
+
+    // ---- Support : la personne et la plateforme, personne d'autre
+    ouvrirTicket: [x => !x.u.plateforme, (x, d) => {
+      const id = randomUUID(), sujet = parmi(d.sujet, m.SUJETS, 'le sujet'), t = texte(d.texte, 'ta demande', 4000);
+      db.ajoute('tickets', { id, organisation: x.u.organisation, auteur: x.u.id, commande: d.commande ? visible(x, d.commande) : null, sujet, cree: x.t });
+      db.ajoute('messages', { ticket: id, plateforme: 0, par: x.u.nom, texte: t, le: x.t });
+      return { id };
+    }],
+    repondreTicket: [() => true, (x, d) => {
+      const k = ticket(x, d.id);
+      db.ajoute('messages', { ticket: k.id, plateforme: x.u.plateforme ? 1 : 0, par: x.u.nom, texte: texte(d.texte, 'ton message', 4000), le: x.t });
+      db.change('tickets', k.id, { ferme: 0 });
+    }],
+    fermerTicket: [() => true, (x, d) => { db.change('tickets', ticket(x, d.id).id, { ferme: 1 }); }],
   };
 
   return function agit(u, { op, type, donnees, faitLe }, t = Date.now()) {

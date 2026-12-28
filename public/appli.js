@@ -1,10 +1,12 @@
 import { appel, envoieFichier, creeFile, applique, SansReseau } from './reseau.js';
+import * as Photos from './photos.js';
+import { monte, recadre, zoome } from './carte.js';
 import { scanne } from './scan.js';
 import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve } from './vues.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
-const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '' }, K: {}, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [] };
+const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '' }, K: {}, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
 const CLE_ETAT = 'uw-etat-3';
 let minuteur, eteint = null, attend = false;
@@ -24,11 +26,12 @@ function dessine() {
 <div id="qui"><span>${esc(S.E.moi.nom)}<br>${esc(S.E.moi.entreprise)}</span><button data-a="sortir">Quitter</button></div></aside><main>
 ${S.horsLigne ? `<p class="alerte ecran"><strong>Sans réseau.</strong> Tu vois les dernières données reçues${envoi.length ? `. ${envoi.length > 1 ? envoi.length + ' actions partiront' : 'Une action partira'} dès que tu captes` : ''}.</p>` : envoi.length ? `<p class="alerte ecran">${envoi.length > 1 ? envoi.length + ' actions en cours' : 'Une action en cours'} d’envoi.</p>` : ''}
 ${echecs.map(a => `<div class="alerte rang bords ecran"><span><strong>À revoir : ${esc(a.libelle)}</strong><br>${esc(a.erreur)}</span><button data-a="oublie" data-v="${a.op}">J’ai compris</button></div>`).join('')}
-${S.E.suspendu ? `<p class="alerte ecran"><strong>Compte suspendu :</strong> les nouvelles commandes sont fermées.${S.E.suspendu === true ? '' : ' ' + esc(S.E.suspendu)}</p>` : ''}${VUES[S.vue](S)}</main></div>`;
+${S.photos.length ? `<p class="alerte ecran">${S.photos.length > 1 ? S.photos.length + ' photos partiront' : 'Une photo partira'} dès que tu captes.</p>` : ''}${S.E.suspendu ? `<p class="alerte ecran"><strong>Compte suspendu :</strong> les nouvelles commandes sont fermées.${S.E.suspendu === true ? '' : ' ' + esc(S.E.suspendu)}</p>` : ''}${VUES[S.vue](S)}</main></div>`;
   for (const id of ouverts) if (id && $(id)) $(id).open = true;
   if (f && $(f)) $(f).focus({ preventScroll: true });
+  if (S.vue === 'carte') monte(S, esc);
 }
-const occupe = () => dlg.open || (/INPUT|SELECT/.test(document.activeElement?.tagName ?? '') && app.contains(document.activeElement));
+const occupe = () => dlg.open || (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '') && app.contains(document.activeElement));
 
 async function planning() {
   const d = S.E?.moi;
@@ -39,12 +42,12 @@ async function planning() {
 }
 async function recharge(discret) {
   try {
-    if (S.file) await S.file.vide();
+    if (S.file) { await S.file.vide(); for (const r of await Photos.envoie(S.E.moi.id)) dit('Une photo a été refusée : ' + r); }
     const E = await appel('GET', '/api/etat');
-    S.E = E; S.file = creeFile(E.moi.id); S.horsLigne = false; garde(CLE_ETAT, JSON.stringify(E));
+    S.E = E; S.file = creeFile(E.moi.id); S.photos = await Photos.enAttente(E.moi.id); S.horsLigne = false; garde(CLE_ETAT, JSON.stringify(E));
     if (S.vue === 'commander' || !S.vue) await planning();
   } catch (e) {
-    if (e instanceof SansReseau) S.horsLigne = !!S.E;
+    if (e instanceof SansReseau) { S.horsLigne = !!S.E; if (S.E) S.photos = await Photos.enAttente(S.E.moi.id); }
     else if (e.code === 401) { S.E = null; S.file = null; garde(CLE_ETAT, null); }
     else { dit(e.message); if (!S.E) { dessine(); return; } }
   }
@@ -88,7 +91,8 @@ const A = {
   va,
   mode: v => { S.entree = v; dessine(); },
   async sortir() {
-    if (S.file.lit().length) { ouvre(dialogues.quitter(S.file.lit().length)); return; }
+    const n = S.file.lit().length + S.photos.length;
+    if (n) { ouvre(dialogues.quitter(n)); return; }
     await A.sortirQuandMeme();
   },
   async sortirQuandMeme() {
@@ -166,7 +170,18 @@ const A = {
     if (await agit('enlever', { id: v, num, ...(numVide ? { numVide, receptionne: val('r-' + v) } : {}) }, `Enlèvement de ${num}, ${c.adresse}`, n ? 'Échange confirmé.' : 'Enlèvement confirmé.')) vide('n-' + v, 'x-' + v, 'r-' + v);
   },
   signaler: v => ouvre(dialogues.probleme(S, par(v))),
-  signalerOk: v => agit('signaler', { id: v, type: val('p-type'), note: val('p-note') }, 'Problème à ' + par(v).adresse, 'Problème signalé.'),
+  async signalerOk(v) {
+    const f = $('p-photo').files[0], adresse = par(v).adresse, d = { id: v, type: val('p-type'), note: val('p-note') };
+    if (f) try { await Photos.garde(S.E.moi.id, v, 'Problème', f); } catch (e) { dit(e.message); return; }
+    await agit('signaler', d, 'Problème à ' + adresse, 'Problème signalé.');
+    if (f) S.photos = await Photos.enAttente(S.E.moi.id);
+  },
+  point: v => { S.F.point = v; dessine(); },
+  zoom: v => { v === '0' ? recadre() : zoome(Number(v)); dessine(); },
+  async placerDepot() { if (await agit('placerDepot', { adresse: val('depot') }, 'Dépôt', () => (S.E.depot.ou ? 'Dépôt placé à ' + S.E.depot.ou.ville + '.' : 'Adresse enregistrée, mais sa commune est introuvable. Vérifie le code postal.'))) { vide('depot'); recadre(); dessine(); } },
+  async ouvrirTicket() { if (await agit('ouvrirTicket', { sujet: val('tn-sujet'), commande: val('tn-commande') || null, texte: val('tn-texte') }, 'Demande', 'Demande envoyée. La réponse arrivera ici.')) { vide('tn-sujet', 'tn-commande', 'tn-texte'); dessine(); } },
+  async repondreTicket(v) { if (await agit('repondreTicket', { id: v, texte: val('tk-' + v) }, 'Message', 'Message envoyé.')) { vide('tk-' + v); dessine(); } },
+  fermerTicket: v => agit('fermerTicket', { id: v }, 'Demande', 'Demande terminée.'),
   async scan(v) {
     ouvre(dialogues.scan());
     try {
@@ -247,7 +262,15 @@ document.addEventListener('click', async e => {
   try { await A[b.dataset.a](b.dataset.v, b.dataset.k); } finally { delete b.dataset.occupe; }
 });
 document.addEventListener('input', e => { if (e.target.id && e.target.type !== 'password') S.V[e.target.id] = e.target.value; });
-document.addEventListener('change', e => { if (['re-mois', 're-client'].includes(e.target.id)) { S.V[e.target.id] = e.target.value; dessine(); } });
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.dataset.photo && t.files[0]) {
+    try { await Photos.garde(S.E.moi.id, t.dataset.photo, t.dataset.moment, t.files[0]); } catch (x) { dit(x.message); return; }
+    t.blur(); await recharge(); dit(S.photos.length ? 'Photo gardée. Elle partira dès que tu captes.' : 'Photo envoyée.');
+    return;
+  }
+  if (['re-mois', 're-client'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+});
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, b = f.querySelector('button[type=submit]'), d = Object.fromEntries(new FormData(f));
@@ -280,7 +303,7 @@ async function demarre() {
     S.E = null; S.file = null; garde(CLE_ETAT, null); dessine(); return;
   }
   const garde_ = localStorage.getItem(CLE_ETAT);
-  if (garde_) { S.E = JSON.parse(garde_); S.file = creeFile(S.E.moi.id); dessine(); }
+  if (garde_) { S.E = JSON.parse(garde_); S.file = creeFile(S.E.moi.id); S.photos = await Photos.enAttente(S.E.moi.id); dessine(); }
   await recharge();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -1,6 +1,8 @@
 import { droitsDe, ROLES } from './droits.js';
-import { planning, reglagesDe, stock, commandeVue, executant, tauxConfreres } from './actions.js';
+import { planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
+import { vueDe, executant, COMMANDE } from './visible.js';
+import { situe } from './lieux.js';
 import * as m from './metier.js';
 
 const PRIX = ['prix', 'locJour', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
@@ -16,7 +18,7 @@ export function etat(db, u, t = Date.now()) {
   const r = {
     moi: { id: u.id, nom: u.nom, role: u.role, client: u.role === 'chantier', droits: d, entreprise: db.un('SELECT nom FROM organisations WHERE id=?', org).nom },
     jour: m.jourDe(t), jours: m.joursReservables(t), creneaux: m.CRENEAUX.map(c => c.nom), dechets: m.DECHETS, volumes: m.VOLUMES, problemes: m.PROBLEMES,
-    commandes: [],
+    sujets: m.SUJETS, tickets: tickets(db, u), commandes: [],
   };
   if (d.equipe) { r.equipe = equipe(db, u); r.profils = ROLES[u.role].profils; }
   if (u.role === 'chantier') return Object.assign(r, vueChantier(db, u, d, t), { gereParLoueur: !!u.gerant });
@@ -31,43 +33,44 @@ const equipe = (db, u) => db.tous(`SELECT u.id, u.nom, u.email, u.role, k.id AS 
 
 /** ou : la condition qui choisit les commandes, sur la table commandes nommée c. */
 function lit(db, ou, id) {
-  const tout = suite => db.tous(`SELECT c.*, b.num FROM commandes c LEFT JOIN bennes b ON b.id=c.benne WHERE ${ou} AND c.statut ${suite}`, id);
+  const tout = suite => db.tous(`${COMMANDE} WHERE ${ou} AND c.statut ${suite}`, id);
   const problemes = Map.groupBy(db.tous(`SELECT p.* FROM problemes p JOIN commandes c ON c.id=p.commande WHERE ${ou} AND p.regle=0 ORDER BY p.id`, id), x => x.commande);
   const commandes = [...tout("NOT IN ('terminee','refusee','annulee')"), ...tout("IN ('terminee','refusee','annulee') ORDER BY c.cree DESC LIMIT 1000")];
-  return { commandes, problemes };
+  const photos = Map.groupBy(db.tous(`SELECT f.id, f.commande, f.moment, f.le FROM photos f JOIN commandes c ON c.id=f.commande WHERE ${ou} ORDER BY f.le`, id), x => x.commande);
+  return { commandes, details: { problemes, photos } };
 }
-function montre(c, listes, problemes, d, t) {
-  const o = garde(c, ['num'], ...listes, d.prix ? PRIX : []);
-  if (listes.includes(SUIVI)) o.problemes = (problemes.get(c.id) ?? []).map(x => ({ type: x.type, note: x.note, le: x.le }));
+function montre(c, v, { problemes, photos }, d, t) {
+  const o = garde(c, ['num'], BASE, v.suivi ? SUIVI : [], v.pesee ? PESEE : [], d.prix ? PRIX : []);
+  o.photos = photos.get(c.id) ?? [];
+  if (v.suivi && !['terminee', 'refusee', 'annulee'].includes(c.statut)) o.ou = situe(c.adresse);
+  if (v.suivi) o.problemes = (problemes.get(c.id) ?? []).map(x => ({ type: x.type, note: x.note, le: x.le }));
   if (d.prix) o.total = m.total(c) + (c.statut === 'posee' ? m.locationDue(c, t) : 0);
   if (c.statut === 'posee') o.reste = c.joursInclus - m.ecart(m.jourDe(c.poseLe), m.jourDe(t));
   return o;
 }
 
 function vueChantier(db, u, d, t) {
-  const { commandes, problemes } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation);
+  const { commandes, details } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation);
   const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, ...o }) => {
     const g = reglagesDe(db, o.id);
     return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g } : {}) };
   });
   // Le chantier connaît son loueur, pas le numéro de sa fiche chez lui.
-  return { loueurs, ...(loueurs.length && loueurs.every(l => l.suspendu) ? { suspendu: true } : {}), commandes: commandes.filter(c => d.prix || c.auteur === u.id).map(({ client, ...c }) => ({ ...montre(c, [BASE, SUIVI.filter(k => k !== 'client'), PESEE], problemes, d, t), loueur: c.prestataire })) };
+  const L = commandes.flatMap(c => { const v = vueDe(u, c, d); if (!v) return []; const { client, ...o } = montre(c, v, details, d, t); return [{ ...o, loueur: c.prestataire }]; });
+  return { loueurs, ...(loueurs.length && loueurs.every(l => l.suspendu) ? { suspendu: true } : {}), commandes: L };
 }
 
 function vueLoueur(db, u, d, t) {
-  const org = u.organisation, p = planning(db, org), { commandes, problemes } = lit(db, '(c.prestataire=?1 OR c.confieA=?1)', org);
+  const org = u.organisation, p = planning(db, org), { commandes, details } = lit(db, '(c.prestataire=?1 OR c.confieA=?1)', org);
   const nomDe = new Map(db.tous('SELECT DISTINCT o.id, o.nom FROM commandes c JOIN organisations o ON o.id IN (c.prestataire, c.confieA) WHERE c.confieA IS NOT NULL AND (c.prestataire=?1 OR c.confieA=?1)', org).map(o => [o.id, o.nom]));
   const besoins = new Map(db.tous("SELECT b.* FROM besoins b JOIN commandes c ON c.id=b.commande WHERE b.statut IN ('ouvert','pris') AND (c.prestataire=?1 OR c.confieA=?1)", org).map(b => [b.commande, b]));
-  const vues = { tout: d.commandes >= 1 || d.parc >= 1 || d.finances >= 1, camions: d.camions >= 1, bascule: d.bascule >= 1 };
   const r = { rappel: p.reglages.rappel, joursInclus: p.reglages.jours };
   r.commandes = commandes.flatMap(c => {
-    const ici = executant(c) === org, recue = c.confieA === org, b = besoins.get(c.id);
-    const roule = ici && vues.camions && ['acceptee', 'pleine'].includes(c.statut), pese = ici && vues.bascule && ['enlevee', 'terminee'].includes(c.statut);
-    if (!vues.tout && !roule && !pese) return [];
-    const listes = [BASE, ...(vues.tout || roule ? [SUIVI] : []), ...(vues.tout || pese ? [PESEE] : [])];
-    if (!recue) return [{ ...montre(c, listes, problemes, d, t), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
+    const v = vueDe(u, c, d), recue = c.confieA === org, b = besoins.get(c.id);
+    if (!v) return [];
+    if (!recue) return [{ ...montre(c, v, details, d, t), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
     // Le confrère reçoit de quoi faire le travail, jamais le nom du client ni ce qu'il paie.
-    const { client, ...o } = montre(c, listes, problemes, { ...d, prix: 0 }, t);
+    const { client, ...o } = montre(c, v, details, { ...d, prix: 0 }, t);
     return [{ ...o, recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
   });
   if (d.prix || d.finances) r.tarifs = p.reglages;
@@ -86,7 +89,8 @@ function vueLoueur(db, u, d, t) {
   }
   if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', org);
   if (d.matiere) { r.stock = stock(db, org); r.sorties = db.tous('SELECT * FROM sorties WHERE prestataire=? ORDER BY id DESC LIMIT 200', org); }
-  const { suspendu } = db.un('SELECT suspendu FROM organisations WHERE id=?', org);
+  const { suspendu, depot } = db.un('SELECT suspendu, depot FROM organisations WHERE id=?', org);
+  if (depot && (d.commandes || d.camions || d.parc)) r.depot = { adresse: depot, ou: situe(depot) };
   if (suspendu) r.suspendu = d.equipe || d.commandes ? suspendu : true;
   if (d.equipe) { r.documents = dossier(db, org, t); r.typesDocuments = m.DOCUMENTS; r.profilsClient = ROLES.chantier.profils; }
   return r;
@@ -102,6 +106,15 @@ function dossier(db, prestataire, t) {
 }
 export const taux = db => Number(db.un("SELECT valeur FROM plateforme WHERE cle='commission'")?.valeur ?? 8);
 
+/** Les demandes de la personne, ou toutes pour la plateforme. */
+function tickets(db, u) {
+  const L = u.plateforme
+    ? db.tous(`SELECT t.id, t.sujet, t.ferme, t.cree, o.nom AS entreprise, l.nom AS loueur, c.ref FROM tickets t JOIN organisations o ON o.id=t.organisation
+        LEFT JOIN commandes c ON c.id=t.commande LEFT JOIN organisations l ON l.id=c.prestataire AND l.id<>o.id ORDER BY t.ferme, t.cree DESC LIMIT 200`)
+    : db.tous('SELECT t.id, t.sujet, t.ferme, t.cree, c.ref FROM tickets t LEFT JOIN commandes c ON c.id=t.commande WHERE t.auteur=? ORDER BY t.ferme, t.cree DESC LIMIT 50', u.id);
+  return L.map(t => ({ ...t, messages: db.tous('SELECT plateforme, par, texte, le FROM messages WHERE ticket=? ORDER BY id', t.id) }));
+}
+
 /** La plateforme suit l'activité des entreprises, sans les contacts ni les adresses des chantiers. */
 function etatPlateforme(db, u, t) {
   const limite = t - 30 * 864e5, prestataires = db.tous("SELECT o.id, o.nom, o.suspendu, o.cree FROM organisations o JOIN roles r ON r.organisation=o.id AND r.role='loueur' ORDER BY o.nom COLLATE NOCASE").map(p => ({
@@ -114,7 +127,7 @@ function etatPlateforme(db, u, t) {
   const confreres30 = { n: faites.length, prix: faites.reduce((n, b) => n + b.prix, 0), commission: Math.round(faites.reduce((n, b) => n + (m.commission(b.prix, b.taux) ?? 0), 0) * 100) / 100 };
   return {
     moi: { id: u.id, nom: u.nom, plateforme: true, client: false, droits: droitsDe(u), entreprise: 'Plateforme' }, commandes: [], dechets: m.DECHETS, jour: m.jourDe(t),
-    typesDocuments: m.DOCUMENTS, prestataires, commission: taux(db), tauxConfreres: tauxConfreres(db), confreres30,
+    typesDocuments: m.DOCUMENTS, prestataires, commission: taux(db), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
     journal: db.tous(`SELECT j.quoi, j.detail, j.par, j.recu, p.nom FROM journal j JOIN organisations p ON p.id=j.organisation
       WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté') ORDER BY j.id DESC LIMIT 100`),
   };

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ouvreBase } from '../src/base.js';
 import { sauvegarde } from '../src/sauvegarde.js';
+import { situe } from '../src/lieux.js';
 import { facteur } from '../src/sms.js';
 
 let A;
@@ -210,6 +211,37 @@ test('bascule connectée : poids relu par le serveur, frais et stable', async ()
   assert.equal((await patron.agit('sortirMatiere', { dechet: 'bois', kg: 3001, vers: 'Négoce' })).code, 400);
   assert.equal((await patron.agit('sortirMatiere', { dechet: 'bois', kg: 2000, vers: 'Négoce' })).code, 200);
   assert.deepEqual((await patron.etat()).stock.bois, { entre: 3000, sorti: 2000, reste: 1000 });
+});
+
+test('photos : jointes une fois, vues par ceux qui voient la commande', async () => {
+  const { patron, chef, chauffeur, peseur } = await monte(), autre = await monte(), jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]), id = randomUUID();
+  await chef.agit('commander', demande()); const c = await seule(chauffeur);
+  const envoi = (v, q = {}, b = jpg) => v.brut('POST', '/api/photo?' + new URLSearchParams({ id, commande: c.id, moment: 'Pose', le: Date.now(), ...q }), b);
+  await chauffeur.agit('poser', { id: c.id, num: 'B-101' });
+  assert.equal((await envoi(chauffeur)).code, 200); assert.equal((await envoi(chauffeur)).code, 200);
+  assert.equal((await envoi(chef)).code, 403); assert.equal((await envoi(autre.chauffeur, { id: randomUUID() })).code, 404); assert.equal((await envoi(chauffeur, { id: randomUUID() }, Buffer.from('<svg>'))).code, 400);
+  assert.equal((await seule(chef)).photos.length, 1);
+  for (const [v, code] of [[chef, 200], [patron, 200], [peseur, 404], [autre.patron, 404]]) assert.equal((await v.brut('GET', '/api/photo?id=' + id)).code, code);
+});
+
+test('support : entre la personne et la plateforme seulement', async () => {
+  const { patron, chef, siege } = await monte(), op = await operateur(), autre = await monte();
+  await chef.agit('commander', demande()); const c = await seule(chef);
+  assert.equal((await autre.chef.agit('ouvrirTicket', { sujet: 'Autre demande', texte: 'x', commande: c.id })).code, 404);
+  const { id } = await chef.agit('ouvrirTicket', { sujet: 'Autre demande', texte: 'Bonjour', commande: c.id });
+  for (const v of [patron, siege]) { assert.equal((await v.etat()).tickets.length, 0); assert.equal((await v.agit('repondreTicket', { id, texte: 'x' })).code, 404); }
+  const t = (await op.etat()).tickets.find(x => x.id === id); assert.equal(t.ref, c.ref); assert.equal(t.entreprise, 'BTP Exemple');
+  await op.agit('repondreTicket', { id, texte: 'Réponse' });
+  assert.deepEqual((await chef.etat()).tickets[0].messages.map(m => m.plateforme), [0, 1]);
+  await chef.agit('fermerTicket', { id }); assert.equal((await chef.etat()).tickets[0].ferme, 1);
+});
+
+test('carte : adresse placée dans sa commune', async () => {
+  assert.equal(situe('12 rue X, 69100 Villeurbanne').ville, 'Villeurbanne');
+  assert.match(situe('1 rue du Test, 69003 Lyon').ville, /^Lyon 3e/); assert.equal(situe('rue sans code'), null);
+  const { patron, chef } = await monte(); await chef.agit('commander', demande({ adresse: '1 rue du Test, 13001 Marseille' }));
+  assert.ok(Math.abs((await seule(chef)).ou.lat - 43.3) < 0.1);
+  await patron.agit('placerDepot', { adresse: 'ZI, 38200 Vienne' }); assert.equal((await patron.etat()).depot.ou.ville, 'Vienne');
 });
 
 test('sauvegarde : une copie lisible par jour, sept gardées', () => {

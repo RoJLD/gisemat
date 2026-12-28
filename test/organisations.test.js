@@ -114,8 +114,8 @@ test('un chantier ne lit pas le planning d’un loueur qui n’est pas le sien',
 test('une base d’avant les organisations passe à la nouvelle sans rien perdre', () => {
   const dir = mkdtempSync(join(tmpdir(), 'uw-')), chemin = join(dir, 'a.db');
   try {
-    const v1 = ouvreBase(chemin, 2);
-    v1.fait("INSERT INTO prestataires VALUES ('p1','Un','{\"v8\":300}',1,NULL),('p2','Deux','{}',2,'motif')");
+    const v1 = ouvreBase(chemin, 3);
+    v1.fait("INSERT INTO prestataires VALUES ('p1','Un','{\"v8\":300}',1,NULL,NULL),('p2','Deux','{}',2,'motif','Dépôt')");
     v1.fait("INSERT INTO clients VALUES ('c1','p1','BTP',3),('c2','p2','BTP',4)");
     for (const [id, p, c, pr] of [['u1', 'p1', null, 'patron'], ['u2', 'p1', 'c1', 'siege'], ['u3', 'p2', 'c2', 'chef']]) v1.ajoute('utilisateurs', { id, prestataire: p, client: c, nom: id, email: id + '@x.fr', mdp: 'h', profils: JSON.stringify([pr]), cree: 5 });
     v1.ajoute('utilisateurs', { id: 'op', plateforme: 1, nom: 'op', email: 'op@x.fr', profils: '[]', cree: 5 });
@@ -124,15 +124,20 @@ test('une base d’avant les organisations passe à la nouvelle sans rien perdre
     v1.ajoute('journal', { prestataire: 'p1', par: 'u1', quoi: 'q', detail: '', le: 1, recu: 1 });
     v1.ajoute('bascules', { prestataire: 'p1', hash: 'h' }); v1.ajoute('sorties', { prestataire: 'p1', dechet: 'bois', kg: 1, vers: 'x', par: 'u1', le: 1 });
     v1.ajoute('documents', { id: 'd', prestataire: 'p2', type: 'kbis', nom: 'k', mime: 'application/pdf', contenu: Buffer.from('x'), expire: '2099-01-01', par: 'u3', le: 1 });
+    // u2 commandait aussi chez p2 : son accès d'origine et ses droits là-bas restent.
+    v1.fait("INSERT INTO acces VALUES ('u2','c1','p1','[\"chef\"]',1,1),('u2','c2','p2','[\"siege\"]',1,2)");
+    v1.ajoute('tickets', { id: 't', prestataire: 'p1', auteur: 'u2', commande: 'k1', sujet: 's', cree: 1 }); v1.ajoute('messages', { ticket: 't', plateforme: 0, par: 'u2', texte: 'x', le: 1 });
+    v1.ajoute('photos', { id: 'f', commande: 'k1', moment: 'Pose', contenu: Buffer.from('x'), par: 'u1', le: 1 });
     v1.ferme();
     const v2 = ouvreBase(chemin);
     assert.deepEqual(v2.tous('SELECT id, organisation, role FROM utilisateurs ORDER BY id').map(u => [u.id, u.organisation, u.role].join()), ['op,,', 'u1,p1,loueur', 'u2,c1,chantier', 'u3,c2,chantier']);
     assert.deepEqual(v2.tous("SELECT o.gerant, r.role FROM organisations o JOIN roles r ON r.organisation=o.id ORDER BY o.id").map(o => [o.gerant, o.role].join()), ['p1,chantier', 'p2,chantier', ',loueur', ',loueur']);
     assert.equal(v2.un('SELECT k.organisation FROM commandes c JOIN clients k ON k.id=c.client').organisation, 'c1');
     assert.equal(v2.un('SELECT reglages FROM organisations WHERE id=?', 'p1').reglages, '{"v8":300}');
-    for (const t of ['sessions', 'bennes', 'journal', 'bascules', 'sorties', 'documents']) assert.equal(v2.tous(`SELECT * FROM ${t}`).length, 1, t);
+    for (const t of ['sessions', 'bennes', 'journal', 'bascules', 'sorties', 'documents', 'tickets', 'messages', 'photos']) assert.equal(v2.tous(`SELECT * FROM ${t}`).length, 1, t);
     assert.equal(v2.un("SELECT suspendu FROM organisations WHERE id='p2'").suspendu, 'motif');
     assert.throws(() => v2.fait("UPDATE documents SET prestataire='rien'"), /FOREIGN KEY/);
+    assert.equal(v2.un('SELECT organisation FROM tickets').organisation, 'c1'); assert.equal(v2.un("SELECT profils FROM utilisateurs WHERE id='u2'").profils, '["chef"]');
     // Les liens entre tables suivent les nouvelles tables, et sont de nouveau vérifiés.
     assert.throws(() => v2.fait("INSERT INTO sessions VALUES ('x','personne',1)"), /FOREIGN KEY/);
     assert.throws(() => v2.fait("UPDATE commandes SET client='rien'"), /FOREIGN KEY/);

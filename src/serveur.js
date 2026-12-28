@@ -10,6 +10,7 @@ import { etat, calendrier } from './etat.js';
 import { facteur } from './sms.js';
 import { creeBascule } from './bascule.js';
 import { creeDocuments } from './documents.js';
+import { creePhotos } from './photos.js';
 import { sauvegarde } from './sauvegarde.js';
 import { Refus } from './refus.js';
 import { NOM } from './marque.js';
@@ -21,7 +22,7 @@ const VENDEURS = {
   '/vendor/archivo.woff2': join(M, '@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2'),
   '/vendor/stencil.woff2': join(M, '@fontsource/saira-stencil-one/files/saira-stencil-one-latin-400-normal.woff2'),
 };
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const TYPES_JSON = 'application/json; charset=utf-8';
 const ENTETES = {
   'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
@@ -42,7 +43,7 @@ function fichiers() {
 
 async function octets(req, max) {
   let s = 0; const L = [];
-  for await (const m of req) { if ((s += m.length) > max) throw new Refus(max > 65536 ? 'Ce fichier dépasse 10 Mo.' : 'Requête trop longue.', 413); L.push(m); }
+  for await (const m of req) { if ((s += m.length) > max) throw new Refus(max > 65536 ? `Ce fichier dépasse ${max / 1048576} Mo.` : 'Requête trop longue.', 413); L.push(m); }
   return Buffer.concat(L);
 }
 async function corps(req) {
@@ -52,7 +53,7 @@ async function corps(req) {
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), agit = actions(db, C, B), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), agit = actions(db, C, B), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
@@ -68,6 +69,8 @@ export function creeServeur(config) {
     'POST /api/bascule': async req => ({ corps: B.recoit(req.headers.authorization, await corps(req)) }),
     'POST /api/document': async (req, url) => { const u = connecte(req); D.droit(u); return { corps: D.depose(u, url.searchParams, await octets(req, 10 * 1024 * 1024)) }; },
     'GET /api/document': (req, url) => ({ fichier: D.lit(connecte(req), url.searchParams.get('id')) }),
+    'POST /api/photo': async (req, url) => { const u = connecte(req); return { corps: P.depose(u, url.searchParams, await octets(req, 3 * 1024 * 1024)) }; },
+    'GET /api/photo': (req, url) => ({ fichier: P.lit(connecte(req), url.searchParams.get('id')) }),
     'POST /api/inscription': async (req, _, ip) => ouvre(await C.inscrit(await corps(req), ip)),
     'POST /api/connexion': async (req, _, ip) => ouvre(await C.connecte(await corps(req), ip)),
     'POST /api/lien': async (req, _, ip) => ({ corps: C.litLien(await corps(req), ip) }),
@@ -90,7 +93,7 @@ export function creeServeur(config) {
       if (req.method === 'POST' && req.headers.origin && URL.parse(req.headers.origin)?.host !== req.headers.host) throw new Refus('Requête refusée.', 403);
       const ip = (config.proxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress;
       const r = await route(req, url, ip);
-      if (r.fichier) return rend(200, r.fichier.contenu, { 'content-type': r.fichier.mime, 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(r.fichier.nom)}`, 'cache-control': 'no-store', 'content-security-policy': "sandbox; default-src 'none'" });
+      if (r.fichier) return rend(200, r.fichier.contenu, { 'content-type': r.fichier.mime, 'content-disposition': `${r.fichier.montre ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(r.fichier.nom)}`, 'cache-control': r.fichier.montre ? 'private, max-age=3600' : 'no-store', 'content-security-policy': "sandbox; default-src 'none'" });
       rend(200, JSON.stringify(r.corps), { 'content-type': TYPES_JSON, 'cache-control': 'no-store', ...(r.cookie !== undefined ? { 'set-cookie': r.cookie } : {}) });
     } catch (e) {
       if (!(e instanceof Refus)) console.error(e);

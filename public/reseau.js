@@ -17,7 +17,7 @@ export async function appel(methode, chemin, corps) {
   if (!r.ok) throw new Refuse(o.erreur ?? 'L’appli a eu un problème.', r.status);
   return o;
 }
-const passager = e => e instanceof SansReseau || e.code >= 500 || e.code === 429 || e.code === 401;
+export const passager = e => e instanceof SansReseau || e.code >= 500 || e.code === 429 || e.code === 401;
 
 export function creeFile(utilisateur) {
   const cle = 'uw-file-' + utilisateur, lit = () => JSON.parse(localStorage.getItem(cle) ?? '[]');
