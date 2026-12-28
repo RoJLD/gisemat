@@ -45,6 +45,8 @@ test('un registre en panne ne cache pas les autres, et relire garde les chiffres
   assert.equal((await cherche(v)).id, id); [c] = (await voit(v)).cibles;
   assert.deepEqual(c.fiche.manques, []); assert.deepEqual(c.prive.hypotheses, { prix: 1000 }); assert.equal(c.prive.exercices[0].ebe, 2); assert.equal(c.prive.note, 'Privé');
   assert.equal((await v.agit('noterCible', { id, exercices: [{ cloture: 'hier' }] })).code, 400); assert.equal((await v.agit('noterCible', { id, hypotheses: { prix: 'abc' } })).code, 400);
+  // Un tableau qui commence par une date n'est pas une date
+  assert.equal((await v.agit('noterCible', { id, exercices: [{ cloture: ['2025-12-31', '<b>'] }] })).code, 400);
   panne = 'recherche'; assert.equal((await cherche(v)).code, 502); panne = '';
 });
 

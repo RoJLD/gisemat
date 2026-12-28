@@ -11,7 +11,7 @@ const verifie = u => { if (!suitCibles(u)) throw new Refus('Tu n’as pas le dro
 const EFFECTIFS = { NN: null, '00': '0', '01': '1 à 2', '02': '3 à 5', '03': '6 à 9', 11: '10 à 19', 12: '20 à 49', 21: '50 à 99', 22: '100 à 199', 31: '200 à 249', 32: '250 à 499', 41: '500 à 999', 42: '1 000 à 1 999', 51: '2 000 à 4 999', 52: '5 000 à 9 999', 53: '10 000 et plus' };
 const PETITS = ['00', '01', '02', '03', '11', '12'];
 const txt = v => (typeof v === 'string' ? v.trim().slice(0, TEXTE) : typeof v === 'number' ? String(v) : ''), nombre = v => { const n = v === null || v === '' || v === undefined ? NaN : Number(v); return Number.isFinite(n) ? n : null; };
-const date = v => (/^\d{4}-\d{2}-\d{2}/.test(v ?? '') ? v.slice(0, 10) : null), lien = v => (/^https:\/\/www\.georisques\.gouv\.fr\//.test(v ?? '') ? v : null);
+const date = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null), lien = v => (/^https:\/\/www\.georisques\.gouv\.fr\//.test(v ?? '') ? v : null);
 
 /** Clé de contrôle d'un SIREN, pour refuser une faute de frappe avant d'interroger les registres. */
 export function sirenValide(s) {
