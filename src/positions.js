@@ -134,6 +134,9 @@ export function creePositions(db) {
       // Une photo sert de preuve : elle reste tant qu'un problème ou une demande au support concerne sa commande.
       db.fait(`DELETE FROM photos WHERE le<? AND commande NOT IN (SELECT commande FROM problemes WHERE regle=0) AND commande NOT IN (SELECT commande FROM tickets WHERE commande IS NOT NULL)
         AND commande IN (SELECT id FROM commandes WHERE closLe IS NOT NULL)`, t - GARDE_PHOTO);
+      // Même règle pour une signature, un an après la fin de la commande.
+      db.fait(`DELETE FROM signatures WHERE commande IN (SELECT id FROM commandes WHERE closLe<?) AND commande NOT IN (SELECT commande FROM problemes WHERE regle=0)
+        AND commande NOT IN (SELECT commande FROM tickets WHERE commande IS NOT NULL)`, t - GARDE_PHOTO);
       db.fait('UPDATE suivis SET fin=debut+? WHERE fin IS NULL AND debut<?', SUIVI_MAX, t - SUIVI_MAX);
     },
   };

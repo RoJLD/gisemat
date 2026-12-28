@@ -4,9 +4,11 @@ import { vueAchat } from './achat.js';
 import { vueVentes, dialoguesVentes } from './ventes.js';
 import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
 import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
+import { dialoguesSignature } from './signature.js';
 import { vueClients, voitClients, grille } from './clients.js';
 import { corriger, dialoguesCorrections } from './corrections.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
+import { vueFacturation, dialoguesFacturation } from './facturation.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
 // Ce module se charge avant fiche.js : appli.js passe toujours par ici.
 import { vueImporter, peutImporter } from './importe.js';
@@ -34,7 +36,7 @@ const metres = m => (m < 1000 ? m + '\u00a0m' : (m / 1000).toLocaleString('fr-FR
 const ilya = le => { const s = Math.max(0, (Date.now() - le) / 1000); return s < 90 ? 'à l’instant' : s < 5400 ? `il y a ${Math.round(s / 60)}\u00a0min` : s < 129600 ? `il y a ${Math.round(s / 3600)}\u00a0h` : `il y a ${Math.round(s / 86400)} jours`; };
 const ouDit = o => ({ traceur: `Position du traceur, ${ilya(o.le)}`, pose: 'Position relevée à la pose', adresse: 'Placée à l’adresse exacte', commune: 'Adresse exacte introuvable : placée au centre de la commune' })[o.source] ?? '';
 const attendNous = t => !t.ferme && !t.messages.at(-1)?.plateforme;
-export const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.map(p => `<a href="/api/photo?id=${esc(p.id)}" target="_blank" rel="noopener"><img src="/api/photo?id=${esc(p.id)}" loading="lazy" alt="${esc(p.moment)}, ${new Date(p.le).toLocaleDateString('fr-FR')} à ${heure(p.le)}"></a>`).join('')}</div>` : '');
+export const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.map(p => `<a href="/api/photo?id=${esc(p.id)}" target="_blank" rel="noopener"><img src="/api/photo?id=${esc(p.id)}" loading="lazy" alt="${esc(p.moment)}, ${new Date(p.le).toLocaleDateString('fr-FR')} à ${heure(p.le)}"></a>`).join('')}</div>` : '') + (c.signatures?.length ? `<div class="rang">${c.signatures.map(s => bouton('signature', c.id, `Signature à ${s.moment === 'Pose' ? 'la pose' : 'l’enlèvement'} : ${esc(s.nom)}`, 'lien', s.moment)).join('')}</div>` : '');
 const prendre = (S, c, moment) => { const n = S.photos.filter(p => p.commande === c.id).length; return `<label class="bt">${n ? `${n} photo${n > 1 ? 's' : ''} à envoyer` : 'Ajouter une photo'}<input class="invisible" id="ph-${c.id}" type="file" accept="image/*" capture="environment" data-photo="${c.id}" data-moment="${moment}"></label>`; };
 const AIDE = [
   ['client', 'L’heure du passage est-elle garantie ?', 'Non. La date est confirmée par le prestataire, l’heure dépend de la tournée.'],
@@ -43,6 +45,7 @@ const AIDE = [
   ['client', 'Que se passe-t-il après les jours inclus ?', 'Chaque jour en plus est facturé jusqu’à ta demande d’enlèvement.'],
   ['client', 'Quelle différence entre enlever et remplacer ?', 'Avec « Remplacer », le camion pose une benne vide et reprend la pleine au même passage.'],
   ['camions', 'Que faire sans réseau ?', 'Continue normalement. Tes actions et tes photos restent sur ce téléphone et partent quand tu captes.'],
+  ['camions', 'Et si personne ne peut signer ?', 'Choisis « Personne ne peut signer », et prends une photo de la benne. L’historique de la commande indique qu’il n’y a pas de signature.'],
   ['camions', 'L’étiquette ne se lit pas', 'Tape le numéro peint sur la benne. Pour refaire l’étiquette, demande à la personne qui gère le parc.'],
   ['camions', 'Qui voit ma position ?', 'Seulement ton entreprise, et seulement quand tu la partages. Tu peux l’arrêter à tout moment dans Tournée. « Mes trajets » montre qui a ouvert tes trajets passés.'],
   ['parc', 'Une benne est signalée comme déplacée', 'Elle est à plus de 300 mètres de l’endroit prévu. Si c’est normal, garde ce nouvel endroit depuis la carte.'],
@@ -76,12 +79,12 @@ const chez = (S, c) => (plusieurs(S) ? ' · ' + esc(offre(S, c.loueur).nom) : ''
 const urgent = c => (c.statut === 'pleine' ? c.enlPrio : c.prio);
 
 export function onglets(S) {
-  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
+  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['facturation', 'Facturation'], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
   if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
-  return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], voitClients(S) && ['clients', 'Clients'], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
+  return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], voitClients(S) && ['clients', 'Clients'], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['facturation', 'Facturation'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
 export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : false; };
 
@@ -151,7 +154,7 @@ export const VUES = {
   importer: vueImporter,
   clients: vueClients,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
-  pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, historique: vueHistorique, trajets: vueTrajets,
+  facturation: vueFacturation, pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
     const fil = t => `<article class="carte"><div class="rang bords"><div><h2>${esc(t.sujet)}</h2><p class="discret">${[t.entreprise, t.loueur && 'chez ' + t.loueur, t.ref].filter(Boolean).map(esc).join(' · ')}</p></div><strong>${t.ferme ? 'Terminée' : attendNous(t) ? (nous ? 'À répondre' : 'Réponse attendue') : nous ? 'Réponse envoyée' : 'Le support a répondu'}</strong></div>
@@ -177,11 +180,9 @@ ${moi.droits.parc >= 3 ? `<details id="det-depot" ${dep ? '' : 'open'}><summary>
   },
 
   plateforme(S) {
-    const { prestataires: P, typesDocuments: T, commission } = S.E, som = k => P.reduce((t, p) => t + p[k], 0), ht = som('ht30');
+    const { prestataires: P, typesDocuments: T } = S.E, som = k => P.reduce((t, p) => t + p[k], 0), ht = som('ht30');
     const dossier = (p, k) => { const { dernier: f, jusque } = p.documents[k]; return `<tr><td>${T[k]}</td><td>${jusque ? 'Valable jusqu’au ' + dateCourte(jusque) : 'Manquant'}${f?.statut === 'refuse' ? '<br>Dernier dépôt refusé' : ''}</td><td>${f ? lienDoc(f) : ''}</td><td>${f?.statut === 'attente' ? bouton('docOui', f.id, 'Valider', 'fort') + ' ' + bouton('docNon', f.id, 'Refuser') : ''}</td></tr>`; };
     return `<h1>${P.length > 1 ? P.length + ' entreprises' : P.length + ' entreprise'}</h1><div class="defile"><table><thead><tr><th>Entreprise</th><th>À traiter</th><th>Sur chantier</th><th>Bennes</th><th>Terminées</th><th>HT, 30 jours</th></tr></thead><tbody>${P.map(p => `<tr><td><strong>${esc(p.nom)}</strong>${p.suspendu ? '<br>Suspendue' : ''}</td><td>${p.aTraiter}${p.plusVieille && Date.now() - p.plusVieille > 864e5 ? '<br><strong>Attend depuis ' + nj(Math.floor((Date.now() - p.plusVieille) / 864e5)) + '</strong>' : ''}</td><td>${p.surChantier}</td><td>${p.bennes}</td><td>${p.terminees}</td><td>${eur(p.ht30)}</td></tr>`).join('')}</tbody><tfoot><tr><th>Total</th><td>${som('aTraiter')}</td><td>${som('surChantier')}</td><td>${som('bennes')}</td><td>${som('terminees')}</td><td><strong>${eur(ht)}</strong></td></tr></tfoot></table></div>
-<section class="carte"><h2>Commission estimée sur 30 jours : ${eur(Math.round(ht * commission / 100))}</h2><div class="scan"><input id="taux" aria-label="Taux de commission, en %" inputmode="decimal" value="${val(S, 'taux', String(commission).replace('.', ','))}">${bouton('taux', '', 'Changer le taux (%)', 'fort')}</div><p class="discret">Un calcul indicatif : l’appli ne facture et ne prélève rien.</p></section>
-<section class="carte"><h2>Commandes entre confrères, 30 jours : ${eur(S.E.confreres30.commission)} de commission</h2><p>${S.E.confreres30.n} ${S.E.confreres30.n > 1 ? 'commandes terminées' : 'commande terminée'}, ${eur(S.E.confreres30.prix)} HT payés entre confrères.</p><div class="scan"><input id="taux-c" aria-label="Taux de commission entre confrères, en %" inputmode="decimal" value="${val(S, 'taux-c', String(S.E.tauxConfreres ?? '').replace('.', ','))}">${bouton('tauxConfreres', '', S.E.tauxConfreres === null ? 'Fixer le taux (%)' : 'Changer le taux (%)', 'fort')}</div><p class="discret">Le taux s’applique aux prochaines commandes proposées. Tant qu’il est vide, rien n’est compté.</p></section>
 ${P.map(p => `<section class="pile"><div class="rang bords"><h2>${esc(p.nom)}</h2>${p.suspendu ? bouton('reactiver', p.id, 'Lever la suspension', 'fort') : bouton('suspendre', p.id, 'Suspendre')}</div>${p.suspendu ? `<p class="alerte"><strong>Suspendue :</strong> ${esc(p.suspendu)}</p>` : ''}<div class="defile"><table><tbody>${Object.keys(T).map(k => dossier(p, k)).join('')}</tbody></table></div></section>`).join('')}`;
   },
   decisions(S) {
@@ -306,7 +307,7 @@ ${faites.length ? `<section class="pile"><h2>Travail fait pour des confrères</h
     const action = !agit ? '' : attendu && S.V['t-' + attendu] !== undefined
       ? `<label for="t-${attendu}">${attendu === X ? 'Numéro de la benne vide' : 'Numéro de la benne'}</label><div class="scan"><input id="t-${attendu}" autocapitalize="characters" autocomplete="off" value="${val(S, 't-' + attendu)}">${bouton('valider', attendu, 'Valider', 'go')}</div>`
       : attendu ? bouton('scan', attendu, attendu === X ? 'Scanner la vide' : pose ? 'Scanner la benne à poser' : 'Scanner ' + esc(c.num), 'go grand')
-        : (pose || ech ? champ(S, 'r-' + c.id, 'Qui réceptionne ?', 'autocomplete="off"') : '') + bouton(pose ? 'poser' : 'enlever', c.id, pose ? 'Confirmer la pose' : ech ? 'Confirmer l’échange' : 'Confirmer l’enlèvement', 'go grand');
+        : bouton(pose ? 'poser' : 'enlever', c.id, pose ? 'Confirmer la pose' : ech ? 'Confirmer l’échange' : 'Confirmer l’enlèvement', 'go grand');
     return `<h1>${t}</h1><div class="tour"><article class="arret">${n ? `<div class="fait" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<i class="${i < n ? 'ok' : ''}"></i>`).join('')}</div>` : ''}
 ${pose ? `<div class="sujet"><strong>Poser une vide</strong><p class="num">${lu ? esc(lu) : c.vol + '\u00a0m³'}</p></div>${lu ? `<div class="contre"><span>${c.vol}\u00a0m³, ${S.E.dechets[c.dechet].toLowerCase()}</span>${relire(N)}</div>` : ''}`
     : `<div class="sujet pleine"><strong>Reprendre la pleine</strong><p class="num">${esc(c.num)}</p></div>${lu ? `<div class="contre"><span>${esc(c.num)} est lue</span>${relire(N)}</div>` : ''}${ech ? `<div class="contre"><span>${luVide ? 'Laisser la vide ' + num(luVide) : `Laisser une vide de ${lie.vol}\u00a0m³`}</span>${luVide ? relire(X) : icone('libre', 62)}</div>` : ''}`}
@@ -355,10 +356,12 @@ export const fermer = '<button data-a="ferme">Fermer</button>', boite = (t, c) =
 export const dialogues = {
   ...dialoguesFiche,
   ...dialoguesPistes,
+  ...dialoguesFacturation,
   ...dialoguesRachat,
   ...dialoguesVentes,
   ...dialoguesProspects,
   ...dialoguesIdentite,
+  ...dialoguesSignature,
   ...dialoguesCorrections,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),

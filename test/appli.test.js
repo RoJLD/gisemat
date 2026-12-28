@@ -268,3 +268,7 @@ test('SMS : envoi, nouvel essai après une panne, arrêt sur un refus', async ()
   await essai(() => new Response('solde', { status: 402 })); assert.equal(lit().statut, 'echec');
   await B.ferme();
 });
+
+test('aucune page n’est proposée aux moteurs de recherche', async () => {
+  for (const c of ['/', '/api/sante']) assert.equal((await fetch(A.url + c)).headers.get('x-robots-tag'), 'noindex');
+});
