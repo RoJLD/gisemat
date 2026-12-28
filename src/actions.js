@@ -4,6 +4,7 @@ import { texte, courriel } from './comptes.js';
 import { droitsDe, ROLES } from './droits.js';
 import { voitCommande, executant } from './visible.js';
 import * as P from './positions.js';
+import { suitPistes, TYPES, RAYONS } from './pistes.js';
 import * as m from './metier.js';
 
 const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
@@ -45,6 +46,13 @@ export function actions(db, comptes, bascule, positions) {
   const gereAcces = x => x.droits.equipe >= 3;
   const plateforme = x => !!x.u.plateforme;
   const ou = (...f) => x => f.some(g => g(x));
+  const pisteur = x => suitPistes(x.u);
+  const piste = (x, ref) => {
+    const c = db.un('SELECT ref, siren, nom FROM chantiers WHERE ref=?', String(ref));
+    if (!c) throw new Refus('Ce chantier n’est plus dans la liste.', 404);
+    if (db.un('SELECT 1 FROM refus WHERE loueur=? AND siren=?', x.u.organisation, c.siren)) throw new Refus('Cette entreprise a refusé d’être contactée.', 409);
+    return c;
+  };
 
   const commande = (x, id, ...statuts) => {
     const c = commandeVue(db, x.u, x.droits, id);
@@ -462,6 +470,24 @@ export function actions(db, comptes, bascule, positions) {
       garderUnPatron(x); note(x, null, 'Accès retiré', p.nom);
     }],
     placerDepot: [interne('parc', 3), (x, d) => { const depot = texte(d.adresse, 'l’adresse du dépôt'); db.change('organisations', x.u.organisation, { depot }); note(x, null, 'Adresse du dépôt', depot); }],
+
+    // ---- Pistes : le suivi de ce loueur, jamais vu d'un autre. Rien n'est envoyé.
+    reglerPistes: [pisteur, (x, d) => {
+      const rayon = parmi(d.rayon, RAYONS, 'la distance'), types = Object.keys(TYPES).filter(k => Array.isArray(d.types) && d.types.includes(k));
+      if (!types.length) throw new Refus('Garde au moins un type de chantier.');
+      db.fait('INSERT INTO zones VALUES (?,?,?) ON CONFLICT (loueur) DO UPDATE SET rayon=excluded.rayon, types=excluded.types', x.u.organisation, rayon, JSON.stringify(types));
+    }],
+    suivrePiste: [pisteur, (x, d) => {
+      const c = piste(x, d.ref), statut = parmi(d.statut, ['contacter', 'contactee', 'sans_interet'], 'le suivi');
+      if (statut === 'contacter') { db.fait('DELETE FROM pistes WHERE loueur=? AND chantier=?', x.u.organisation, c.ref); return; }
+      db.fait('INSERT INTO pistes VALUES (?,?,?,?,?) ON CONFLICT (loueur, chantier) DO UPDATE SET statut=excluded.statut, note=excluded.note, le=CASE WHEN statut=excluded.statut THEN le ELSE excluded.le END', x.u.organisation, c.ref, statut, libre(d.note, 500), x.t);
+    }],
+    refusPiste: [pisteur, (x, d) => {
+      const c = piste(x, d.ref);
+      db.fait('INSERT INTO refus VALUES (?,?,?,?)', x.u.organisation, c.siren, c.nom, x.t);
+      db.fait('DELETE FROM pistes WHERE loueur=? AND chantier IN (SELECT ref FROM chantiers WHERE siren=?)', x.u.organisation, c.siren);
+    }],
+    leverRefus: [pisteur, (x, d) => { if (!db.fait('DELETE FROM refus WHERE loueur=? AND siren=?', x.u.organisation, String(d.siren)).changes) throw new Refus('Ce refus est introuvable.', 404); }],
 
     // ---- Support : la personne et la plateforme, personne d'autre
     ouvrirTicket: [x => !x.u.plateforme, (x, d) => {
