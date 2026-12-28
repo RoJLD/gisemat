@@ -38,6 +38,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Clients :** chaque client a sa fiche chez son loueur, avec nom légal, SIRET, TVA, adresse et e-mail de facturation, délai de paiement et prix négociés. Un prix laissé vide suit la grille. Les prix négociés sont lus par le loueur et par le siège du client, jamais par un chef de chantier ni par un confrère. Chaque changement garde l'ancienne valeur, l'auteur et la date.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
+- **Vidage à l'exutoire :** le chauffeur choisit le site et recopie les poids et le numéro du bon, même sans réseau. Le bon du client se crée seul, et la matière n'entre pas dans le stock du dépôt. Chaque site a son SIRET, son adresse et ses codes de traitement par déchet.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
 - **Matière :** stock par matière et registre des sorties.
 - **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
@@ -106,6 +107,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/actions.js` | Toutes les actions, avec le droit demandé pour chacune |
 | `src/importe.js` | Reprise d'un tableur : lecture, contrôle, écriture |
 | `src/clients.js`, `public/clients.js` | Fiche client et prix négociés |
+| `src/exutoires.js`, `public/exutoires.js` | Sites de vidage et codes de traitement |
 | `src/corrections.js` | Trace des corrections : ancienne valeur, auteur, date |
 | `src/etat.js` | Ce que chaque personne a le droit de recevoir |
 | `src/pistes.js` | Chantiers publics : chargement, zone du loueur, classement |

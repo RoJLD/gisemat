@@ -314,8 +314,19 @@ const A = {
   },
   annulerPose: v => ouvre(dialogues.annulerPose(par(v))),
   annulerPoseOk: v => agit('annulerPose', { id: v }, 'Annuler la pose', 'Pose annulée. La benne est libre et la commande est à poser.'),
+  vider: v => ouvre(dialogues.vider(S, par(v))),
+  viderOk(v) {
+    const d = { id: v, exutoire: val('vi-ou'), plein: poids('vi-plein'), vide: poids('vi-vide'), ticket: val('vi-ticket'), constate: val('vi-dechet'), bonEtat: val('vi-etat') === 'oui' };
+    if (!d.exutoire) { dit('Choisis où tu as vidé la benne.'); return; }
+    if (![d.plein, d.vide].every(n => Number.isInteger(n) && n > 0)) { dit('Tape les deux poids en kg.'); return; }
+    if (d.vide >= d.plein) { dit('Le poids vide doit être plus petit que le poids plein.'); return; }
+    return agit('viderExutoire', d, `Vidage de ${par(v).num}`, r => `Vidage enregistré, ${r.net} kg net.`);
+  },
+  exutoire: v => ouvre(dialogues.exutoire(S, S.E.exutoires.find(e => e.id === v))),
+  exutoireOk: v => agit('enregistrerExutoire', { ...(v ? { id: v } : {}), nom: val('xu-nom'), siret: val('xu-siret'), adresse: val('xu-adresse'), traitements: Object.fromEntries(Object.keys(S.E.dechets).map(k => [k, { code: val('xu-c-' + k), final: val('xu-f-' + k) }])) }, 'Exutoire', 'Exutoire enregistré.'),
+  retirerExutoire: v => agit('retirerExutoire', { id: v }, 'Exutoire', 'Site retiré. Les vidages passés restent.'),
   corriger: v => ouvre(dialogues.corriger(S, par(v))),
-  corrigerOk: v => agit('corrigerPesee', { id: v, plein: poids('co-plein'), vide: poids('co-vide'), constate: val('co-dechet') }, 'Correction', 'Bon corrigé.'),
+  corrigerOk: v => agit('corrigerPesee', { id: v, plein: poids('co-plein'), vide: poids('co-vide'), constate: val('co-dechet'), ...($('co-ticket') ? { exutoire: val('co-exutoire'), ticket: val('co-ticket') } : {}) }, 'Correction', 'Bon corrigé.'),
   // Plateforme, documents, matière et relevé
   suspendre: v => ouvre(dialogues.suspendre(S.E.prestataires.find(p => p.id === v))),
   suspendreOk: v => agit('suspendre', { id: v, motif: val('su-motif') }, 'Suspendre', 'Entreprise suspendue.'),
@@ -334,7 +345,7 @@ const A = {
     try { await envoieFichier('/api/document?' + new URLSearchParams({ type: v, expire, nom: f.name }), f); } catch (e) { dit(e.message); return; }
     vide('do-d-' + v); await recharge(); dit('Document déposé. Il sera contrôlé par la plateforme.');
   },
-  async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, vers: val('so-v') }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v'); dessine(); } },
+  async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, camion: val('so-c') || null, ...(val('so-x') ? { exutoire: val('so-x'), ticket: val('so-t') } : { vers: val('so-v') }) }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v', 'so-t'); dessine(); } },
   copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), S.E.dechets[c.constate], c.net, ...(prix ? [c.total] : [])])]); },
   copier() {
     const L = S.commandes.filter(c => c.net), d = S.E.dechets, prix = L.some(c => 'total' in c);
@@ -518,7 +529,7 @@ document.addEventListener('change', async e => {
     return;
   }
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
-  if (['re-mois', 're-client', 'client'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+  if (['re-mois', 're-client', 'client', 'so-x'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();

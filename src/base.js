@@ -292,6 +292,23 @@ CREATE TRIGGER correctionsGardees BEFORE DELETE ON corrections BEGIN SELECT rais
 -- tarifs : seulement les prix négociés, le reste suit la grille du loueur. Ni le chef de chantier ni un confrère ne les lisent.
 ALTER TABLE clients ADD COLUMN facturation TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE clients ADD COLUMN tarifs TEXT NOT NULL DEFAULT '{}';
+`, `
+-- Les sites où ce loueur vide ses bennes. traitements, en JSON : par déchet, le code de traitement et le traitement final. On retire un site, on ne l'efface pas.
+CREATE TABLE exutoires (
+  id TEXT PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), nom TEXT NOT NULL, siret TEXT NOT NULL DEFAULT '', adresse TEXT NOT NULL,
+  traitements TEXT NOT NULL DEFAULT '{}', etat TEXT NOT NULL DEFAULT 'ok' CHECK (etat IN ('ok','retire')), cree INTEGER NOT NULL
+) STRICT;
+CREATE INDEX exutoiresParLoueur ON exutoires(loueur);
+-- exutoire vide : la benne est vidée au dépôt et sa matière entre en stock. ticket : le numéro du bon de pesée du site.
+ALTER TABLE commandes ADD COLUMN exutoire TEXT REFERENCES exutoires(id);
+ALTER TABLE commandes ADD COLUMN ticket TEXT;
+ALTER TABLE commandes ADD COLUMN traitement TEXT;
+ALTER TABLE commandes ADD COLUMN traitementFinal TEXT;
+ALTER TABLE sorties ADD COLUMN exutoire TEXT REFERENCES exutoires(id);
+ALTER TABLE sorties ADD COLUMN ticket TEXT;
+ALTER TABLE sorties ADD COLUMN traitement TEXT;
+ALTER TABLE sorties ADD COLUMN traitementFinal TEXT;
+ALTER TABLE sorties ADD COLUMN camion TEXT REFERENCES camions(id);
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

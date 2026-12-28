@@ -8,6 +8,7 @@ const CHAMPS = {
   adresse: ['Adresse corrigée'], contactNom: ['Personne sur place corrigée'], contactTel: ['Mobile corrigé'], vol: ['Taille corrigée', v => `${v} m³`], dechet: ['Déchet corrigé', dechet],
   prix: ['Prix corrigé', v => `${Number(v).toLocaleString('fr-FR')} € HT`, 'prix'], benne: ['Numéro de benne corrigé'], poseLe: ['Date de pose corrigée', v => jour(Number(v))],
   pose: ['Pose annulée', v => { const p = JSON.parse(v); return `${p.num}, notée le ${jour(p.le)}${p.receptionne ? `, reçue par ${p.receptionne}` : ''}`; }],
+  exutoire: ['Exutoire corrigé', undefined, 'pesee'], ticket: ['Numéro de bon corrigé', undefined, 'pesee'], traitement: ['Code de traitement corrigé', undefined, 'pesee'],
   plein: ['Poids plein corrigé', kg, 'pesee'], vide: ['Poids vide corrigé', kg, 'pesee'], constate: ['Déchet constaté corrigé', dechet, 'pesee'],
 };
 
