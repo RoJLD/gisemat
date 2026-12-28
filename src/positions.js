@@ -26,6 +26,20 @@ export function posee(db, c, benne, ou, t) {
   if (bonne) ajoute(db, { ...p, loueur: benne.prestataire, objet: 'benne', ref: benne.id, commande: c.id, source: 'pose', recu: t });
   db.change('bennes', benne.id, { ancre: bonne ? JSON.stringify({ lat: p.lat, lon: p.lon }) : null });
 }
+/** Pose annulée : ce que la benne a envoyé n'est plus celui de ce chantier, et le relevé du téléphone était faux. */
+export function detache(db, c) {
+  db.fait("DELETE FROM positions WHERE objet='benne' AND commande=? AND source='pose'", c.id);
+  db.fait("UPDATE positions SET commande=NULL WHERE objet='benne' AND commande=?", c.id);
+  db.change('bennes', c.benne, { ancre: null });
+}
+/** Mauvais numéro : le relevé fait à la pose passe à la bonne benne, avec ce que son traceur a envoyé depuis. */
+export function echange(db, c, benne) {
+  const { ancre } = db.un('SELECT ancre FROM bennes WHERE id=?', c.benne);
+  db.fait("UPDATE OR IGNORE positions SET ref=? WHERE objet='benne' AND commande=? AND source='pose'", benne.id, c.id);
+  db.fait("UPDATE positions SET commande=NULL WHERE objet='benne' AND commande=? AND ref=?", c.id, c.benne);
+  db.fait("UPDATE positions SET commande=? WHERE objet='benne' AND ref=? AND commande IS NULL AND le>=?", c.id, benne.id, c.poseLe);
+  db.change('bennes', c.benne, { ancre: null }); db.change('bennes', benne.id, { ancre });
+}
 const ecart = (p, ancre) => { const d = Math.round(distance(p, ancre) * 1000); return d > ECART + Math.min(p.precis ?? 0, 1000) ? d : null; };
 const ancreDe = (db, benne, adresse) => (benne.ancre ? JSON.parse(benne.ancre) : adresse ? exacte(db, adresse) : null);
 
@@ -120,6 +134,9 @@ export function creePositions(db) {
       // Une photo sert de preuve : elle reste tant qu'un problème ou une demande au support concerne sa commande.
       db.fait(`DELETE FROM photos WHERE le<? AND commande NOT IN (SELECT commande FROM problemes WHERE regle=0) AND commande NOT IN (SELECT commande FROM tickets WHERE commande IS NOT NULL)
         AND commande IN (SELECT id FROM commandes WHERE closLe IS NOT NULL)`, t - GARDE_PHOTO);
+      // Même règle pour une signature, un an après la fin de la commande.
+      db.fait(`DELETE FROM signatures WHERE commande IN (SELECT id FROM commandes WHERE closLe<?) AND commande NOT IN (SELECT commande FROM problemes WHERE regle=0)
+        AND commande NOT IN (SELECT commande FROM tickets WHERE commande IS NOT NULL)`, t - GARDE_PHOTO);
       db.fait('UPDATE suivis SET fin=debut+? WHERE fin IS NULL AND debut<?', SUIVI_MAX, t - SUIVI_MAX);
     },
   };

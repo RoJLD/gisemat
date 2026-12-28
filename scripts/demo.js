@@ -31,6 +31,8 @@ for (const [adresse, [lat, lon]] of Object.entries(LIEUX)) db.ajoute('adresses',
 fais(patron, 'regler', { camions: 2, suivi: 1 }, t0); fais(patron, 'placerDepot', { adresse: '1 chemin du Dépôt, 69200 Vénissieux' }, t0);
 for (const [num, vol, nb] of [['B-101', 8, 4], ['B-201', 10, 3], ['B-301', 15, 3], ['B-401', 30, 2]]) fais(patron, 'ajouterBennes', { num, vol, nb }, t0);
 const client = fais(patron, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id;
+// Une fiche client complète, avec un prix négocié. SIRET et TVA inventés, avec une clé juste.
+fais(patron, 'modifierClient', { id: client, facturation: { raison: 'BTP EXEMPLE (FICTIF)', siret: '00000001800002', adresse: '2 rue Fictive, 69002 Lyon', email: 'compta@demo.test', delai: 30 }, tarifs: { v8: 270 } }, t0);
 const gens = {};
 for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['chauffeur']], ['simule', 'Maxime, chauffeur simulé', ['chauffeur']], ['bascule', 'Lou, bascule', ['peseur']], ['chef', 'Sacha, chef de chantier', ['chef'], client], ['siege', 'Alix, siège du client', ['siege'], client]]) {
   const { lien } = fais(patron, 'inviter', { nom, email: cle + '@demo.test', profils, client: cl });
@@ -38,7 +40,9 @@ for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['c
   gens[cle] = parMail(cle + '@demo.test');
 }
 const commande = (t, o) => { const [jour] = joursReservables(t).slice(1); const { ref } = fais(gens.chef, 'commander', { dechet: 'bois', vol: 8, adresse: '12 rue des Essais, 69003 Lyon', contactNom: 'Sacha', contactTel: '', sol: 'prive', jour, creneau: 1, prio: false, ...o }, t); return db.un('SELECT id FROM commandes WHERE ref=?', ref).id; };
-const pose = (id, num, t) => fais(gens.chauffeur, 'poser', { id, num, receptionne: 'Sacha' }, t);
+// Une signature inventée : une vague et un trait.
+const SIGNATURE = [Array.from({ length: 60 }, (_, i) => [60 + i * 7, Math.round(130 + Math.sin(i / 2.6) * (70 - i))]).flat(), [90, 205, 300, 196, 500, 200, 502, 201, 505, 202]];
+const pose = (id, num, t) => fais(gens.chauffeur, 'poser', { id, num, signature: { nom: 'Sacha', traits: SIGNATURE } }, t);
 const enl = (id, t, o = {}) => fais(gens.chef, 'demanderEnlevement', { id, jour: joursReservables(t)[1], creneau: 1, ...o }, t);
 // Deux camions, et une commande assez ancienne pour être archivée.
 const camions = ['Camion 1', 'Camion 2'].map((nom, i) => fais(patron, 'ajouterCamion', { nom, plaque: `ZZ-00${i + 1}-ZZ` }, t0).id);
@@ -79,6 +83,8 @@ const roule = () => {
   const i = Math.floor(pas / PAS) % tour.length, [a, b] = [tour[i], tour[(i + 1) % tour.length]], f = (pas++ % PAS) / PAS;
   conduit('simule', 1, Date.now()); fais(gens.simule, 'demarrerSuivi', {}); positions.camion(gens.simule, { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, precision: 12 });
 };
+// Le bureau a donné l'échange de demain à Dominique. Les autres arrêts restent à répartir.
+fais(patron, 'attribuer', { ids: [c], chauffeur: gens.chauffeur.id });
 roule(); setInterval(roule, 6000).unref();
 
 // Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.

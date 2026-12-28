@@ -293,6 +293,33 @@ CREATE TABLE lignes (
 ) STRICT;
 CREATE INDEX lignesParLoueur ON lignes(loueur, mois);
 `, `
+-- Signature sur l'écran du chauffeur. traits : les tracés, en JSON. On ajoute, on ne modifie pas : une pose annulée puis refaite en a deux.
+CREATE TABLE signatures (
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), benne TEXT NOT NULL REFERENCES bennes(id), moment TEXT NOT NULL CHECK (moment IN ('Pose','Enlèvement')),
+  nom TEXT NOT NULL, traits TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX signaturesParCommande ON signatures(commande);
+`, `
+-- Chaque correction d'une commande, d'une pose ou d'une pesée. On ajoute, on ne modifie ni n'efface jamais.
+CREATE TABLE corrections (
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), organisation TEXT NOT NULL REFERENCES organisations(id), utilisateur TEXT NOT NULL REFERENCES utilisateurs(id),
+  par TEXT NOT NULL, champ TEXT NOT NULL, avant TEXT NOT NULL, apres TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX correctionsParCommande ON corrections(commande);
+CREATE TRIGGER correctionsFigees BEFORE UPDATE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne se modifie pas.'); END;
+CREATE TRIGGER correctionsGardees BEFORE DELETE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne s''efface pas.'); END;
+`, `
+-- La fiche d'un client chez son loueur, en JSON. facturation : raison, siret, siren, adresse, tva, email, contact, tel, delai (jours).
+-- tarifs : seulement les prix négociés, le reste suit la grille du loueur. Ni le chef de chantier ni un confrère ne les lisent.
+ALTER TABLE clients ADD COLUMN facturation TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE clients ADD COLUMN tarifs TEXT NOT NULL DEFAULT '{}';
+`, `
+`, `
+-- Le chauffeur prévu pour le prochain arrêt de la commande, la pose puis l'enlèvement, et sa place dans la journée.
+ALTER TABLE commandes ADD COLUMN chauffeur TEXT REFERENCES utilisateurs(id);
+ALTER TABLE commandes ADD COLUMN rang INTEGER;
+`, `
+`, `
 -- Au-delà de tonnes, le confrère reçoit prixSup par tonne. tonnes NULL : prix ferme. surpoids : ce que la pesée ajoute, HT.
 ALTER TABLE besoins ADD COLUMN tonnes REAL;
 ALTER TABLE besoins ADD COLUMN prixSup INTEGER;

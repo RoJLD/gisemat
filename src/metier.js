@@ -16,6 +16,9 @@ export const REGLAGES = {
   camions: 1, arretsJour: 9, prioMax: 3, auto: 1, sms: 1, suivi: 0, nomConfrere: 1,
 };
 
+/** Un nombre acceptable pour ce réglage. Seul l'écart d'un déchet peut être négatif, seules les tonnes ont des décimales. */
+export const reglageValide = (k, v) => typeof v === 'number' && Number.isFinite(v) && v >= (Object.hasOwn(DECHETS, k) ? -5000 : 0) && v <= 5000 && (k.startsWith('inc') || Number.isInteger(v));
+
 const FUSEAU = 'Europe/Paris';
 export const jourDe = t => new Intl.DateTimeFormat('sv-SE', { timeZone: FUSEAU }).format(t);
 export const heureDe = t => Number(new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, hour: '2-digit', hourCycle: 'h23' }).format(t));
