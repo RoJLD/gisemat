@@ -18,7 +18,7 @@ for (const f of [base, base + '-wal', base + '-shm']) rmSync(f, { force: true })
 const CODE = local ? '' : randomUUID();
 const { serveur, db, comptes, agit, positions } = creeServeur({ ...configEnv({ PRODUCTION: process.env.PRODUCTION, PROXY: process.env.PROXY }), base, codeInscription: CODE });
 
-const J = 864e5, t0 = Date.now() - 200 * J, compte = id => { const u = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
+const J = 864e5, t0 = Date.now() - 200 * J, compte = id => { const u = db.un('SELECT u.*, o.gerant FROM utilisateurs u LEFT JOIN organisations o ON o.id=u.organisation WHERE u.id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
 const parMail = email => compte(db.un('SELECT id FROM utilisateurs WHERE email=?', email).id);
 const fais = (u, type, donnees, t = Date.now()) => agit(u, { op: randomUUID(), type, donnees, faitLe: t }, t);
 // En ligne, le code est inventé à chaque lancement : personne d'autre ne peut créer d'entreprise dans la démo.
@@ -83,7 +83,12 @@ roule(); setInterval(roule, 6000).unref();
 // Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.
 // Le siège reprend d'abord ses accès, avec un nouveau mot de passe, puis réinvite son chef de chantier.
 const jetonSiege = await comptes.connecte({ email: 'siege@demo.test', mdp: MDP + '-1' }, 'demo');
-await comptes.reprend(jetonSiege, { mdp: MDP });
+// La plateforme vérifie d'abord l'identité de l'entreprise : elle l'appelle et lui dicte un code.
+db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
+await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
+const plateforme = parMail('plateforme@demo.test');
+fais(gens.siege, 'demanderVerification', { siren: '000000018' });
+await comptes.reprend(jetonSiege, { mdp: MDP, code: fais(plateforme, 'codeIdentite', { id: gens.siege.id, contact: '04 00 00 00 10, site de l’entreprise (fictif)' }).codeIdentite });
 const siege = parMail('siege@demo.test'), retour = fais(siege, 'inviter', { nom: 'Sacha, chef de chantier', email: 'chef@demo.test', profils: ['chef'] });
 await comptes.utiliseLien({ jeton: retour.lien.split('/').at(-1), mdp: MDP }, 'demo');
 const { codeLoueur } = fais(siege, 'creerCode', {});
@@ -95,6 +100,10 @@ fais(parMail('siege@demo.test'), 'commander', { loueur: patron2.organisation, de
 // Les deux loueurs sont confrères : le deuxième cherche quelqu'un pour une commande.
 fais(patron2, 'relierConfrere', { code: fais(patron, 'codeConfrere', {}).codeLoueur });
 fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240 });
+// Un autre client attend l'appel de la plateforme.
+const { lien: lienSiege2 } = fais(patron, 'inviter', { nom: 'Morgan, siège', email: 'siege2@demo.test', profils: ['siege'], client: fais(patron, 'ajouterClient', { nom: 'Maçonnerie Modèle (fictif)' }).id });
+await comptes.utiliseLien({ jeton: lienSiege2.split('/').at(-1), mdp: MDP }, 'demo');
+fais(parMail('siege2@demo.test'), 'demanderVerification', { siren: '000000026' });
 await comptes.inscrit({ code: CODE, role: 'recyclerie', entreprise: 'Recyclerie Exemple (fictif)', nom: 'Charlie, recyclerie', email: 'recyclerie@demo.test', mdp: MDP }, 'demo');
 
 // Des chantiers inventés en Auvergne-Rhône-Alpes. CHANTIERS=chemin/chantiers.json charge la vraie liste à la place.
@@ -130,13 +139,9 @@ chargeVentes(db, { annonces: [annonce(1, 'redressement', 'Bennes Exemple (fictif
   cessions: [['a', 60, 'Collecte de déchets et location de bennes (fictif)', 'Grenoble', 'Isère', 310000], ['b', 200, 'Négoce de ferrailles (fictif)', 'Dijon', 'Côte-d’Or', 180000]].map(([ref, age, activite, ville, departement, prix]) => ({ ref: 'demo:' + ref, publie: jourDe(Date.now() - age * J), activite, ville, departement, prix, url: null })) });
 fais(patron, 'ajouterVente', { nom: 'Plateforme de tri, vue chez un notaire (fictif)', lieu: '38200 Vienne', prix: 450000 });
 
-// Un compte pour la vue de la plateforme
-db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
-await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
-
 // La place de marché, avec des lots inventés. Fermée par défaut : la plateforme l'ouvre.
 const recyclerie = parMail('recyclerie@demo.test');
-fais({ id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', profils: [] }, 'ouvrirMarche', { ouvert: true });
+fais(plateforme, 'ouvrirMarche', { ouvert: true });
 const lot = (u, o) => fais(u, 'publierLot', { sens: 'offre', objet: 'matiere', regime: 'dechet', portee: 'tous', tel: '04 00 00 00 10', note: '', ...o }).id;
 lot(recyclerie, { dechet: 'metaux', kg: 6000, ville: '69800 Saint-Priest', prix: 1500, note: 'Profilés et tôles, triés, en vrac.' });
 lot(recyclerie, { dechet: 'platre', kg: 9000, ville: '69800 Saint-Priest', prix: -450, regime: 'inconnu', note: 'Plaques propres, sans isolant.' });
@@ -147,4 +152,4 @@ lot(patron2, { sens: 'recherche', objet: 'benne', vol: 15, nombre: 3, ville: '13
 const reserve = lot(patron, { dechet: 'gravats', kg: 20000, ville: '69200 Vénissieux', prix: 120 });
 lot(patron, { dechet: 'bois', kg: 4000, ville: '69200 Vénissieux', prix: 0 });
 fais(recyclerie, 'reserverLot', { id: reserve, tel: '04 00 00 00 11' });
-serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
+serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'siege2', 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));

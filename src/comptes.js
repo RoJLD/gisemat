@@ -9,6 +9,9 @@ const SESSION = 30 * 864e5, LIEN = 7 * 864e5;
 export const empreinte = s => createHash('sha256').update(s).digest('hex');
 // Sans les lettres et chiffres qui se confondent : ce code se dicte au téléphone.
 const LETTRES = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const creeCodeSecret = () => { const c = Array.from({ length: 10 }, () => LETTRES[randomInt(LETTRES.length)]).join(''); return c.slice(0, 5) + '-' + c.slice(5); };
+/** Tolère les minuscules, les espaces et l'absence de tiret. */
+export const empreinteCode = code => empreinte(String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
 export const nouveauJeton = () => randomBytes(32).toString('base64url');
 
 // Le coût est gardé avec l'empreinte, pour pouvoir l'augmenter un jour sans bloquer les anciens comptes.
@@ -38,7 +41,7 @@ const motDePasse = s => {
   return s;
 };
 
-export function comptes(db, { codeInscription, production, coutMdp }) {
+export function comptes(db, { codeInscription, production, coutMdp }, identite) {
   const leurre = hache(nouveauJeton(), coutMdp);
   const essais = new Map();
   const limite = (cle, max) => {
@@ -70,14 +73,14 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
     },
     /** Remplace le code précédent. */
     creeCode(organisation) {
-      const code = Array.from({ length: 10 }, () => LETTRES[randomInt(LETTRES.length)]).join('');
+      const code = creeCodeSecret();
       db.fait('DELETE FROM codes WHERE organisation=?', organisation);
-      db.ajoute('codes', { hash: empreinte(code), organisation, expire: Date.now() + LIEN });
-      return code.slice(0, 5) + '-' + code.slice(5);
+      db.ajoute('codes', { hash: empreinteCode(code), organisation, expire: Date.now() + LIEN });
+      return code;
     },
     /** Renvoie l'organisation qui a donné ce code, si elle a ce rôle. Il ne sert qu'une fois. */
     utiliseCode(code, role) {
-      const hash = empreinte(String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')), c = db.un('SELECT c.organisation FROM codes c JOIN roles r ON r.organisation=c.organisation AND r.role=? WHERE c.hash=? AND c.expire>?', role, hash, Date.now());
+      const hash = empreinteCode(code), c = db.un('SELECT c.organisation FROM codes c JOIN roles r ON r.organisation=c.organisation AND r.role=? WHERE c.hash=? AND c.expire>?', role, hash, Date.now());
       if (!c) throw new Refus('Ce code n’est pas bon, a expiré ou a déjà servi. Demandes-en un nouveau.');
       db.fait('DELETE FROM codes WHERE hash=?', hash);
       return c.organisation;
@@ -122,8 +125,9 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
     /**
      * Le chantier reprend la gestion de ses accès. Le loueur a pu ouvrir des comptes et connaître des mots de passe :
      * tous les autres accès sont fermés, et la personne qui reprend choisit un nouveau mot de passe.
+     * Le compte peut lui-même être un faux ouvert par le loueur : il faut le code que la plateforme a dicté à l'entreprise.
      */
-    async reprend(jeton, { mdp }) {
+    async reprend(jeton, { mdp, code }) {
       const peut = () => {
         const u = this.utilisateur(jeton);
         if (!u) throw new Refus('Reconnecte-toi.', 401);
@@ -133,10 +137,12 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
       };
       const avant = peut();
       limite('reprise ' + avant.id, 10);
+      identite.controle(avant, code, Date.now());
       if (await verifie(motDePasse(mdp), db.un('SELECT mdp FROM utilisateurs WHERE id=?', avant.id).mdp)) throw new Refus('Choisis un mot de passe différent de l’ancien.');
       const h = await hache(mdp, coutMdp);
       return db.transaction(() => {
         const u = peut(), t = Date.now();
+        identite.prouve(u, code, t);
         for (const x of ['sessions', 'liens']) db.fait(`DELETE FROM ${x} WHERE utilisateur IN (SELECT id FROM utilisateurs WHERE organisation=?)`, u.organisation);
         db.fait('UPDATE utilisateurs SET actif=0, mdp=NULL WHERE organisation=? AND id<>?', u.organisation, u.id);
         db.change('utilisateurs', u.id, { mdp: h });

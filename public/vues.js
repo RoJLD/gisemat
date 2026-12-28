@@ -4,6 +4,7 @@ import { vueAchat } from './achat.js';
 import { vueVentes, dialoguesVentes } from './ventes.js';
 import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
 import { vueMarche, vueAnnonces, dialoguesMarche } from './marche.js';
+import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
 // Ce module se charge avant fiche.js : appli.js passe toujours par ici.
@@ -35,6 +36,7 @@ export const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.m
 const prendre = (S, c, moment) => { const n = S.photos.filter(p => p.commande === c.id).length; return `<label class="bt">${n ? `${n} photo${n > 1 ? 's' : ''} à envoyer` : 'Ajouter une photo'}<input class="invisible" id="ph-${c.id}" type="file" accept="image/*" capture="environment" data-photo="${c.id}" data-moment="${moment}"></label>`; };
 const AIDE = [
   ['client', 'L’heure du passage est-elle garantie ?', 'Non. La date est confirmée par le prestataire, l’heure dépend de la tournée.'],
+  ['client', 'Pourquoi certains jours manquent-ils ?', 'Il n’y a pas de passage le week-end ni les jours fériés. Un jour où les camions sont complets ne peut pas être choisi.'],
   ['client', 'Comment marche la file d’attente ?', 'Quand une benne se libère, elle va à la première commande en attente. La tienne est alors acceptée pour le premier passage possible, au plus tôt le lendemain, et le chantier est prévenu. Tu peux quitter la file tant qu’elle n’est pas acceptée.'],
   ['client', 'Que se passe-t-il après les jours inclus ?', 'Chaque jour en plus est facturé jusqu’à ta demande d’enlèvement.'],
   ['client', 'Quelle différence entre enlever et remplacer ?', 'Avec « Remplacer », le camion pose une benne vide et reprend la pleine au même passage.'],
@@ -73,7 +75,7 @@ const chez = (S, c) => (plusieurs(S) ? ' · ' + esc(offre(S, c.loueur).nom) : ''
 const urgent = c => (c.statut === 'pleine' ? c.enlPrio : c.prio);
 
 export function onglets(S) {
-  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['prospects', 'À démarcher'], ['annonces', 'Annonces'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
+  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['prospects', 'À démarcher'], ['annonces', 'Annonces'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
   if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
@@ -147,7 +149,7 @@ export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + 
 
 export const VUES = {
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
-  pistes: vuePistes, prospects: vueProspects, marche: vueMarche, annonces: vueAnnonces, historique: vueHistorique, trajets: vueTrajets,
+  pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, marche: vueMarche, annonces: vueAnnonces, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : k === 'marche' ? E.marche : d[k])), L = E.tickets, n = L.filter(attendNous).length;
     const fil = t => `<article class="carte"><div class="rang bords"><div><h2>${esc(t.sujet)}</h2><p class="discret">${[t.entreprise, t.loueur && 'chez ' + t.loueur, t.ref].filter(Boolean).map(esc).join(' · ')}</p></div><strong>${t.ferme ? 'Terminée' : attendNous(t) ? (nous ? 'À répondre' : 'Réponse attendue') : nous ? 'Réponse envoyée' : 'Le support a répondu'}</strong></div>
@@ -245,7 +247,7 @@ ${fin.length ? `<section class="pile"><h2>Terminées</h2><div class="defile"><ta
   loueurs(S) {
     const L = S.E.loueurs;
     return `<h1>${L.length ? L.length + (L.length > 1 ? ' loueurs' : ' loueur') : 'Aucun loueur'}</h1><div class="pile">${L.map(l => `<div class="carte"><strong>${esc(l.nom)}</strong></div>`).join('')}</div>
-<section class="carte"><h2>Relier un autre loueur</h2><p>Crée un code et donne-le au loueur. Il pourra ensuite recevoir tes commandes. Il ne verra ni tes autres loueurs, ni ce que tu leur commandes.</p>${bouton(S.E.gereParLoueur ? 'reprendre' : 'creerCode', '', 'Créer un code', 'go')}</section>`;
+<section class="carte"><h2>Relier un autre loueur</h2><p>Crée un code et donne-le au loueur. Il pourra ensuite recevoir tes commandes. Il ne verra ni tes autres loueurs, ni ce que tu leur commandes.</p>${S.E.gereParLoueur ? '<p>Ton loueur actuel gère encore tes accès. Fais d’abord vérifier ton entreprise ci-dessous.</p>' : bouton('creerCode', '', 'Créer un code', 'go')}</section>${identite(S)}`;
   },
 
   commandes(S) {
@@ -328,7 +330,7 @@ ${ctl.length ? `<section class="pile"><h2>À contrôler avant retour au parc</h2
     const { E, F } = S, loueur = E.moi.role === 'loueur', cl = loueur && F.qui === 'client', geres = (E.clients ?? []).filter(c => c.gere), regle = E.moi.droits.equipe >= 3, P = cl ? E.profilsClient : E.profils;
     return `<h1>${E.equipe.length > 1 ? E.equipe.length + ' personnes ont un accès' : loueur ? 'Invite ton équipe et tes clients' : 'Invite ton équipe'}</h1><div class="pile">${E.equipe.map(p => `<div class="carte rang bords" style="display:flex"><div><strong>${esc(p.nom)}</strong><p>${p.profils.map(k => (p.client ? E.profilsClient : E.profils)[k]?.nom).join(' + ')}${p.client ? ', ' + esc(E.clients.find(c => c.id === p.client)?.nom) : ''}</p><p class="discret">${esc(p.email)}${p.pret ? '' : ' · n’a pas encore ouvert son lien'}</p></div>${regle ? bouton('personne', p.id, 'Modifier') : ''}</div>`).join('')}</div>
 ${regle ? `<section class="carte"><h2>Inviter une personne</h2>${loueur ? `<div class="choix">${option('qui', 'interne', 'De ton entreprise', '', !cl, false, 'qui')}${option('qui', 'client', 'Chez un client', '', cl, false, 'qui')}</div>` : ''}<div class="champs">${champ(S, 'i-nom', 'Nom')}${champ(S, 'i-email', 'E-mail', 'type="email"')}${cl ? choisir(S, 'i-client', 'Client', [['', 'Choisir'], ...geres.map(c => [c.id, c.nom])]) : ''}</div>${cl ? `<details id="det-client2"><summary>Ajouter un client</summary><div class="scan"><input id="nouveauClient" aria-label="Nom du nouveau client" value="${val(S, 'nouveauClient')}">${bouton('ajouterClient', '', 'Ajouter', 'fort')}</div></details><p>Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit tous les chantiers, avec les prix. Un client relié à plusieurs loueurs gère lui-même ses accès.</p>` : '<p>Les profils s’additionnent.</p>'}<div class="choix">${Object.entries(P).map(([k, p]) => option('profil', k, p.nom, '', F.profils.includes(k), false, 'profil')).join('')}</div>${bouton('inviter', '', 'Créer son lien d’accès', 'go')}</section>` : ''}
-${loueur && E.moi.droits.commandes >= 3 ? `<section class="carte"><h2>Relier un client déjà inscrit</h2><p>Demande-lui un code : il le crée dans son onglet « Loueurs ».</p><div class="champs">${champ(S, 'l-code', 'Code du client', 'autocapitalize="characters" autocomplete="off"')}${choisir(S, 'l-client', 'Sa fiche chez toi', [['', 'Nouvelle fiche'], ...geres.map(c => [c.id, c.nom])])}</div><p class="discret">Si tu choisis une fiche existante, elle garde ses commandes. Les accès que tu y avais créés sont fermés : c’est au client de les rouvrir.</p>${bouton('relierClient', '', 'Relier', 'fort')}</section>` : ''}`;
+${loueur && E.moi.droits.commandes >= 3 ? `<section class="carte"><h2>Relier un client déjà inscrit</h2><p>Demande-lui un code : il le crée dans son onglet « Loueurs ».</p><div class="champs">${champ(S, 'l-code', 'Code du client', 'autocapitalize="characters" autocomplete="off"')}${choisir(S, 'l-client', 'Sa fiche chez toi', [['', 'Nouvelle fiche'], ...geres.map(c => [c.id, c.nom])])}</div><p class="discret">Si tu choisis une fiche existante, elle garde ses commandes. Les accès que tu y avais créés sont fermés : c’est au client de les rouvrir. Il faut aussi que son identité soit vérifiée par la plateforme.</p>${E.clients.some(c => c.verifie) ? `<p class="discret">Identité vérifiée : ${E.clients.filter(c => c.verifie).map(c => esc(c.nom)).join(', ')}.</p>` : ''}${bouton('relierClient', '', 'Relier', 'fort')}</section>` : ''}`;
   },
 
   reglages(S) {
@@ -355,6 +357,7 @@ export const dialogues = {
   ...dialoguesVentes,
   ...dialoguesProspects,
   ...dialoguesMarche,
+  ...dialoguesIdentite,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),
   commande(S, c) {
@@ -376,8 +379,8 @@ ${k === 'proposer' ? `<label>Motif, en cas de refus<input id="motif"></label>${b
     return boite(num(n), `<div>${icone(b.etat, 120)}</div><p><strong>${ETATS[b.etat]}</strong>, ${b.vol}\u00a0m³</p>${c ? `<p>${S.E.dechets[c.dechet]}, ${esc(c.adresse)}</p>` : ''}${b.etat === 'controle' && d >= 2 ? bouton('remettreBenne', n, 'Bon état, remettre au parc', 'fort') : ''}${b.traceur ? `<p class="${b.traceur.muet ? 'alerte' : ''}">Traceur ${esc(b.traceur.ref)} : ${b.traceur.vu ? 'dernier signal ' + ilya(b.traceur.vu) : 'aucun signal reçu'}${b.traceur.pile == null ? '' : `, pile à ${b.traceur.pile}\u00a0%`}.</p>` : ''}${d >= 3 ? `<label>Numéro de série du traceur<input id="tr-ref" autocomplete="off" value="${esc(b.traceur?.ref ?? '')}"></label>${bouton('poserTraceur', n, b.traceur ? 'Changer ou retirer le traceur' : 'Poser ce traceur')}` : ''}${S.E.historique.includes('bennes') ? bouton('fiche', n, 'Voir tout son historique', 'fort', 'benne') : ''}${!c && d >= 3 ? bouton('retirerBenne', n, 'Retirer du parc') : ''}${fermer}`);
   },
   confier: c => { const ville = c.adresse.match(/\b\d{5}\b.*$/)?.[0] ?? ''; return boite('Confier à un confrère', `<p>Tes confrères voient la zone, la date, la taille, le déchet et le prix. Celui qui accepte reçoit ensuite l’adresse et le contact. Ton client reste le tien, et tu lui factures comme d’habitude.</p><label>Zone, sans l’adresse<input id="c-zone" value="${esc(ville)}"></label><label>Ce que tu paies au confrère, en € HT<input id="c-prix" inputmode="numeric"></label>${bouton('confierOk', c.id, 'Proposer à mes confrères', 'go')}${fermer}`); },
-  reprendre: S => boite('Gérer mes accès', `<p>Pour travailler avec plusieurs loueurs, c’est toi qui gères les accès de ton entreprise. Ton loueur actuel ne pourra plus en ajouter ni en modifier.</p><p><strong>Tous les autres accès de ton entreprise seront fermés.</strong> Réinvite ensuite ton équipe dans l’onglet « Équipe » : chacun retrouvera ses commandes.</p><form id="f-reprise"><input type="hidden" autocomplete="username" value="${esc(S.E.moi.email)}">${mdpNeuf}<button class="go" type="submit">Fermer les autres accès et créer le code</button></form>${fermer}`),
-  code: c => (c ? boite('Ton code', `<p class="gros" style="font-size:30px">${esc(c)}</p><p>Il sert une seule fois, dans les 7 jours. Il ne sera plus affiché.</p>${fermer}`) : boite('Code créé', `<p>Le code n’a pas pu s’afficher à cause d’une coupure. Crée-en un nouveau.</p>${fermer}`)),
+  reprendre: S => boite('Gérer mes accès', `<p>Pour travailler avec plusieurs loueurs, c’est toi qui gères les accès de ton entreprise. Ton loueur actuel ne pourra plus en ajouter ni en modifier.</p><p><strong>Tous les autres accès de ton entreprise seront fermés.</strong> Réinvite ensuite ton équipe dans l’onglet « Équipe » : chacun retrouvera ses commandes.</p><form id="f-reprise"><label>Code reçu par téléphone<input name="code" autocapitalize="characters" autocomplete="off" required></label><input type="hidden" autocomplete="username" value="${esc(S.E.moi.email)}">${mdpNeuf}<button class="go" type="submit">Fermer les autres accès et créer le code</button></form>${fermer}`),
+  code: (c, t = 'Ton code') => (c ? boite(t, `<p class="gros" style="font-size:30px">${esc(c)}</p><p>Il sert une seule fois, dans les 7 jours. Il ne sera plus affiché.</p>${fermer}`) : boite('Code créé', `<p>Le code n’a pas pu s’afficher à cause d’une coupure. Crée-en un nouveau.</p>${fermer}`)),
   suspendre: p => boite('Suspendre ' + esc(p.nom), `<p>Elle ne recevra plus de nouvelle commande. Celles en cours continuent.</p><label>Motif, visible par l’entreprise<input id="su-motif"></label>${bouton('suspendreOk', p.id, 'Suspendre', 'go')}${fermer}`),
   refusDoc: id => boite('Refuser ce document', `<label>Motif, visible par l’entreprise<input id="rd-motif"></label>${bouton('docNonOk', id, 'Refuser', 'go')}${fermer}`),
   suivi: () => boite('Partager ta position ?', `<p>Ton responsable verra ton camion sur la carte pendant ta tournée. Les clients ne le voient pas.</p><p>Le patron et le responsable camions peuvent aussi ouvrir ton trajet. Tu vois qui l’a fait dans « Mes trajets ».</p><p>Tu l’arrêtes quand tu veux, par exemple pendant ta pause. Il s’arrête aussi seul après ton dernier arrêt, ou au bout de 10 heures. Le trajet est effacé après 60 jours.</p><p>Ta position part seulement si l’appli reste ouverte à l’écran.</p>${bouton('suiviOui', '', 'Partager ma position', 'go')}${fermer}`),
