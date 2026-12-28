@@ -39,6 +39,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
 - **Pistes :** le loueur voit les chantiers publics autour de son dépôt (démolitions, locaux, logements), classés avec la raison du rang. Il note qui il a contacté, écarte ce qui ne l'intéresse pas, et une entreprise qui refuse ne lui est plus proposée. Son suivi n'est vu d'aucun autre loueur, et l'appli n'envoie aucun message.
 - **Acheter :** le simulateur part de l'activité des 90 derniers jours et dit ce qui bloque, les bennes, les camions ou la demande. Il compare l'achat de bennes, de camions ou des deux, avec le gain par mois et le délai de remboursement. Réservé à ceux qui voient les finances. Rien n'est enregistré.
+- **Racheter une exploitation :** à partir d'un SIREN, l'appli réunit les comptes publiés, les installations classées, la parcelle et l'urbanisme, et liste ce qui peut bloquer la vente. L'export comptable du vendeur (FEC) est lu sur l'appareil, sans être envoyé : seuls les totaux sont gardés. La simulation compare trois scénarios de fusion avec l'exploitation laissée seule. Visible du patron et du responsable financier de ce loueur seulement. `REGISTRES=0` coupe la lecture des registres.
 - **Photos :** réduites sur le téléphone, sans position GPS, gardées jusqu’au retour du réseau. Elles sont stockées dans la base : 3 Mo et 20 photos par commande au plus.
 - **Aide et support :** les demandes ne sont lues que par leur auteur et la plateforme.
 - **Carte en direct :** les bennes sont placées par leur traceur, sinon à l’endroit de la pose, sinon à l’adresse exacte. Une benne qui s’éloigne de plus de 300 m sans camion en route, ou un traceur muet depuis 48 h, est signalé. Le fond vient du Plan IGN et les adresses de la Base Adresse Nationale : l’IGN reçoit le texte des adresses et la zone affichée. `GEOCODAGE=0` coupe la recherche d’adresses.
@@ -93,6 +94,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/etat.js` | Ce que chaque personne a le droit de recevoir |
 | `src/pistes.js` | Chantiers publics : chargement, zone du loueur, classement |
 | `src/achat.js`, `public/calcul-achat.js` | Simulateur d'achat : mesures de l'activité, puis calcul |
+| `src/cibles.js`, `public/calcul-rachat.js`, `public/fec.js` | Rachat : registres publics et points bloquants, simulation, lecture de l'export comptable |
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |
 

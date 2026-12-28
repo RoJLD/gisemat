@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { creeServeur, configEnv } from '../src/serveur.js';
 import { joursReservables, jourDe } from '../src/metier.js';
 import { chargeChantiers } from '../src/pistes.js';
+import { garde } from '../src/cibles.js';
 
 const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
 // Sur cet ordinateur, le mot de passe est connu de tous. En ligne, il faut en choisir un.
@@ -85,6 +86,15 @@ chargeChantiers(db, process.env.CHANTIERS ? JSON.parse(readFileSync(process.env.
   permis('housing', 'HABITAT ESSAI (FICTIF)', '69700', 'GIVORS', il_y_a(200), null, 18), permis('premises', 'ATELIERS DEMO (FICTIF)', '42000', 'SAINT-ETIENNE', il_y_a(60), null, 1500),
   permis('demolition', 'USINE MODELE (FICTIF)', '38000', 'GRENOBLE', il_y_a(20)), permis('housing', 'RESIDENCE EXEMPLE (FICTIF)', '63000', 'CLERMONT-FERRAND', il_y_a(90), null, 40),
 ].map((x, i, L) => ({ ...x, entity_id: 'demo:' + i, siren: String(L.findIndex(y => y.owner === x.owner) + 1).padStart(9, '0') })));
+
+// Une exploitation inventée, à étudier dans « Acheter ». Avec du réseau, un vrai SIREN marche aussi.
+const comptesDemo = [['2025-12-31', 1240000, 690000, 118000], ['2024-12-31', 1310000, 742000, 171000], ['2023-12-31', 1185000, 655000, 62000]].map(([cloture, ca, marge, ebe]) => ({ cloture, ca, marge, ebe, resultat: Math.round(ebe * .4), cache: false }));
+const { id: cibleDemo } = garde(db, patron, {
+  le: Date.now(), siren: '000000000', nom: 'Tri Exemple (fictif)', active: true, activite: '38.21Z', creation: '1998-04-01', effectif: '10 à 19', petite: true, etablissements: 1,
+  siege: { adresse: '1 RUE FICTIVE 38200 VIENNE', lat: 45.52, lon: 4.87 }, comptes: comptesDemo, manques: [], parcelle: { ref: 'AB 0012', m2: 8400 }, zones: [{ libelle: 'UX', long: 'Zone d’activités (fictif)', type: 'U' }],
+  sites: [{ nom: 'Tri Exemple', commune: 'Vienne', regime: 'Enregistrement', etat: 'En exploitation avec titre', seveso: 'Non Seveso', inspections: 2, derniere: { le: '2026-03-12', url: null, leRapport: null }, rubriques: [{ numero: '2716', alinea: '1', nature: 'Tri et transit de déchets non dangereux', regime: 'Enregistrement', quantite: 1200, unite: 'm3' }, { numero: '2713', alinea: '2', nature: 'Métaux et déchets de métaux', regime: 'Déclaration', quantite: 400, unite: 'm2' }] }],
+});
+fais(patron, 'noterCible', { id: cibleDemo, hypotheses: { prix: 450000, rotations: 60, economie: 40, autres: 20000, fusion: 60000 }, exercices: [], note: 'Exemple inventé : le gérant partirait à la retraite.' });
 
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });

@@ -1,5 +1,6 @@
 import { champ, option, bouton } from './vues.js';
 import { simule } from './calcul-achat.js';
+import { choixAchat } from './rachat.js';
 
 const nb = (n, d = 1) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d }), eur = n => nb(Math.round(n), 0) + '\u00a0€';
 const s = (n, mot) => `${nb(n)}\u00a0${mot}${n >= 2 ? 's' : ''}`;
@@ -51,10 +52,10 @@ export function resultatAchat(S) {
 
 export function vueAchat(S) {
   const M = S.A;
-  if (!M) return `<h1>Acheter</h1><p>${S.horsLigne ? 'Il faut du réseau pour lire ton activité.' : 'Chargement…'}</p>`;
+  if (!M) return `<h1>Acheter</h1>${choixAchat(S)}<p>${S.horsLigne ? 'Il faut du réseau pour lire ton activité.' : 'Chargement…'}</p>`;
   const T = taille(S), c = (...K) => `<div class="champs">${K.map(k => champ(S, 'ac-' + k, CHAMPS[k][0], `inputmode="${CHAMPS[k][2] ? 'numeric' : 'decimal'}"`, depart(S, k))).join('')}</div>`;
   const inconnus = ['rotations', 'rotationsVol', 'rotBenne', 'prix'].some(k => depart(S, k) === '');
-  return `<h1>Quel achat rapporte vraiment ?</h1>
+  return `<h1>Quel achat rapporte vraiment ?</h1>${choixAchat(S)}
 <section class="pile"><h2>Taille des bennes</h2><div class="choix" role="group" aria-label="Taille des bennes">${M.tailles.map(x => option('achatVol', x.vol, x.vol + '\u00a0m³', s(x.bennes, 'benne'), x === T, false, 'achatVol')).join('')}</div></section>
 <section class="pile"><h2>Ce que tu veux acheter</h2>${c('achatBennes', 'prixBenne', 'achatCamions', 'prixCamion', 'fraisCamion')}</section>
 <section class="pile"><h2>Ce que tu pourrais en faire</h2>${c('demande', 'cout')}<p class="discret">Au départ, la demande compte les commandes que tu as refusées ou confiées à un confrère. Ajoute les clients perdus au téléphone.</p></section>

@@ -5,6 +5,7 @@ import { droitsDe, ROLES } from './droits.js';
 import { voitCommande, executant } from './visible.js';
 import * as P from './positions.js';
 import { suitPistes, TYPES, RAYONS } from './pistes.js';
+import { suitCibles, litPrive } from './cibles.js';
 import * as m from './metier.js';
 
 const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
@@ -47,6 +48,8 @@ export function actions(db, comptes, bascule, positions) {
   const plateforme = x => !!x.u.plateforme;
   const ou = (...f) => x => f.some(g => g(x));
   const pisteur = x => suitPistes(x.u);
+  const acquereur = x => suitCibles(x.u);
+  const cible = (x, id) => { const c = db.un('SELECT id FROM cibles WHERE id=? AND loueur=?', String(id), x.u.organisation); if (!c) throw new Refus('Cette exploitation est introuvable.', 404); return c; };
   const piste = (x, ref) => {
     const c = db.un('SELECT ref, siren, nom FROM chantiers WHERE ref=?', String(ref));
     if (!c) throw new Refus('Ce chantier n’est plus dans la liste.', 404);
@@ -275,6 +278,10 @@ export function actions(db, comptes, bascule, positions) {
       db.fait("UPDATE besoins SET statut='rendu' WHERE commande=? AND statut='pris'", c.id);
       change(c, { statut: 'attente', confieA: null }); note(x, c, 'Rendue au confrère');
     }],
+
+    // ---- Rachat
+    noterCible: [acquereur, (x, d) => { db.change('cibles', cible(x, d.id).id, { prive: JSON.stringify(litPrive(d)) }); }],
+    effacerCible: [acquereur, (x, d) => { db.fait('DELETE FROM cibles WHERE id=?', cible(x, d.id).id); }],
 
     // ---- Tournée
     partir: [interne('camions', 2), (x, d) => {

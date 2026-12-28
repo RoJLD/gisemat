@@ -1,6 +1,7 @@
 import { chantiers, parties, distance } from './carte.js';
 import { vuePistes, dialoguesPistes } from './pistes.js';
 import { vueAchat } from './achat.js';
+import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
 import qrcode from '/vendor/qrcode.mjs';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -128,7 +129,7 @@ export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + 
 
 export const VUES = {
   pistes: vuePistes,
-  achat: vueAchat,
+  achat: S => (S.F.achatVue === 'rachat' && voitRachat(S) ? vueRachat(S) : vueAchat(S)),
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
     const fil = t => `<article class="carte"><div class="rang bords"><div><h2>${esc(t.sujet)}</h2><p class="discret">${[t.entreprise, t.loueur && 'chez ' + t.loueur, t.ref].filter(Boolean).map(esc).join(' · ')}</p></div><strong>${t.ferme ? 'Terminée' : attendNous(t) ? (nous ? 'À répondre' : 'Réponse attendue') : nous ? 'Réponse envoyée' : 'Le support a répondu'}</strong></div>
@@ -325,6 +326,7 @@ export function arretsAFaire(S) {
 export const fermer = '<button data-a="ferme">Fermer</button>', boite = (t, c) => `<div class="pile" style="gap:18px"><h2>${t}</h2>${c}</div>`;
 export const dialogues = {
   ...dialoguesPistes,
+  ...dialoguesRachat,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),
   commande(S, c) {
