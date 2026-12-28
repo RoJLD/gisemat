@@ -56,7 +56,7 @@ test('chaque rôle ne voit que ce qui le concerne', async () => {
   assert.equal((await lit(siege)).code, 403); assert.equal((await lit(A.visiteur())).code, 401);
   assert.equal((await lit(await A.entreprise('Recyclerie', 'recyclerie'))).code, 403);
   const id = await idDe(A, deux);
-  for (const [t, d] of [['fixerAbonnement', camion(1, 1, 1)], ['abonner', { id, depuis: actuel }], ['arreterAbonnement', { id }], ['choisirGrille', { par: 'benne' }], ['preparerMois', { mois: actuel }]]) for (const v of [deux, siege]) assert.equal((await v.agit(t, d)).code, 403, t);
+  for (const [t, d] of [['fixerAbonnement', camion(1, 1, 1)], ['abonner', { id, depuis: actuel }], ['arreterAbonnement', { id }], ['choisirGrille', { par: 'benne' }], ['choisirTarif', { id, par: 'benne' }], ['convenirPrix', { id, prix: 1, depuis: actuel }], ['preparerMois', { mois: actuel }]]) for (const v of [deux, siege]) assert.equal((await v.agit(t, d)).code, 403, t);
 });
 
 test('l’identité de facturation est contrôlée, et vue du loueur et de la plateforme seulement', async () => {
@@ -130,5 +130,32 @@ test('changer de grille vaut le mois suivant, sans toucher aux mois passés', as
   const r = await lit(v); assert.deepEqual([r.abonnement.par, r.abonnement.prix, r.grilles, r.grille], ['camion', 40, undefined, undefined], 'le loueur ne voit que sa grille');
   assert.deepEqual([facturation(S.db, u, {}, t).abonnement.par, facturation(S.db, u, {}, t).abonnement.prix], ['benne', 70]);
   ok(await o.agit('choisirGrille', { par: 'camion' })); assert.equal(ht(M1), 4000, 'un changement pas encore commencé s’annule');
+  await S.ferme();
+});
+
+test('un loueur peut avoir sa grille ou un prix convenu, sans rien changer aux autres', async () => {
+  const S = await lance(), o = await operateur(S), un = await S.entreprise('Loueur Un'), deux = await S.entreprise('Loueur Deux'), [a, b] = [await idDe(S, un), await idDe(S, deux)], op = S.db.un("SELECT * FROM utilisateurs WHERE id='op'");
+  for (const v of [un, deux]) { ok(await v.agit('ajouterCamion', { nom: 'Camion 1' })); ok(await v.agit('ajouterBennes', { num: 'B-1', vol: 8, nb: 4 })); }
+  ok(await o.agit('fixerAbonnement', camion(40, 80, 120))); for (const id of [a, b]) ok(await o.agit('abonner', { id, depuis: actuel }));
+  assert.equal((await o.agit('choisirTarif', { id: a, par: 'benne' })).code, 409, 'grille sans prix');
+  ok(await o.agit('fixerAbonnement', { par: 'benne', paliers: [{ max: 3, prix: 30 }], audela: 70 }));
+  const M1 = suivant(actuel, 1), M2 = suivant(actuel, 2), t = Date.parse(M2 + '-15T10:00:00Z'), ht = (id, mois) => facturation(S.db, op, { mois }, t).loueurs.find(l => l.id === id).total.ht;
+  assert.equal((await o.agit('choisirTarif', { id: a, par: 'convenu' })).code, 400);
+  ok(await o.agit('choisirTarif', { id: a, par: 'benne' }));
+  assert.deepEqual([ht(a, actuel), ht(a, M1), ht(b, M1)], [4000, 7000, 4000], 'le mois suivant, pour lui seul');
+  ok(await o.agit('choisirTarif', { id: a, par: 'camion' })); ok(await o.agit('choisirGrille', { par: 'benne' }));
+  assert.deepEqual([ht(a, M1), ht(b, M1)], [4000, 7000], 'sa grille ne suit plus la grille générale');
+  ok(await o.agit('choisirTarif', { id: a, par: 'general' })); assert.equal(ht(a, M1), 7000);
+  // Au-delà du dernier palier : le prix convenu compte dès le mois en cours.
+  for (let i = 2; i <= 11; i++) ok(await un.agit('ajouterCamion', { nom: 'Camion ' + i }));
+  assert.equal(ht(a, actuel), 0);
+  for (const x of [{ prix: -1 }, { prix: 1.5 }, { depuis: suivant(actuel, -1) }, { depuis: M2 }, { depuis: undefined }]) assert.equal((await o.agit('convenirPrix', { id: a, prix: 350, depuis: actuel, ...x })).code, 400, JSON.stringify(x));
+  ok(await o.agit('convenirPrix', { id: a, prix: 350, depuis: actuel }));
+  assert.deepEqual([ht(a, actuel), ht(a, M1), ht(b, actuel)], [35000, 35000, 4000]);
+  const r = await lit(un); assert.deepEqual([r.lignes[0].quoi, r.abonnement.par, r.abonnement.prix], ['Abonnement, prix convenu', 'convenu', 350]);
+  assert.ok(!JSON.stringify(await lit(deux)).includes('convenu'));
+  ok(await o.agit('choisirTarif', { id: a, par: 'general' })); assert.deepEqual([ht(a, actuel), ht(a, M1)], [35000, 7000]);
+  S.agit({ ...op, profils: [] }, { op: crypto.randomUUID(), type: 'preparerMois', donnees: { mois: actuel } }, t);
+  assert.throws(() => S.agit({ ...op, profils: [] }, { op: crypto.randomUUID(), type: 'convenirPrix', donnees: { id: a, prix: 1, depuis: actuel } }, t), /quel mois/, 'un mois préparé ne change plus');
   await S.ferme();
 });

@@ -28,9 +28,13 @@ const choix = db => reglage(db, 'choixGrille', '[]');
 const grilleDe = (db, mois) => choix(db).findLast(c => c.depuis <= mois)?.par ?? 'camion';
 const dernier = db => db.un('SELECT max(mois) AS m FROM moisPrepares').m;
 const compte = (db, loueur, par) => db.un(par === 'camion' ? "SELECT count(*) AS n FROM camions WHERE loueur=? AND etat='ok'" : "SELECT count(*) AS n FROM bennes WHERE prestataire=? AND etat<>'retiree'", loueur).n;
-/** Ce que la grille d'un mois donne pour ce loueur. prix null : sur devis, ou grille sans prix. */
+/** Ce qui a été choisi pour ce loueur seul : general, camion, benne ou convenu. */
+const propre = (db, loueur, mois) => db.un('SELECT par, prix FROM tarifsLoueur WHERE loueur=? AND depuis<=? ORDER BY depuis DESC LIMIT 1', loueur, mois) ?? { par: 'general' };
+/** Ce qu'un loueur paierait un mois donné. prix null : sur devis, ou grille sans prix. */
 function tarif(db, loueur, mois) {
-  const par = grilleDe(db, mois), n = compte(db, loueur, par), G = grilles(db)[par], palier = G?.paliers.find(p => n <= p.max), prix = palier ? palier.prix : G?.audela ?? null;
+  const c = propre(db, loueur, mois);
+  if (c.par === 'convenu') return { ...c, devis: false };
+  const par = c.par === 'general' ? grilleDe(db, mois) : c.par, n = compte(db, loueur, par), G = grilles(db)[par], palier = G?.paliers.find(p => n <= p.max), prix = palier ? palier.prix : G?.audela ?? null;
   return { par, n, prix, devis: !!G && prix === null };
 }
 const abonnement = (db, loueur, mois) => db.un('SELECT * FROM abonnements WHERE loueur=? AND depuis<=? AND (fin IS NULL OR fin>=?)', loueur, mois, mois);
@@ -49,7 +53,7 @@ function lignes(db, loueur, mois, suivant) {
   if (db.un('SELECT 1 FROM moisPrepares WHERE mois=?', mois))
     return db.tous('SELECT l.quoi, l.centimes, l.besoin, b.prix, b.taux, c.ref, c.peseLe FROM lignes l LEFT JOIN besoins b ON b.id=l.besoin LEFT JOIN commandes c ON c.id=b.commande WHERE l.mois=? AND l.loueur=? ORDER BY l.id', mois, loueur);
   const L = [], { par, n, prix } = tarif(db, loueur, mois);
-  if (prix && abonnement(db, loueur, mois)) L.push({ quoi: `Abonnement, ${n} ${par}${n > 1 ? 's' : ''}`, centimes: prix * 100, besoin: null });
+  if (prix && abonnement(db, loueur, mois)) L.push({ quoi: par === 'convenu' ? 'Abonnement, prix convenu' : `Abonnement, ${n} ${par}${n > 1 ? 's' : ''}`, centimes: prix * 100, besoin: null });
   const dus = db.tous(`SELECT b.id AS besoin, b.prix, b.taux, c.ref, c.peseLe FROM besoins b JOIN commandes c ON c.id=b.commande
     WHERE b.par=? AND b.statut='pris' AND b.taux>0 AND c.statut='terminee' AND NOT EXISTS (SELECT 1 FROM lignes l WHERE l.besoin=b.id) ORDER BY c.peseLe`, loueur);
   for (const b of dus) {
@@ -97,15 +101,15 @@ function vueLoueur(db, u, voulu, t) {
 
 function vuePlateforme(db, voulu, t) {
   const suivant = prochain(db, t), d = dernier(db), M = listeMois([db.un('SELECT min(mois) AS m FROM moisPrepares').m ?? suivant, suivant].sort()[0], t), actuel = moisDe(t);
-  const mois = M.includes(voulu) ? voulu : suivant < actuel && M.includes(suivant) ? suivant : M[0], C = choix(db).at(-1), change = C?.depuis > actuel ? C : null;
+  const mois = M.includes(voulu) ? voulu : suivant < actuel && M.includes(suivant) ? suivant : M[0], C = choix(db).at(-1), change = C?.depuis > actuel ? C : null, apres = plus(actuel, 1);
   const loueurs = db.tous(LOUEURS).map(o => {
-    const L = lignes(db, o.id, mois, suivant), a = db.un('SELECT depuis, fin FROM abonnements WHERE loueur=? AND (fin IS NULL OR fin>=?) ORDER BY depuis LIMIT 1', o.id, actuel);
-    return { id: o.id, nom: o.nom, identite: identite(o.facturation), lignes: montre(L), total: somme(L), n: compte(db, o.id, grilleDe(db, mois)), tarif: tarif(db, o.id, actuel), ...(change ? { ensuite: tarif(db, o.id, change.depuis) } : {}), abonnement: a ?? null,
-      devis: tarif(db, o.id, mois).devis && !!abonnement(db, o.id, mois) && etatMois(db, mois, t) !== 'prepare' };
+    const L = lignes(db, o.id, mois, suivant), a = db.un('SELECT depuis, fin FROM abonnements WHERE loueur=? AND (fin IS NULL OR fin>=?) ORDER BY depuis LIMIT 1', o.id, actuel), vu = tarif(db, o.id, mois);
+    return { id: o.id, nom: o.nom, identite: identite(o.facturation), lignes: montre(L), total: somme(L), vu, tarif: tarif(db, o.id, actuel), ensuite: tarif(db, o.id, apres), choix: propre(db, o.id, apres).par, abonnement: a ?? null,
+      devis: vu.devis && !!abonnement(db, o.id, mois) && etatMois(db, mois, t) !== 'prepare' };
   });
   return {
-    mois: M, choisi: mois, etat: etatMois(db, mois, t), tva: TVA, loueurs, emetteur: identitePlateforme(db), par: grilleDe(db, mois), grilles: grilles(db), grille: { actuelle: grilleDe(db, actuel), change, prochain: plus(actuel, 1) }, taux: tauxConfreres(db), exemples: EXEMPLES,
-    peutPreparer: mois === suivant && mois < actuel, peutRefaire: mois === d, suivant, debuts: [0, 1, 2, 3].map(i => plus(actuel, i)).filter(m => m >= suivant),
+    mois: M, choisi: mois, etat: etatMois(db, mois, t), tva: TVA, loueurs, emetteur: identitePlateforme(db), grilles: grilles(db), grille: { actuelle: grilleDe(db, actuel), change, prochain: apres }, taux: tauxConfreres(db), exemples: EXEMPLES,
+    peutPreparer: mois === suivant && mois < actuel, peutRefaire: mois === d, suivant, ouverts: [...M.filter(m => m >= suivant).reverse(), apres], debuts: [0, 1, 2, 3].map(i => plus(actuel, i)).filter(m => m >= suivant),
   };
 }
 
@@ -129,10 +133,28 @@ export function choisitGrille(db, par, t) {
   regle(db, 'choixGrille', par === grilleDe(db, actuel) ? C : [...C, { depuis: plus(actuel, 1), par }]);
 }
 
+/** La grille d'un loueur, ou celle de tous : à partir du mois suivant. */
+export function choisitTarif(db, loueur, par, t) {
+  if (par !== 'general' && !Object.hasOwn(EXEMPLES.grilles, par)) throw new Refus('Choisis une grille.');
+  if (par !== 'general' && !grilles(db)[par]) throw new Refus('Fixe d’abord les prix de cette grille.', 409);
+  const actuel = moisDe(t);
+  db.fait('DELETE FROM tarifsLoueur WHERE loueur=? AND depuis>?', loueur, actuel);
+  if (par !== propre(db, loueur, actuel).par) db.ajoute('tarifsLoueur', { loueur, depuis: plus(actuel, 1), par });
+}
+
+/** Un prix convenu peut partir d'un mois pas encore préparé : un devis est souvent signé après coup. */
+export function convientPrix(db, loueur, prix, depuis, t) {
+  montant(prix, 20000, 'le prix convenu, en euros');
+  if (typeof depuis !== 'string' || !/^\d{4}-\d{2}$/.test(depuis) || depuis < prochain(db, t) || depuis > plus(moisDe(t), 1)) throw new Refus('Choisis à partir de quel mois.');
+  db.fait('DELETE FROM tarifsLoueur WHERE loueur=? AND depuis>=?', loueur, depuis);
+  db.ajoute('tarifsLoueur', { loueur, depuis, par: 'convenu', prix });
+}
+
 export function abonne(db, loueur, depuis, t) {
   const possibles = [0, 1, 2, 3].map(i => plus(moisDe(t), i)).filter(m => m >= prochain(db, t));
   if (!possibles.includes(depuis)) throw new Refus('Choisis le premier mois.');
-  if (!grilles(db)[grilleDe(db, depuis)]) throw new Refus('Fixe d’abord le prix de l’abonnement.', 409);
+  const { prix, devis } = tarif(db, loueur, depuis);
+  if (prix === null && !devis) throw new Refus('Fixe d’abord le prix de l’abonnement.', 409);
   if (db.un('SELECT 1 FROM abonnements WHERE loueur=? AND (fin IS NULL OR fin>=?)', loueur, depuis)) throw new Refus('Cette entreprise a déjà un abonnement sur ce mois.', 409);
   db.ajoute('abonnements', { loueur, depuis });
 }
