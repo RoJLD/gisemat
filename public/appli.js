@@ -11,6 +11,8 @@ import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
 import { lisFec, decode, nomFec } from './fec.js';
 import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
+// Après vues.js, dont ce module dépend
+import * as Signature from './signature.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
@@ -65,6 +67,9 @@ async function chargeVentes() {
 async function chargeAchat() {
   try { S.A = await appel('GET', '/api/achat'); if (voitRachat(S)) { S.X = await appel('GET', '/api/cibles'); await chargeVentes(); } } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
 }
+async function chargeFacturation() {
+  try { S.B = await appel('GET', '/api/facturation?mois=' + (S.V['fa-mois'] ?? '')); } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
+}
 async function chargeProspects() {
   const lit = () => new URLSearchParams({ vue: S.F.prospects, region: S.F.region, n: S.F.prospectsN }).toString(), q = lit();
   try { const R = await appel('GET', '/api/prospects?' + q); if (q === lit()) S.R = R; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
@@ -89,6 +94,7 @@ async function recharge(discret) {
     if (S.vue === 'commander' || !S.vue) await planning();
     if (S.vue === 'pistes') await chargePistes();
     if (S.vue === 'achat') await chargeAchat();
+    if (S.vue === 'facturation') await chargeFacturation();
     if (S.vue === 'prospects') await chargeProspects();
     if (S.vue === 'historique' && !discret) await chargeHisto();
   } catch (e) {
@@ -124,7 +130,7 @@ dlg.addEventListener('close', () => { eteint?.(); eteint = null; if (attend) des
 
 const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id), chantier = ref => S.P.pistes.find(c => c.ref === ref), loueur = siren => S.R.prospects.find(c => c.siren === siren);
 const vide = (...ids) => { for (const id of ids) delete S.V[id]; };
-const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
+const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
 const verifieBenne = (num, vol) => {
   const b = S.E.bennes?.find(b => cle(b.num) === cle(num));
   if (!cle(num)) return 'Scanne ou tape le numéro de la benne.';
@@ -138,6 +144,15 @@ const lue = (v, num) => {
   const e = verifieBenne(num, vol) ?? (v[0] === 'n' && !pose && cle(num) !== cle(c.num) ? `Ce chantier a la benne ${c.num}, pas ${num}.` : null);
   if (e) { dit(e); return; }
   S.V[v] = S.E.bennes?.find(b => cle(b.num) === cle(num))?.num ?? num; vide('t-' + v); dessine(); dit('Benne ' + S.V[v] + ' lue.');
+};
+/** La signature sur place. k : vide pour ouvrir le cadre, puis « signe » ou « absent ». Renvoie ce qui part avec l'action, ou null. */
+const signe = (a, c, k, quoi) => {
+  if (!k) { ouvre(dialogues.signer(a, c, quoi, S.V['r-' + c.id] ?? '')); Signature.prepare(); return null; }
+  if (k === 'absent') return { sansSignature: true };
+  const nom = val('r-' + c.id), traits = Signature.signature();
+  if (!nom) { dit('Tape le nom de la personne qui signe.'); $('r-' + c.id)?.focus(); return null; }
+  if (!traits) { dit('Fais signer dans le cadre.'); return null; }
+  return { signature: { nom, traits } };
 };
 const taper = v => { S.V['t-' + v] ??= ''; dessine(); $('t-' + v)?.focus(); };
 const cle = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -162,7 +177,7 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     Suivi.arrete(); if (dlg.open) dlg.close();
-    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.X = S.W = S.R = S.H = S.M = S.C = S.fiche = S.trajet = S.essai = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.B = S.X = S.W = S.R = S.H = S.M = S.C = S.fiche = S.trajet = S.essai = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -251,18 +266,22 @@ const A = {
   valider: v => lue(v, val('t-' + v)),
   relire: v => { vide(v); dessine(); },
   partir: v => agit('partir', { id: v }, 'Départ vers ' + par(v).adresse, 'Le client voit que tu es en route.'),
-  async poser(v) {
+  async poser(v, k) {
     const c = par(v), num = val('n-' + v), e = verifieBenne(num, c.vol);
     if (e) { dit(e); return; }
-    if (await agit('poser', { id: v, num, receptionne: val('r-' + v), ou: Suivi.ici() }, `Pose de ${num}, ${c.adresse}`, 'Pose confirmée.')) vide('n-' + v, 'r-' + v);
+    const s = signe('poser', c, k, `Pose de la benne ${esc(num)}, ${c.vol}\u00a0m³.`);
+    if (s && await agit('poser', { id: v, num, ...s, ou: Suivi.ici() }, `Pose de ${num}, ${c.adresse}`, 'Pose confirmée.')) vide('n-' + v, 'r-' + v);
   },
-  async enlever(v) {
+  async enlever(v, k) {
     const c = par(v), num = val('n-' + v), numVide = val('x-' + v), n = S.commandes.find(x => x.echangeDe === v && x.statut === 'acceptee');
     const e = verifieBenne(num) ?? (cle(num) !== cle(c.num) ? `Ce chantier a la benne ${c.num}, pas ${num}.` : n && numVide ? verifieBenne(numVide, n.vol) : null);
     if (e) { dit(e); return; }
     if (n && !numVide) { dit('Scanne aussi la benne vide que tu poses.'); return; }
-    if (await agit('enlever', { id: v, num, ...(numVide ? { numVide, receptionne: val('r-' + v), ou: Suivi.ici() } : {}) }, `Enlèvement de ${num}, ${c.adresse}`, n ? 'Échange confirmé.' : 'Enlèvement confirmé.')) vide('n-' + v, 'x-' + v, 'r-' + v);
+    const s = signe('enlever', c, k, `Enlèvement de la benne ${esc(num)}, ${S.E.dechets[c.dechet].toLowerCase()}.${n ? ` Pose de la benne vide ${esc(numVide)}.` : ''}`);
+    if (s && await agit('enlever', { id: v, num, ...s, ...(numVide ? { numVide, ou: Suivi.ici() } : {}) }, `Enlèvement de ${num}, ${c.adresse}`, n ? 'Échange confirmé.' : 'Enlèvement confirmé.')) vide('n-' + v, 'x-' + v, 'r-' + v);
   },
+  effacerSignature: () => Signature.efface(),
+  async signature(v, k) { try { const s = await appel('GET', '/api/signature?' + new URLSearchParams({ commande: v, moment: k })); ouvre(dialogues.signature(s)); } catch (e) { dit(e.message); } },
   suivi: () => { if (!('geolocation' in navigator) || !isSecureContext) { dit('Ce navigateur ne donne pas la position. Ouvre l’appli en https.'); return; } ouvre(dialogues.suivi()); },
   async suiviOui() { if (await agit('demarrerSuivi', {}, 'Suivi')) { Suivi.demarre(S.E.moi.id, coupe); dessine(); dit('Ta position est partagée.'); } },
   async arreterSuivi(v) { Suivi.arrete(); await agit('arreterSuivi', {}, 'Arrêt du suivi', v === 'fin' ? 'Dernier arrêt du jour fait : ta position n’est plus partagée.' : 'Ta position n’est plus partagée.'); },
@@ -334,8 +353,20 @@ const A = {
   docOui: v => agit('traiterDocument', { id: v, ok: true }, 'Document', 'Document validé.'),
   docNon: v => ouvre(dialogues.refusDoc(v)),
   docNonOk: v => agit('traiterDocument', { id: v, ok: false, motif: val('rd-motif') }, 'Document', 'Document refusé.'),
-  async taux() { const t = val('taux').replace(',', '.'), n = Number(t); if (!t || !Number.isFinite(n)) { dit('Entre un pourcentage.'); return; } if (await agit('fixerCommission', { taux: n }, 'Commission', 'Taux enregistré.')) { vide('taux'); dessine(); } },
   async tauxConfreres() { const t = val('taux-c').replace(',', '.'), n = Number(t); if (!t || !Number.isFinite(n)) { dit('Entre un pourcentage.'); return; } if (await agit('fixerCommissionConfreres', { taux: n }, 'Commission', 'Taux enregistré.')) { vide('taux-c'); dessine(); } },
+  // Facturation
+  brouillon: v => { S.F.brouillon = v; dessine(); scrollTo(0, 0); },
+  preparerMois: v => agit('preparerMois', { mois: v }, 'Facturation', 'Mois préparé.'),
+  abonnement: v => ouvre(dialogues.abonnement(S, S.B.loueurs.find(l => l.id === v))),
+  abonner: v => agit('abonner', { id: v, depuis: val('ab-depuis') }, 'Abonnement', 'Abonnement démarré.'),
+  arreterAbonnement: v => agit('arreterAbonnement', { id: v }, 'Abonnement', 'Abonnement arrêté.'),
+  async fixerAbonnement() {
+    const L = ['seuil', 'petit', 'grand'].map(k => val('ab-' + k) || String(S.B.tarifs?.[k] ?? ''));
+    if (L.some(x => !/^\d+$/.test(x))) { dit('Tape les trois nombres, sans virgule.'); return; }
+    const [seuil, petit, grand] = L.map(Number);
+    if (await agit('fixerAbonnement', { seuil, petit, grand }, 'Abonnement', 'Prix enregistrés.')) { vide('ab-seuil', 'ab-petit', 'ab-grand'); dessine(); }
+  },
+  async noterFacturation() { const K = ['raison', 'siren', 'adresse', 'tva']; if (await agit('noterFacturation', Object.fromEntries(K.map(k => [k, val('fi-' + k)])), 'Facturation', 'Enregistré.')) { vide(...K.map(k => 'fi-' + k)); dessine(); } },
   async deposer(v) {
     const f = $('do-f-' + v).files[0], expire = val('do-d-' + v);
     if (!f) { dit('Choisis le fichier.'); return; }
@@ -529,6 +560,7 @@ document.addEventListener('change', async e => {
     return;
   }
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
+  if (t.id === 'fa-mois') { S.V[t.id] = t.value; t.blur(); await chargeFacturation(); dessine(); return; }
   if (['re-mois', 're-client', 'client', 'so-x'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
 });
 document.addEventListener('submit', async e => {
@@ -541,7 +573,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'f-inscription') await appel('POST', '/api/inscription', d);
     if (f.id === 'f-lien') { await appel('POST', '/api/lien/utiliser', { jeton: S.lien.jeton, mdp: d.mdp }); history.replaceState(null, '', '/'); S.lien = null; }
     if (f.id === 'f-reprise') { await appel('POST', '/api/reprise', d); dlg.close(); await recharge(); await A.creerCode(); return; }
-    S.V = {}; S.P = null; S.R = null; S.A = S.X = S.W = null; S.F.cible = ''; S.vue = ''; await recharge();
+    S.V = {}; S.P = null; S.R = null; S.A = S.B = S.X = S.W = null; S.F.cible = S.F.brouillon = ''; S.vue = ''; await recharge();
   } catch (x) { b.disabled = false; dit(x.message); }
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (attend && !occupe()) dessine(); }, 200));
