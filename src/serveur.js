@@ -13,6 +13,7 @@ import { creeBascule } from './bascule.js';
 import { creeDocuments } from './documents.js';
 import { creeHistorique, onglets } from './historique.js';
 import { creePhotos } from './photos.js';
+import { creeSignatures } from './signatures.js';
 import { creePositions, arrete } from './positions.js';
 import { geocodeur, GEOCODEUR } from './lieux.js';
 import { pistes } from './pistes.js';
@@ -20,6 +21,7 @@ import { ventes } from './ventes.js';
 import { marche, creePhotosLots } from './marche.js';
 import { mesures } from './achat.js';
 import { cibles, creeCibles } from './cibles.js';
+import { facturation } from './facturation.js';
 import { prospects } from './prospects.js';
 import { sauvegarde } from './sauvegarde.js';
 import { Refus } from './refus.js';
@@ -36,7 +38,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const TYPES_JSON = 'application/json; charset=utf-8';
 const ENTETES = {
   'content-security-policy': "default-src 'self'; img-src 'self' data: https://data.geopf.fr; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
-  'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(self), microphone=(), geolocation=(self)',
+  'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'permissions-policy': 'camera=(self), microphone=(), geolocation=(self)',
 };
 
 /** Les fichiers sont chargés une fois : seules ces adresses existent. */
@@ -66,7 +68,7 @@ async function corps(req, max = 65536) {
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), I = identites(db), C = creeComptes(db, config, I), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), L = creePhotosLots(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T, I), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), I = identites(db), C = creeComptes(db, config, I), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), G = creeSignatures(db), L = creePhotosLots(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T, I), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
@@ -83,6 +85,7 @@ export function creeServeur(config) {
     'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
     'GET /api/pistes': (req, url) => ({ corps: pistes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n') }) }),
     'GET /api/achat': req => ({ corps: mesures(db, connecte(req)) }),
+    'GET /api/facturation': (req, url) => ({ corps: facturation(db, connecte(req), { mois: url.searchParams.get('mois') }) }),
     'GET /api/ventes': (req, url) => ({ corps: ventes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n'), rayon: url.searchParams.get('rayon') }) }),
     'GET /api/marche': (req, url) => ({ corps: marche(db, connecte(req), { vue: url.searchParams.get('vue'), quoi: url.searchParams.get('quoi') }) }),
     'POST /api/photo-lot': async (req, url) => { connecte(req); const c = await octets(req, 3 * 1024 * 1024); return { corps: L.depose(connecte(req), url.searchParams.get('id'), c) }; },
@@ -106,6 +109,7 @@ export function creeServeur(config) {
     'GET /api/document': (req, url) => ({ fichier: D.lit(connecte(req), url.searchParams.get('id')) }),
     'POST /api/photo': async (req, url) => { const u = connecte(req); return { corps: P.depose(u, url.searchParams, await octets(req, 3 * 1024 * 1024)) }; },
     'GET /api/photo': (req, url) => ({ fichier: P.lit(connecte(req), url.searchParams.get('id')) }),
+    'GET /api/signature': (req, url) => ({ corps: G.lit(connecte(req), url.searchParams.get('commande'), url.searchParams.get('moment')) }),
     'POST /api/inscription': async (req, _, ip) => ouvre(await C.inscrit(await corps(req), ip)),
     'POST /api/connexion': async (req, _, ip) => ouvre(await C.connecte(await corps(req), ip)),
     'POST /api/lien': async (req, _, ip) => ({ corps: C.litLien(await corps(req), ip) }),
