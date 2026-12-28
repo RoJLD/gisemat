@@ -1,6 +1,6 @@
 {
   "name": "__NOM__", "short_name": "__NOM__", "lang": "fr", "start_url": "/", "display": "standalone",
-  "background_color": "#ffffff", "theme_color": "#16211F",
+  "background_color": "#ffffff", "theme_color": "__BARRE__",
   "icons": [
     { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icone-512.png", "sizes": "512x512", "type": "image/png" }
