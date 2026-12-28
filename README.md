@@ -33,6 +33,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est calculée, pas encore facturée.
 - **Commandes :** pas de passage le week-end ni les 11 jours fériés nationaux, dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **Corrections :** adresse, contact, taille, déchet, prix, numéro de benne et date de pose se corrigent, et une pose confirmée par erreur s'annule. L'ancienne valeur, l'auteur et la date restent dans l'historique, et la base refuse de les modifier. C'est vrai aussi pour un bon de pesée. Le client voit les corrections de sa commande, le chef de chantier sans les prix.
+- **Clients :** chaque client a sa fiche chez son loueur, avec nom légal, SIRET, TVA, adresse et e-mail de facturation, délai de paiement et prix négociés. Un prix laissé vide suit la grille. Les prix négociés sont lus par le loueur et par le siège du client, jamais par un chef de chantier ni par un confrère. Chaque changement garde l'ancienne valeur, l'auteur et la date.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
@@ -101,6 +102,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 |---|---|
 | `src/metier.js` | Règles du métier : dates, bennes disponibles, prix |
 | `src/actions.js` | Toutes les actions, avec le droit demandé pour chacune |
+| `src/clients.js`, `public/clients.js` | Fiche client et prix négociés |
 | `src/corrections.js` | Trace des corrections : ancienne valeur, auteur, date |
 | `src/etat.js` | Ce que chaque personne a le droit de recevoir |
 | `src/pistes.js` | Chantiers publics : chargement, zone du loueur, classement |

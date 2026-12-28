@@ -1,5 +1,5 @@
 import { droitsDe, ROLES } from './droits.js';
-import { planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
+import { grilleDe, planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
 import { identites } from './identite.js';
@@ -7,9 +7,9 @@ import { lieu } from './lieux.js';
 import { ouEst, suitBenne, camions, voitCamions, suiviDe, camionDe } from './positions.js';
 import * as m from './metier.js';
 
-const PRIX = ['prix', 'locJour', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
+const PRIX = ['prix', 'locJour', 'tonnesIncluses', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
 const BASE = ['id', 'ref', 'statut', 'dechet', 'vol', 'adresse', 'cree'];
-const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'prio', 'echangeDe', 'joursInclus', 'tonnesIncluses', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
+const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'prio', 'echangeDe', 'joursInclus', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
 const PESEE = ['plein', 'vide', 'pleinPar', 'videPar', 'net', 'constate', 'peseLe'];
 const garde = (c, ...listes) => Object.fromEntries(listes.flat().map(k => [k, c[k]]));
 
@@ -53,9 +53,9 @@ export function montre(c, v, { db, problemes, photos }, d, t) {
 
 function vueChantier(db, u, d, t) {
   const { commandes, details } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation, t);
-  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, ...o }) => {
-    const g = reglagesDe(db, o.id);
-    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g } : {}) };
+  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu, k.id AS fiche, k.tarifs FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, fiche, tarifs, ...o }) => {
+    const g = grilleDe(db, fiche);
+    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g, negocie: tarifs !== '{}' } : {}) };
   });
   // Le chantier connaît son loueur, pas le numéro de sa fiche chez lui.
   const L = commandes.flatMap(c => { const v = vueDe(u, c, d); if (!v) return []; const { client, ...o } = montre(c, v, details, d, t); return [{ ...o, loueur: c.prestataire }]; });
@@ -92,7 +92,8 @@ function vueLoueur(db, u, d, t) {
     r.arretsFaits = enleves.size + T.filter(c => le(c.poseLe) && !enleves.has(c.echangeDe)).length;
   }
   // gere : ce loueur gère encore les accès de ce client.
-  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org);
+  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, k.facturation, k.tarifs, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org)
+    .map(({ facturation, tarifs, ...k }) => ({ ...k, ...(d.commandes || d.finances ? { facturation: JSON.parse(facturation) } : {}), ...(d.prix ? { tarifs: JSON.parse(tarifs) } : {}) }));
   if (d.commandes) r.sms = db.tous('SELECT s.id, s.texte, s.vers, s.statut, s.cree, c.ref FROM sms s JOIN commandes c ON c.id=s.commande WHERE s.prestataire=? ORDER BY s.id DESC LIMIT 50', org);
   if (d.commandes) {
     r.confreres = db.tous('SELECT o.id, o.nom FROM confreres k JOIN organisations o ON o.id=k.confrere WHERE k.loueur=? ORDER BY o.nom COLLATE NOCASE', org);

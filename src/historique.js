@@ -3,6 +3,7 @@ import { COMMANDE, vueDe, executant } from './visible.js';
 import { distance, lieu, norme } from './lieux.js';
 import { montre } from './etat.js';
 import { Refus } from './refus.js';
+import { voitClients } from './clients.js';
 import { lues } from './corrections.js';
 import * as m from './metier.js';
 
@@ -121,6 +122,13 @@ function lieuxDe(db, c) {
 }
 
 const FICHES = {
+  /** Qui a changé la fiche d'un client, et quelle était l'ancienne valeur. Les prix ne se lisent qu'avec le droit aux prix. */
+  client(db, u, d, id) {
+    if (!voitClients(u)) throw new Refus('Tu n’as pas le droit de voir cette fiche.', 403);
+    if (!db.un('SELECT 1 FROM clients WHERE id=? AND prestataire=?', id, u.organisation)) throw introuvable('Ce client');
+    const quoi = ['Client renommé', 'Fiche client changée', ...(d.prix ? ['Prix négociés changés'] : [])];
+    return { type: 'client', id, changements: db.tous('SELECT quoi, detail, par, le FROM journal WHERE objet=? AND organisation=? ORDER BY le DESC, id DESC LIMIT 100', id, u.organisation).filter(j => quoi.includes(j.quoi)) };
+  },
   commande(db, u, d, id, t) {
     const c = db.un(COMMANDE + ' WHERE c.id=?', id), o = c && montree(db, u, d, c, t);
     if (!o) throw introuvable('Cette commande');

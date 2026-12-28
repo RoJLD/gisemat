@@ -283,6 +283,11 @@ CREATE TABLE corrections (
 CREATE INDEX correctionsParCommande ON corrections(commande);
 CREATE TRIGGER correctionsFigees BEFORE UPDATE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne se modifie pas.'); END;
 CREATE TRIGGER correctionsGardees BEFORE DELETE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne s''efface pas.'); END;
+`, `
+-- La fiche d'un client chez son loueur, en JSON. facturation : raison, siret, siren, adresse, tva, email, contact, tel, delai (jours).
+-- tarifs : seulement les prix négociés, le reste suit la grille du loueur. Ni le chef de chantier ni un confrère ne les lisent.
+ALTER TABLE clients ADD COLUMN facturation TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE clients ADD COLUMN tarifs TEXT NOT NULL DEFAULT '{}';
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

@@ -6,6 +6,7 @@ import * as Suivi from './suivi.js';
 import { scanne } from './scan.js';
 import { resultatAchat, champsAchat } from './achat.js';
 import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
+import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
 import { lisFec, decode, nomFec } from './fec.js';
 import { VUES, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
@@ -67,6 +68,7 @@ async function chargeProspects() {
   const lit = () => new URLSearchParams({ vue: S.F.prospects, region: S.F.region, n: S.F.prospectsN }).toString(), q = lit();
   try { const R = await appel('GET', '/api/prospects?' + q); if (q === lit()) S.R = R; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
 }
+async function chargeClient() { const id = S.F.client; try { const r = await appel('GET', '/api/fiche?type=client&id=' + encodeURIComponent(id)); if (id === S.F.client) S.C = r; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); } }
 /** L'historique se lit avec du réseau : il n'est jamais gardé sur le téléphone. S.F.pile : les fiches ouvertes, la dernière est affichée. */
 async function chargeHisto() {
   const T = S.E.historique, type = T.includes(S.F.histo) ? S.F.histo : T[0], p = S.F.pile.at(-1), q = new URLSearchParams(p ? { type: p.type, id: p.id } : { type, q: S.V['hi-q'] ?? '', n: S.F.histoN });
@@ -121,7 +123,7 @@ dlg.addEventListener('close', () => { eteint?.(); eteint = null; if (attend) des
 
 const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id), chantier = ref => S.P.pistes.find(c => c.ref === ref), loueur = siren => S.R.prospects.find(c => c.siren === siren);
 const vide = (...ids) => { for (const id of ids) delete S.V[id]; };
-const va = v => { S.vue = v; S.menu = false; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
+const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
 const verifieBenne = (num, vol) => {
   const b = S.E.bennes?.find(b => cle(b.num) === cle(num));
   if (!cle(num)) return 'Scanne ou tape le numéro de la benne.';
@@ -159,7 +161,7 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     Suivi.arrete(); if (dlg.open) dlg.close();
-    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.X = S.W = S.R = S.H = S.M = S.fiche = S.trajet = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.X = S.W = S.R = S.H = S.M = S.C = S.fiche = S.trajet = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -319,6 +321,15 @@ const A = {
     return copieTable([['Bon', 'Date', 'Adresse', 'Benne', 'Déchet', 'Plein kg', 'Vide kg', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), c.adresse, c.num, d[c.constate], c.plein, c.vide, c.net, ...(prix ? [c.total ?? ''] : [])])]);
   },
 
+  // Clients
+  async ouvreClient(v) { S.F.client = v; S.C = null; dessine(); scrollTo(0, 0); if (v) { await chargeClient(); dessine(); } },
+  async enregistrerClient(v) {
+    const c = S.E.clients.find(x => x.id === v), d = changements(S, c, id => $(id)?.value.trim());
+    if (typeof d === 'string') { dit(d); return; }
+    if (!await agit('modifierClient', d, 'Fiche client', 'Fiche enregistrée. Les commandes déjà passées gardent leur prix.')) return;
+    for (const k of Object.keys({ nom: 1, ...d.facturation, ...d.tarifs })) vide(cleChamp(c, k));
+    await chargeClient(); dessine();
+  },
   // Historique
   async histo(v) { S.F.histo = v; S.F.histoN = 30; vide('hi-q'); dessine(); await chargeHisto(); dessine(); },
   async histoPlus() { S.F.histoN += 60; await chargeHisto(); dessine(); },
@@ -483,7 +494,7 @@ document.addEventListener('change', async e => {
     return;
   }
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
-  if (['re-mois', 're-client'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+  if (['re-mois', 're-client', 'client'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
