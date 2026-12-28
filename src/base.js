@@ -274,6 +274,12 @@ CREATE TABLE verifications (
   utilisateur TEXT PRIMARY KEY REFERENCES utilisateurs(id), organisation TEXT NOT NULL REFERENCES organisations(id), siren TEXT NOT NULL,
   statut TEXT NOT NULL DEFAULT 'attente' CHECK (statut IN ('attente','code','refuse')), hash TEXT, expire INTEGER, contact TEXT, motif TEXT, le INTEGER NOT NULL
 ) STRICT;
+`, `
+-- Signature sur l'écran du chauffeur. traits : les tracés, en JSON. On n'en change jamais une.
+CREATE TABLE signatures (
+  commande TEXT NOT NULL REFERENCES commandes(id), moment TEXT NOT NULL CHECK (moment IN ('Pose','Enlèvement')), nom TEXT NOT NULL, traits TEXT NOT NULL,
+  par TEXT NOT NULL, le INTEGER NOT NULL, PRIMARY KEY (commande, moment)
+) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

@@ -39,12 +39,14 @@ function lit(db, ou, id, t) {
   const problemes = Map.groupBy(db.tous(`SELECT p.* FROM problemes p JOIN commandes c ON c.id=p.commande WHERE ${ou} AND p.regle=0 ORDER BY p.id`, id), x => x.commande);
   const commandes = [...tout("NOT IN ('terminee','refusee','annulee')"), ...db.tous(`${COMMANDE} WHERE ${ou} AND c.closLe>=? ORDER BY c.cree DESC`, id, m.archivesAvant(t))];
   const photos = Map.groupBy(db.tous(`SELECT f.id, f.commande, f.moment, f.le FROM photos f JOIN commandes c ON c.id=f.commande WHERE ${ou} ORDER BY f.le`, id), x => x.commande);
-  return { commandes, details: { db, problemes, photos } };
+  const signatures = Map.groupBy(db.tous(`SELECT s.commande, s.moment, s.nom, s.le FROM signatures s JOIN commandes c ON c.id=s.commande WHERE ${ou} ORDER BY s.le`, id), x => x.commande);
+  return { commandes, details: { db, problemes, photos, signatures } };
 }
-export function montre(c, v, { db, problemes, photos }, d, t) {
+export function montre(c, v, { db, problemes, photos, signatures }, d, t) {
   const o = garde(c, ['num'], BASE, v.suivi ? SUIVI : [], v.pesee ? PESEE : [], d.prix ? PRIX : []);
   o.photos = photos.get(c.id) ?? [];
   if (v.suivi && !['terminee', 'refusee', 'annulee'].includes(c.statut)) o.ou = ouEst(db, c).ou;
+  if (v.suivi) o.signatures = (signatures.get(c.id) ?? []).map(({ commande, ...s }) => s);
   if (v.suivi) o.problemes = (problemes.get(c.id) ?? []).map(x => ({ type: x.type, note: x.note, le: x.le }));
   if (d.prix) o.total = m.total(c) + (c.statut === 'posee' ? m.locationDue(c, t) : 0);
   if (c.statut === 'posee') o.reste = c.joursInclus - m.ecart(m.jourDe(c.poseLe), m.jourDe(t));

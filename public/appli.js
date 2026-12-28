@@ -8,6 +8,8 @@ import { resultatAchat, champsAchat } from './achat.js';
 import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
 import { lisFec, decode, nomFec } from './fec.js';
 import { VUES, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
+// Après vues.js, dont ce module dépend
+import * as Signature from './signature.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
@@ -135,6 +137,15 @@ const lue = (v, num) => {
   if (e) { dit(e); return; }
   S.V[v] = S.E.bennes?.find(b => cle(b.num) === cle(num))?.num ?? num; vide('t-' + v); dessine(); dit('Benne ' + S.V[v] + ' lue.');
 };
+/** La signature sur place. k : vide pour ouvrir le cadre, puis « signe » ou « absent ». Renvoie ce qui part avec l'action, ou null. */
+const signe = (a, c, k, quoi) => {
+  if (!k) { ouvre(dialogues.signer(a, c, quoi, S.V['r-' + c.id] ?? '')); Signature.prepare(); return null; }
+  if (k === 'absent') return { sansSignature: true };
+  const nom = val('r-' + c.id), traits = Signature.signature();
+  if (!nom) { dit('Tape le nom de la personne qui signe.'); $('r-' + c.id)?.focus(); return null; }
+  if (!traits) { dit('Fais signer dans le cadre.'); return null; }
+  return { signature: { nom, traits } };
+};
 const taper = v => { S.V['t-' + v] ??= ''; dessine(); $('t-' + v)?.focus(); };
 const cle = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const passage = () => { const [jour, i] = (val('d-date') || '|').split('|'); return { jour, creneau: Number(i) }; };
@@ -228,18 +239,22 @@ const A = {
   valider: v => lue(v, val('t-' + v)),
   relire: v => { vide(v); dessine(); },
   partir: v => agit('partir', { id: v }, 'Départ vers ' + par(v).adresse, 'Le client voit que tu es en route.'),
-  async poser(v) {
+  async poser(v, k) {
     const c = par(v), num = val('n-' + v), e = verifieBenne(num, c.vol);
     if (e) { dit(e); return; }
-    if (await agit('poser', { id: v, num, receptionne: val('r-' + v), ou: Suivi.ici() }, `Pose de ${num}, ${c.adresse}`, 'Pose confirmée.')) vide('n-' + v, 'r-' + v);
+    const s = signe('poser', c, k, `Pose de la benne ${esc(num)}, ${c.vol}\u00a0m³.`);
+    if (s && await agit('poser', { id: v, num, ...s, ou: Suivi.ici() }, `Pose de ${num}, ${c.adresse}`, 'Pose confirmée.')) vide('n-' + v, 'r-' + v);
   },
-  async enlever(v) {
+  async enlever(v, k) {
     const c = par(v), num = val('n-' + v), numVide = val('x-' + v), n = S.commandes.find(x => x.echangeDe === v && x.statut === 'acceptee');
     const e = verifieBenne(num) ?? (cle(num) !== cle(c.num) ? `Ce chantier a la benne ${c.num}, pas ${num}.` : n && numVide ? verifieBenne(numVide, n.vol) : null);
     if (e) { dit(e); return; }
     if (n && !numVide) { dit('Scanne aussi la benne vide que tu poses.'); return; }
-    if (await agit('enlever', { id: v, num, ...(numVide ? { numVide, receptionne: val('r-' + v), ou: Suivi.ici() } : {}) }, `Enlèvement de ${num}, ${c.adresse}`, n ? 'Échange confirmé.' : 'Enlèvement confirmé.')) vide('n-' + v, 'x-' + v, 'r-' + v);
+    const s = signe('enlever', c, k, `Enlèvement de la benne ${esc(num)}, ${S.E.dechets[c.dechet].toLowerCase()}.${n ? ` Pose de la benne vide ${esc(numVide)}.` : ''}`);
+    if (s && await agit('enlever', { id: v, num, ...s, ...(numVide ? { numVide, ou: Suivi.ici() } : {}) }, `Enlèvement de ${num}, ${c.adresse}`, n ? 'Échange confirmé.' : 'Enlèvement confirmé.')) vide('n-' + v, 'x-' + v, 'r-' + v);
   },
+  effacerSignature: () => Signature.efface(),
+  async signature(v, k) { try { const s = await appel('GET', '/api/signature?' + new URLSearchParams({ commande: v, moment: k })); ouvre(dialogues.signature(s)); } catch (e) { dit(e.message); } },
   suivi: () => { if (!('geolocation' in navigator) || !isSecureContext) { dit('Ce navigateur ne donne pas la position. Ouvre l’appli en https.'); return; } ouvre(dialogues.suivi()); },
   async suiviOui() { if (await agit('demarrerSuivi', {}, 'Suivi')) { Suivi.demarre(S.E.moi.id, coupe); dessine(); dit('Ta position est partagée.'); } },
   async arreterSuivi(v) { Suivi.arrete(); await agit('arreterSuivi', {}, 'Arrêt du suivi', v === 'fin' ? 'Dernier arrêt du jour fait : ta position n’est plus partagée.' : 'Ta position n’est plus partagée.'); },
