@@ -11,7 +11,7 @@ import { VUES, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuver
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
-const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, R: null, W: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
+const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, X: null, W: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
 const CLE_ETAT = 'uw-etat-5';
 let minuteur, eteint = null, attend = false;
@@ -60,7 +60,7 @@ async function chargeVentes() {
 }
 /** L'activité mesurée pour l'écran « Acheter ». Elle n'est pas gardée sur le téléphone. */
 async function chargeAchat() {
-  try { S.A = await appel('GET', '/api/achat'); if (voitRachat(S)) { S.R = await appel('GET', '/api/cibles'); await chargeVentes(); } } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
+  try { S.A = await appel('GET', '/api/achat'); if (voitRachat(S)) { S.X = await appel('GET', '/api/cibles'); await chargeVentes(); } } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
 }
 /** L'historique se lit avec du réseau : il n'est jamais gardé sur le téléphone. S.F.pile : les fiches ouvertes, la dernière est affichée. */
 async function chargeHisto() {
@@ -153,7 +153,7 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     Suivi.arrete(); if (dlg.open) dlg.close();
-    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.R = S.W = S.H = S.M = S.fiche = S.trajet = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.X = S.W = S.H = S.M = S.fiche = S.trajet = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -342,12 +342,12 @@ const A = {
   },
   async cibleChercher() { const n = val('ra-siren').replace(/\D/g, ''); if (n.length !== 9) { dit('Le SIREN a 9 chiffres.'); return; } vide(...champsRachat); if (await A.cibleRelire(n)) { vide('ra-siren'); scrollTo(0, 0); } },
   cibleGarder(v, exercices) {
-    const c = S.R.cibles.find(x => x.id === v), h = hypotheses(S);
+    const c = S.X.cibles.find(x => x.id === v), h = hypotheses(S);
     if (!h) { dit('Un chiffre de la simulation est illisible.'); return null; }
     return agit('noterCible', { id: v, hypotheses: h, exercices: exercices ?? c.prive.exercices ?? [], note: val('ra-note') || (S.V['ra-note'] === undefined ? c.prive.note ?? '' : '') }, 'Simulation', 'Enregistré.');
   },
   cibleSansFec: () => majExercices([]),
-  cibleEffacer: v => ouvre(dialogues.effacerCible(S.R.cibles.find(x => x.id === v))),
+  cibleEffacer: v => ouvre(dialogues.effacerCible(S.X.cibles.find(x => x.id === v))),
   async cibleEffacerOui(v) { if (await agit('effacerCible', { id: v }, 'Effacer', 'Exploitation effacée.')) { S.F.cible = ''; vide(...champsRachat); dessine(); } },
 
   // Ventes à surveiller
@@ -369,7 +369,7 @@ const A = {
     const x = S.W.ventes.find(x => x.ref === v), id = await A.cibleRelire(x.siren);
     if (!id) return;
     S.F.achatVue = 'rachat'; vide(...champsRachat);
-    if (x.prix && S.R.cibles.find(c => c.id === id).prive.hypotheses?.prix === undefined) S.V['ra-prix'] = String(x.prix);
+    if (x.prix && S.X.cibles.find(c => c.id === id).prive.hypotheses?.prix === undefined) S.V['ra-prix'] = String(x.prix);
     dessine(); scrollTo(0, 0);
   },
 
@@ -402,12 +402,12 @@ const A = {
 
 /** L'EBE et la marge repartent des nouveaux chiffres, le reste de la simulation ne bouge pas. */
 async function majExercices(L) {
-  const c = S.R.cibles.find(x => x.id === S.F.cible), h = hypotheses(S);
+  const c = S.X.cibles.find(x => x.id === S.F.cible), h = hypotheses(S);
   if (!h) { dit('Un chiffre de la simulation est illisible.'); return; }
   if (await agit('noterCible', { id: c.id, hypotheses: { ...h, ebe: null, marge: null }, exercices: L, note: S.V['ra-note'] ?? c.prive.note ?? '' }, 'Chiffres du vendeur')) { vide('ra-ebe', 'ra-marge'); dessine(); }
 }
 async function importeFec(fichiers) {
-  const c = S.R.cibles.find(x => x.id === S.F.cible), M = new Map((c.prive.exercices ?? []).map(x => [x.cloture, x]));
+  const c = S.X.cibles.find(x => x.id === S.F.cible), M = new Map((c.prive.exercices ?? []).map(x => [x.cloture, x]));
   for (const f of fichiers) {
     if (f.size > 200 * 1024 * 1024) throw new Error(`${f.name} dépasse 200 Mo.`);
     const n = nomFec(f.name);
@@ -453,7 +453,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'f-inscription') await appel('POST', '/api/inscription', d);
     if (f.id === 'f-lien') { await appel('POST', '/api/lien/utiliser', { jeton: S.lien.jeton, mdp: d.mdp }); history.replaceState(null, '', '/'); S.lien = null; }
     if (f.id === 'f-reprise') { await appel('POST', '/api/reprise', d); dlg.close(); await recharge(); await A.creerCode(); return; }
-    S.V = {}; S.P = null; S.A = null; S.R = S.W = null; S.F.cible = ''; S.vue = ''; await recharge();
+    S.V = {}; S.P = null; S.A = null; S.X = S.W = null; S.F.cible = ''; S.vue = ''; await recharge();
   } catch (x) { b.disabled = false; dit(x.message); }
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (attend && !occupe()) dessine(); }, 200));
