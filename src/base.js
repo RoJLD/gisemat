@@ -198,6 +198,14 @@ CREATE TABLE pistes (
 CREATE INDEX pistesParChantier ON pistes(chantier);
 -- Liste d'opposition : une entreprise qui refuse n'est plus proposée à ce loueur, quel que soit le chantier.
 CREATE TABLE refus (loueur TEXT NOT NULL REFERENCES organisations(id), siren TEXT NOT NULL, nom TEXT NOT NULL, le INTEGER NOT NULL, PRIMARY KEY (loueur, siren)) STRICT;
+`, `
+-- Loueurs à qui proposer l'appli : vus de la plateforme seulement. faits : ce que disent les listes publiques et leur site.
+CREATE TABLE prospects (
+  siren TEXT PRIMARY KEY, nom TEXT NOT NULL, cp TEXT NOT NULL, ville TEXT NOT NULL, faits TEXT NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'contacter' CHECK (statut IN ('contacter','contactee','sans_interet')), note TEXT NOT NULL DEFAULT '', le INTEGER, maj INTEGER NOT NULL
+) STRICT;
+-- Liste d'opposition : on ne garde que de quoi reconnaître l'entreprise.
+CREATE TABLE prospectsRefus (siren TEXT PRIMARY KEY, nom TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

@@ -46,6 +46,7 @@ export function actions(db, comptes, bascule, positions) {
   const gereAcces = x => x.droits.equipe >= 3;
   const plateforme = x => !!x.u.plateforme;
   const ou = (...f) => x => f.some(g => g(x));
+  const prospect = siren => { const p = db.un('SELECT * FROM prospects WHERE siren=?', String(siren)); if (!p) throw new Refus('Ce loueur n’est plus dans la liste.', 404); return p; };
   const pisteur = x => suitPistes(x.u);
   const piste = (x, ref) => {
     const c = db.un('SELECT ref, siren, nom FROM chantiers WHERE ref=?', String(ref));
@@ -488,6 +489,17 @@ export function actions(db, comptes, bascule, positions) {
       db.fait('DELETE FROM pistes WHERE loueur=? AND chantier IN (SELECT ref FROM chantiers WHERE siren=?)', x.u.organisation, c.siren);
     }],
     leverRefus: [pisteur, (x, d) => { if (!db.fait('DELETE FROM refus WHERE loueur=? AND siren=?', x.u.organisation, String(d.siren)).changes) throw new Refus('Ce refus est introuvable.', 404); }],
+
+    // ---- Loueurs à démarcher : la plateforme seulement. Rien n'est envoyé.
+    suivreProspect: [plateforme, (x, d) => {
+      const p = prospect(d.siren), statut = parmi(d.statut, ['contacter', 'contactee', 'sans_interet'], 'le suivi');
+      db.fait('UPDATE prospects SET statut=?, note=?, le=? WHERE siren=?', statut, statut === 'contacter' ? '' : libre(d.note, 500), statut === 'contacter' ? null : p.statut === statut ? p.le : x.t, p.siren);
+    }],
+    refusProspect: [plateforme, (x, d) => {
+      const p = prospect(d.siren);
+      db.ajoute('prospectsRefus', { siren: p.siren, nom: p.nom, le: x.t }); db.fait('DELETE FROM prospects WHERE siren=?', p.siren);
+    }],
+    leverRefusProspect: [plateforme, (x, d) => { if (!db.fait('DELETE FROM prospectsRefus WHERE siren=?', String(d.siren)).changes) throw new Refus('Ce refus est introuvable.', 404); }],
 
     // ---- Support : la personne et la plateforme, personne d'autre
     ouvrirTicket: [x => !x.u.plateforme, (x, d) => {

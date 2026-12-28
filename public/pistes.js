@@ -1,10 +1,10 @@
 import { esc, bouton, option, boite, fermer, champ } from './vues.js';
 
-const VUES = [['contacter', 'À contacter'], ['contactees', 'Contactées'], ['ecartees', 'Écartées']];
-const jour = j => new Date(typeof j === 'number' ? j : j + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-const nb = n => Number(n).toLocaleString('fr-FR');
+export const VUES = [['contacter', 'À contacter'], ['contactees', 'Contactées'], ['ecartees', 'Écartées']];
+export const jour = j => new Date(typeof j === 'number' ? j : j + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+export const nb = n => Number(n).toLocaleString('fr-FR');
 const taille = c => (!c.taille ? '' : c.type === 'logements' ? `, ${nb(c.taille)} logement${c.taille > 1 ? 's' : ''}` : c.type === 'locaux' ? `, ${nb(c.taille)}\u00a0m²` : '');
-const fiche = siren => `<a href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(siren)}" target="_blank" rel="noopener noreferrer">Fiche publique de l’entreprise</a>`;
+export const fiche = siren => `<a href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(siren)}" target="_blank" rel="noopener noreferrer">Fiche publique de l’entreprise</a>`;
 
 function piste(S, c) {
   const P = S.P, gestes = { contacter: bouton('pisteContactee', c.ref, 'Je l’ai contactée', 'fort') + bouton('pisteSansInteret', c.ref, 'Sans intérêt'), contactees: bouton('pisteContactee', c.ref, 'Modifier la note') + bouton('pisteRemettre', c.ref, 'Remettre à contacter'), ecartees: bouton('pisteRemettre', c.ref, 'Remettre à contacter') }[P.vue];

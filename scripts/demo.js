@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { creeServeur, configEnv } from '../src/serveur.js';
 import { joursReservables, jourDe } from '../src/metier.js';
 import { chargeChantiers } from '../src/pistes.js';
+import { chargeProspects } from '../src/prospects.js';
 
 const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
 // Sur cet ordinateur, le mot de passe est connu de tous. En ligne, il faut en choisir un.
@@ -79,6 +80,14 @@ chargeChantiers(db, process.env.CHANTIERS ? JSON.parse(readFileSync(process.env.
   permis('housing', 'HABITAT ESSAI (FICTIF)', '69700', 'GIVORS', il_y_a(200), null, 18), permis('premises', 'ATELIERS DEMO (FICTIF)', '42000', 'SAINT-ETIENNE', il_y_a(60), null, 1500),
   permis('demolition', 'USINE MODELE (FICTIF)', '38000', 'GRENOBLE', il_y_a(20)), permis('housing', 'RESIDENCE EXEMPLE (FICTIF)', '63000', 'CLERMONT-FERRAND', il_y_a(90), null, 40),
 ].map((x, i, L) => ({ ...x, entity_id: 'demo:' + i, siren: String(L.findIndex(y => y.owner === x.owner) + 1).padStart(9, '0') })));
+
+// Des loueurs inventés, à qui la plateforme proposerait l'appli. PROSPECTS=liste.csv,sites.csv charge de vraies listes à la place.
+for (const texte of process.env.PROSPECTS ? process.env.PROSPECTS.split(',').map(f => readFileSync(f, 'utf8')) : [`siren,nom,cp,ville,camions_max,categorie_insee,dirigeant_societe,installations_ademe,lecture,loue_des_bennes,nombre_de_bennes,outil_en_ligne,telephone,email_generique
+000000101,BENNES EXEMPLE (FICTIF),69400,VILLEFRANCHE-SUR-SAONE,14,PME,,Tri,site lu,oui,120,non mentionné,04 00 00 00 01,contact@exemple.test
+000000102,RECUPERATION MODELE (FICTIF),42000,SAINT-ETIENNE,8,PME,HOLDING FICTIVE,,site lu,oui,,devis en ligne,04 00 00 00 02,
+000000103,TRI ESSAI (FICTIF),38000,GRENOBLE,22,ETI,GROUPE FICTIF,Tri / Transit,,,,,,
+000000104,LOCATION TEST (FICTIF),63000,CLERMONT-FERRAND,6,PME,,,,,,,,
+000000105,BENNES DU LITTORAL (FICTIF),13001,MARSEILLE,12,PME,,,site lu,oui,60,,04 00 00 00 05,`]) chargeProspects(db, texte);
 
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
