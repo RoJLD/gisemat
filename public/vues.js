@@ -4,6 +4,7 @@ import { vueAchat } from './achat.js';
 import { vueVentes, dialoguesVentes } from './ventes.js';
 import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
+import { vueFacturation, dialoguesFacturation } from './facturation.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
 // Ce module se charge avant fiche.js : appli.js passe toujours par ici.
 export { aTracer } from './fiche.js';
@@ -67,12 +68,12 @@ const chez = (S, c) => (plusieurs(S) ? ' · ' + esc(offre(S, c.loueur).nom) : ''
 const urgent = c => (c.statut === 'pleine' ? c.enlPrio : c.prio);
 
 export function onglets(S) {
-  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
+  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['facturation', 'Facturation'], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
   if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
-  return [d.commandes && ['commandes', 'Commandes', n('attente')], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
+  return [d.commandes && ['commandes', 'Commandes', n('attente')], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['facturation', 'Facturation'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
 export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'trajets' ? d.camions >= 2 : false; };
 
@@ -135,7 +136,7 @@ export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + 
 
 export const VUES = {
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
-  pistes: vuePistes, prospects: vueProspects, historique: vueHistorique, trajets: vueTrajets,
+  facturation: vueFacturation, pistes: vuePistes, prospects: vueProspects, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
     const fil = t => `<article class="carte"><div class="rang bords"><div><h2>${esc(t.sujet)}</h2><p class="discret">${[t.entreprise, t.loueur && 'chez ' + t.loueur, t.ref].filter(Boolean).map(esc).join(' · ')}</p></div><strong>${t.ferme ? 'Terminée' : attendNous(t) ? (nous ? 'À répondre' : 'Réponse attendue') : nous ? 'Réponse envoyée' : 'Le support a répondu'}</strong></div>
@@ -161,11 +162,9 @@ ${moi.droits.parc >= 3 ? `<details id="det-depot" ${dep ? '' : 'open'}><summary>
   },
 
   plateforme(S) {
-    const { prestataires: P, typesDocuments: T, commission } = S.E, som = k => P.reduce((t, p) => t + p[k], 0), ht = som('ht30');
+    const { prestataires: P, typesDocuments: T } = S.E, som = k => P.reduce((t, p) => t + p[k], 0), ht = som('ht30');
     const dossier = (p, k) => { const { dernier: f, jusque } = p.documents[k]; return `<tr><td>${T[k]}</td><td>${jusque ? 'Valable jusqu’au ' + dateCourte(jusque) : 'Manquant'}${f?.statut === 'refuse' ? '<br>Dernier dépôt refusé' : ''}</td><td>${f ? lienDoc(f) : ''}</td><td>${f?.statut === 'attente' ? bouton('docOui', f.id, 'Valider', 'fort') + ' ' + bouton('docNon', f.id, 'Refuser') : ''}</td></tr>`; };
     return `<h1>${P.length > 1 ? P.length + ' entreprises' : P.length + ' entreprise'}</h1><div class="defile"><table><thead><tr><th>Entreprise</th><th>À traiter</th><th>Sur chantier</th><th>Bennes</th><th>Terminées</th><th>HT, 30 jours</th></tr></thead><tbody>${P.map(p => `<tr><td><strong>${esc(p.nom)}</strong>${p.suspendu ? '<br>Suspendue' : ''}</td><td>${p.aTraiter}${p.plusVieille && Date.now() - p.plusVieille > 864e5 ? '<br><strong>Attend depuis ' + nj(Math.floor((Date.now() - p.plusVieille) / 864e5)) + '</strong>' : ''}</td><td>${p.surChantier}</td><td>${p.bennes}</td><td>${p.terminees}</td><td>${eur(p.ht30)}</td></tr>`).join('')}</tbody><tfoot><tr><th>Total</th><td>${som('aTraiter')}</td><td>${som('surChantier')}</td><td>${som('bennes')}</td><td>${som('terminees')}</td><td><strong>${eur(ht)}</strong></td></tr></tfoot></table></div>
-<section class="carte"><h2>Commission estimée sur 30 jours : ${eur(Math.round(ht * commission / 100))}</h2><div class="scan"><input id="taux" aria-label="Taux de commission, en %" inputmode="decimal" value="${val(S, 'taux', String(commission).replace('.', ','))}">${bouton('taux', '', 'Changer le taux (%)', 'fort')}</div><p class="discret">Un calcul indicatif : l’appli ne facture et ne prélève rien.</p></section>
-<section class="carte"><h2>Commandes entre confrères, 30 jours : ${eur(S.E.confreres30.commission)} de commission</h2><p>${S.E.confreres30.n} ${S.E.confreres30.n > 1 ? 'commandes terminées' : 'commande terminée'}, ${eur(S.E.confreres30.prix)} HT payés entre confrères.</p><div class="scan"><input id="taux-c" aria-label="Taux de commission entre confrères, en %" inputmode="decimal" value="${val(S, 'taux-c', String(S.E.tauxConfreres ?? '').replace('.', ','))}">${bouton('tauxConfreres', '', S.E.tauxConfreres === null ? 'Fixer le taux (%)' : 'Changer le taux (%)', 'fort')}</div><p class="discret">Le taux s’applique aux prochaines commandes proposées. Tant qu’il est vide, rien n’est compté.</p></section>
 ${P.map(p => `<section class="pile"><div class="rang bords"><h2>${esc(p.nom)}</h2>${p.suspendu ? bouton('reactiver', p.id, 'Lever la suspension', 'fort') : bouton('suspendre', p.id, 'Suspendre')}</div>${p.suspendu ? `<p class="alerte"><strong>Suspendue :</strong> ${esc(p.suspendu)}</p>` : ''}<div class="defile"><table><tbody>${Object.keys(T).map(k => dossier(p, k)).join('')}</tbody></table></div></section>`).join('')}`;
   },
   decisions(S) {
@@ -333,6 +332,7 @@ export const fermer = '<button data-a="ferme">Fermer</button>', boite = (t, c) =
 export const dialogues = {
   ...dialoguesFiche,
   ...dialoguesPistes,
+  ...dialoguesFacturation,
   ...dialoguesRachat,
   ...dialoguesVentes,
   ...dialoguesProspects,

@@ -116,7 +116,6 @@ function dossier(db, prestataire, t) {
     return [k, { dernier: D[0] ?? null, jusque: valable?.expire ?? null }];
   }));
 }
-export const taux = db => Number(db.un("SELECT valeur FROM plateforme WHERE cle='commission'")?.valeur ?? 8);
 
 /** Les demandes de la personne, ou toutes pour la plateforme. */
 function tickets(db, u) {
@@ -139,9 +138,9 @@ function etatPlateforme(db, u, t) {
   const confreres30 = { n: faites.length, prix: faites.reduce((n, b) => n + b.prix, 0), commission: Math.round(faites.reduce((n, b) => n + (m.commission(b.prix, b.taux) ?? 0), 0) * 100) / 100 };
   return {
     moi: { id: u.id, nom: u.nom, plateforme: true, client: false, droits: droitsDe(u), entreprise: 'Plateforme' }, commandes: [], dechets: m.DECHETS, jour: m.jourDe(t),
-    typesDocuments: m.DOCUMENTS, prestataires, commission: taux(db), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
+    typesDocuments: m.DOCUMENTS, prestataires, tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
     journal: db.tous(`SELECT j.quoi, j.detail, j.par, j.recu, p.nom FROM journal j JOIN organisations p ON p.id=j.organisation
-      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté') ORDER BY j.id DESC LIMIT 100`),
+      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté','Abonnement démarré','Abonnement arrêté') ORDER BY j.id DESC LIMIT 100`),
   };
 }
 

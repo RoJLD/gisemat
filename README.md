@@ -29,14 +29,15 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
 - **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Avant de donner un code à un autre loueur, le client reprend cette gestion : il choisit un nouveau mot de passe, tous les autres accès de son entreprise sont fermés, et il réinvite son équipe.
-- **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est calculée, pas encore facturée.
+- **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est due par celui qui prend la commande.
 - **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
 - **Matière :** stock par matière et registre des sorties.
 - **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
-- **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
+- **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée.
+- **Facturation :** la plateforme facturerait à chaque loueur son abonnement et ses commissions entre confrères, jamais une part de ses propres clients. Elle fixe les prix : tant qu'ils sont vides, rien n'est compté. Un mois fini se prépare, ce qui fige ses montants. Le loueur voit ses lignes, et ce qu'il doit à ses confrères ou en attend. Ce sont des brouillons sans numéro : l'appli n'émet aucune facture et n'encaisse rien. Une vraie facture passera par une plateforme agréée par l'État : toute entreprise doit déjà pouvoir en recevoir, et les PME devront en émettre au format électronique au plus tard le 1er septembre 2027.
 - **Pistes :** le loueur voit les chantiers publics autour de son dépôt (démolitions, locaux, logements), classés avec la raison du rang. Il note qui il a contacté, écarte ce qui ne l'intéresse pas, et une entreprise qui refuse ne lui est plus proposée. Son suivi n'est vu d'aucun autre loueur, et l'appli n'envoie aucun message.
 - **Acheter :** le simulateur part de l'activité des 90 derniers jours et dit ce qui bloque, les bennes, les camions ou la demande. Il compare l'achat de bennes, de camions ou des deux, avec le gain par mois et le délai de remboursement. Réservé à ceux qui voient les finances. Rien n'est enregistré.
 - **Racheter une exploitation :** à partir d'un SIREN, l'appli réunit les comptes publiés, les installations classées, la parcelle et l'urbanisme, et liste ce qui peut bloquer la vente. L'export comptable du vendeur (FEC) est lu sur l'appareil, sans être envoyé : seuls les totaux sont gardés. La simulation compare trois scénarios de fusion avec l'exploitation laissée seule. Visible du patron et du responsable financier de ce loueur seulement. `REGISTRES=0` coupe la lecture des registres.
@@ -50,7 +51,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Durées :** trajets effacés après 60 jours, liste des consultations et photos après un an. Une photo reste si un problème n'est pas réglé ou si une demande au support cite la commande. Le reste n'est pas effacé automatiquement.
 - **Camions :** le chauffeur choisit son camion du jour, puis démarre et arrête le partage de sa position. Il faut d’abord l’ouvrir dans Réglages, après avoir informé les chauffeurs. Les clients ne voient jamais les camions. Le trajet est effacé après 60 jours. Une appli web ne donne la position que si elle reste ouverte à l’écran.
 
-Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, envoi de factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Brancher des traceurs
 
@@ -106,6 +107,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/ventes.js`, `scripts/ventes.js` | Ventes à surveiller : lecture des annonces légales, classement, suivi |
 | `src/prospects.js` | Loueurs à démarcher : chargement et classement |
 | `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
+| `src/facturation.js` | Abonnements, commissions et brouillons du mois |
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |
 

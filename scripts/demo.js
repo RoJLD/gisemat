@@ -8,6 +8,7 @@ import { chargeChantiers } from '../src/pistes.js';
 import { garde } from '../src/cibles.js';
 import { chargeVentes } from '../src/ventes.js';
 import { chargeProspects } from '../src/prospects.js';
+import { EXEMPLES } from '../src/facturation.js';
 import { noteOpposition } from '../src/oppositions.js';
 
 const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
@@ -129,4 +130,16 @@ fais(patron, 'ajouterVente', { nom: 'Plateforme de tri, vue chez un notaire (fic
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
 await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
+// Des prix d'exemple, pour montrer la facturation. Aucun n'est décidé.
+const nous = { ...db.un("SELECT * FROM utilisateurs WHERE id='demo-plateforme'"), profils: [] }, mois = jourDe(Date.now()).slice(0, 7);
+fais(nous, 'fixerAbonnement', EXEMPLES); fais(nous, 'fixerCommissionConfreres', { taux: EXEMPLES.taux }); fais(nous, 'abonner', { id: patron.organisation, depuis: mois });
+fais(patron, 'noterFacturation', { raison: 'Bennes du Rhône (fictif)', siren: '000000000', adresse: '1 chemin du Dépôt, 69200 Vénissieux', tva: '' });
+// Deux commandes confiées et pesées : l'une le mois dernier, l'autre cette semaine.
+for (const [t, prix] of [[Date.parse(mois + '-01T10:00:00Z') - 6 * J, 260], [Date.now() - 4 * J, 310]]) {
+  const alix = parMail('siege@demo.test');
+  const { ref } = fais(alix, 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(t)[1], creneau: 1, prio: false }, t), { id } = db.un('SELECT id FROM commandes WHERE ref=?', ref);
+  fais(patron2, 'confier', { id, zone: '13001 Marseille', prix }, t); fais(patron, 'prendre', { id: db.un("SELECT id FROM besoins WHERE commande=? AND statut='ouvert'", id).id }, t);
+  pose(id, 'B-104', t + J); fais(alix, 'demanderEnlevement', { id, jour: joursReservables(t + J)[1], creneau: 1 }, t + J);
+  fais(gens.chauffeur, 'enlever', { id, num: 'B-104' }, t + 2 * J); fais(gens.bascule, 'peserPlein', { id, kg: 13900 }, t + 2 * J); fais(gens.bascule, 'peserVide', { id, kg: 11200, constate: 'bois', bonEtat: true }, t + 2 * J);
+}
 serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
