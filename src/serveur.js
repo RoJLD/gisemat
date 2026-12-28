@@ -16,6 +16,7 @@ import { creePositions, arrete } from './positions.js';
 import { geocodeur, GEOCODEUR } from './lieux.js';
 import { pistes } from './pistes.js';
 import { mesures } from './achat.js';
+import { prospects } from './prospects.js';
 import { sauvegarde } from './sauvegarde.js';
 import { Refus } from './refus.js';
 import { NOM, DOSSIER, habille } from './marque.js';
@@ -76,6 +77,7 @@ export function creeServeur(config) {
     'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
     'GET /api/pistes': (req, url) => ({ corps: pistes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n') }) }),
     'GET /api/achat': req => ({ corps: mesures(db, connecte(req)) }),
+    'GET /api/prospects': (req, url) => ({ corps: prospects(db, connecte(req), { vue: url.searchParams.get('vue'), region: url.searchParams.get('region'), n: url.searchParams.get('n') }) }),
     'POST /api/action': async req => {
       connecte(req);
       // Le compte est relu après l'envoi : il a pu être fermé pendant ce temps.
