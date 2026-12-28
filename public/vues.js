@@ -2,6 +2,7 @@ import { chantiers, parties, distance } from './carte.js';
 import { vuePistes, dialoguesPistes } from './pistes.js';
 import { vueAchat } from './achat.js';
 import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
+import { vueProspects, dialoguesProspects } from './prospects.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
 // Ce module se charge avant fiche.js : appli.js passe toujours par ici.
 export { aTracer } from './fiche.js';
@@ -20,9 +21,9 @@ const ETATS = { libre: 'Libre', posee: 'Posée', pleine: 'À enlever', enlevee: 
 export const num = n => `<span class="num">${esc(n)}</span>`;
 const val = (S, id, d = '') => esc(S.V[id] ?? d);
 export const champ = (S, id, nom, plus = '', d = '') => `<label>${nom}<input id="${id}" value="${val(S, id, d)}" ${plus}></label>`;
-const choisir = (S, id, nom, L, d = '') => `<label>${nom}<select id="${id}">${L.map(([v, n]) => `<option value="${esc(v)}" ${String(S.V[id] ?? d) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
-export const bouton = (a, v, n, c = '', k = '') => `<button class="${c}" data-a="${a}" data-v="${esc(v)}" ${k ? `data-k="${k}"` : ''}>${n}</button>`;
-export const option = (k, v, titre, petit, actif, bloque = false, a = 'choix') => `<button id="o-${k}-${esc(v)}" data-a="${a}" data-k="${k}" data-v="${esc(v)}" aria-pressed="${actif}" ${bloque ? 'disabled' : ''}>${titre}${petit ? `<small>${petit}</small>` : ''}</button>`;
+export const choisir = (S, id, nom, L, d = '') => `<label>${nom}<select id="${id}">${L.map(([v, n]) => `<option value="${esc(v)}" ${String(S.V[id] ?? d) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+export const bouton = (a, v, n, c = '', k = '') => `<button class="${c}" data-a="${a}" data-v="${esc(v)}" ${k ? `data-k="${esc(k)}"` : ''}>${n}</button>`;
+export const option = (k, v, titre, petit, actif, bloque = false, a = 'choix') => `<button id="o-${k}-${esc(v)}" data-a="${a}" data-k="${esc(k)}" data-v="${esc(v)}" aria-pressed="${actif}" ${bloque ? 'disabled' : ''}>${titre}${petit ? `<small>${petit}</small>` : ''}</button>`;
 const problemes = c => (c.problemes ?? []).map(p => `<p class="alerte"><strong>Problème signalé : ${esc(p.type)}</strong>${p.note ? '<br>' + esc(p.note) : ''}</p>`).join('');
 const metres = m => (m < 1000 ? m + '\u00a0m' : (m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + '\u00a0km');
 const ilya = le => { const s = Math.max(0, (Date.now() - le) / 1000); return s < 90 ? 'à l’instant' : s < 5400 ? `il y a ${Math.round(s / 60)}\u00a0min` : s < 129600 ? `il y a ${Math.round(s / 3600)}\u00a0h` : `il y a ${Math.round(s / 86400)} jours`; };
@@ -65,7 +66,7 @@ const chez = (S, c) => (plusieurs(S) ? ' · ' + esc(offre(S, c.loueur).nom) : ''
 const urgent = c => (c.statut === 'pleine' ? c.enlPrio : c.prio);
 
 export function onglets(S) {
-  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
+  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
   if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
@@ -134,6 +135,7 @@ export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + 
 export const VUES = {
   pistes: vuePistes, historique: vueHistorique, trajets: vueTrajets,
   achat: S => (S.F.achatVue === 'rachat' && voitRachat(S) ? vueRachat(S) : vueAchat(S)),
+  pistes: vuePistes, prospects: vueProspects, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
     const fil = t => `<article class="carte"><div class="rang bords"><div><h2>${esc(t.sujet)}</h2><p class="discret">${[t.entreprise, t.loueur && 'chez ' + t.loueur, t.ref].filter(Boolean).map(esc).join(' · ')}</p></div><strong>${t.ferme ? 'Terminée' : attendNous(t) ? (nous ? 'À répondre' : 'Réponse attendue') : nous ? 'Réponse envoyée' : 'Le support a répondu'}</strong></div>
@@ -332,6 +334,7 @@ export const dialogues = {
   ...dialoguesFiche,
   ...dialoguesPistes,
   ...dialoguesRachat,
+  ...dialoguesProspects,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),
   commande(S, c) {

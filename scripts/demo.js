@@ -6,6 +6,8 @@ import { creeServeur, configEnv } from '../src/serveur.js';
 import { joursReservables, jourDe } from '../src/metier.js';
 import { chargeChantiers } from '../src/pistes.js';
 import { garde } from '../src/cibles.js';
+import { chargeProspects } from '../src/prospects.js';
+import { noteOpposition } from '../src/oppositions.js';
 
 const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
 // Sur cet ordinateur, le mot de passe est connu de tous. En ligne, il faut en choisir un.
@@ -107,6 +109,15 @@ const { id: cibleDemo } = garde(db, patron, {
   sites: [{ nom: 'Tri Exemple', commune: 'Vienne', regime: 'Enregistrement', etat: 'En exploitation avec titre', seveso: 'Non Seveso', inspections: 2, derniere: { le: '2026-03-12', url: null, leRapport: null }, rubriques: [{ numero: '2716', alinea: '1', nature: 'Tri et transit de déchets non dangereux', regime: 'Enregistrement', quantite: 1200, unite: 'm3' }, { numero: '2713', alinea: '2', nature: 'Métaux et déchets de métaux', regime: 'Déclaration', quantite: 400, unite: 'm2' }] }],
 });
 fais(patron, 'noterCible', { id: cibleDemo, hypotheses: { prix: 450000, rotations: 60, economie: 40, autres: 20000, fusion: 60000 }, exercices: [], note: 'Exemple inventé : le gérant partirait à la retraite.' });
+// Des loueurs inventés, à qui la plateforme proposerait l'appli. PROSPECTS=liste.csv,sites.csv charge de vraies listes à la place.
+for (const texte of process.env.PROSPECTS ? process.env.PROSPECTS.split(',').map(f => readFileSync(f, 'utf8')) : [`siren,nom,cp,ville,camions_max,categorie_insee,dirigeant_societe,installations_ademe,lecture,loue_des_bennes,nombre_de_bennes,outil_en_ligne,telephone,email_generique
+000000101,BENNES EXEMPLE (FICTIF),69400,VILLEFRANCHE-SUR-SAONE,14,PME,,Tri,site lu,oui,120,non mentionné,04 00 00 00 01,contact@exemple.test
+000000102,RECUPERATION MODELE (FICTIF),42000,SAINT-ETIENNE,8,PME,HOLDING FICTIVE,,site lu,oui,,devis en ligne,04 00 00 00 02,
+000000103,TRI ESSAI (FICTIF),38000,GRENOBLE,22,ETI,GROUPE FICTIF,Tri / Transit,,,,,,
+000000104,LOCATION TEST (FICTIF),63000,CLERMONT-FERRAND,6,PME,,,,,,,,
+000000105,BENNES DU LITTORAL (FICTIF),13001,MARSEILLE,12,PME,,,site lu,oui,60,,04 00 00 00 05,`]) chargeProspects(db, texte);
+// Ce que la base officielle dirait du démarchage. Le dernier reste « non vérifié ».
+if (!process.env.PROSPECTS && !process.env.CHANTIERS) for (const { siren } of db.tous('SELECT siren FROM prospects UNION SELECT siren FROM chantiers')) if (siren !== '000000104') noteOpposition(db, siren, false, Date.now());
 
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
