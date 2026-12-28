@@ -19,7 +19,7 @@ const fais = (u, type, donnees, t = Date.now()) => agit(u, { op: randomUUID(), t
 // En ligne, le code est inventé à chaque lancement : personne d'autre ne peut créer d'entreprise dans la démo.
 await comptes.inscrit({ code: CODE, entreprise: 'Bennes du Rhône (fictif)', nom: 'Camille, patron', email: 'patron@demo.test', mdp: MDP }, 'demo');
 const patron = parMail('patron@demo.test');
-fais(patron, 'regler', { camions: 2 }, t0);
+fais(patron, 'regler', { camions: 2 }, t0); fais(patron, 'placerDepot', { adresse: '1 chemin du Dépôt, 69200 Vénissieux' }, t0);
 for (const [num, vol, nb] of [['B-101', 8, 4], ['B-201', 10, 3], ['B-301', 15, 3], ['B-401', 30, 2]]) fais(patron, 'ajouterBennes', { num, vol, nb }, t0);
 const client = fais(patron, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id;
 const gens = {};

@@ -76,6 +76,28 @@ CREATE TABLE sorties (
   vers TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
 ) STRICT;
 `, `
+-- Une personne d'un client peut commander chez plusieurs prestataires. Pour elle, ses droits sont ici, un par prestataire.
+CREATE TABLE acces (
+  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), client TEXT NOT NULL REFERENCES clients(id), prestataire TEXT NOT NULL REFERENCES prestataires(id),
+  profils TEXT NOT NULL, accepte INTEGER NOT NULL, cree INTEGER NOT NULL, PRIMARY KEY (utilisateur, prestataire)
+) STRICT;
+INSERT INTO acces SELECT id, client, prestataire, profils, 1, cree FROM utilisateurs WHERE client IS NOT NULL AND actif=1;
+ALTER TABLE sessions ADD COLUMN chez TEXT;
+ALTER TABLE prestataires ADD COLUMN depot TEXT;
+CREATE TABLE photos (
+  id TEXT PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), moment TEXT NOT NULL, contenu BLOB NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX photosParCommande ON photos(commande);
+CREATE TABLE tickets (
+  id TEXT PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES prestataires(id), auteur TEXT NOT NULL REFERENCES utilisateurs(id),
+  commande TEXT REFERENCES commandes(id), sujet TEXT NOT NULL, ferme INTEGER NOT NULL DEFAULT 0, cree INTEGER NOT NULL
+) STRICT;
+CREATE INDEX ticketsParAuteur ON tickets(auteur);
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY, ticket TEXT NOT NULL REFERENCES tickets(id), plateforme INTEGER NOT NULL, par TEXT NOT NULL, texte TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX messagesParTicket ON messages(ticket);
+`, `
 -- Chaque acteur est une organisation indépendante, avec un ou plusieurs rôles.
 ALTER TABLE prestataires RENAME TO organisations;
 -- gerant : le loueur qui gère les accès d'un client, tant que ce client ne les a pas repris en main.
@@ -87,6 +109,7 @@ CREATE TABLE roles (
 INSERT INTO roles SELECT id, 'loueur' FROM organisations;
 INSERT INTO organisations (id, nom, cree, gerant) SELECT id, nom, cree, prestataire FROM clients;
 INSERT INTO roles SELECT id, 'chantier' FROM clients;
+-- Chaque client garde sa propre organisation : on ne réunit pas deux clients sans l'accord du chantier. Il se relie avec un code.
 -- La fiche d'un client chez un loueur. Deux loueurs ont chacun leur fiche, vers la même organisation.
 CREATE TABLE clients2 (
   id TEXT PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES organisations(id), organisation TEXT NOT NULL REFERENCES organisations(id),
@@ -105,11 +128,16 @@ CREATE TABLE utilisateurs2 (
   FOREIGN KEY (organisation, role) REFERENCES roles(organisation, role)
 ) STRICT;
 INSERT INTO utilisateurs2 SELECT id, coalesce(client, prestataire), CASE WHEN plateforme = 1 THEN NULL WHEN client IS NULL THEN 'loueur' ELSE 'chantier' END,
-  plateforme, nom, email, mdp, profils, actif, cree FROM utilisateurs;
+  plateforme, nom, email, mdp, coalesce((SELECT a.profils FROM acces a WHERE a.utilisateur=utilisateurs.id AND a.client=utilisateurs.client), profils), actif, cree FROM utilisateurs;
+DROP TABLE acces;
+ALTER TABLE sessions DROP COLUMN chez;
 DROP TABLE utilisateurs;
 ALTER TABLE utilisateurs2 RENAME TO utilisateurs;
 CREATE INDEX utilisateursParOrganisation ON utilisateurs(organisation);
 CREATE INDEX commandesParClient ON commandes(client);
+-- Une demande au support vient de l'organisation de son auteur.
+ALTER TABLE tickets RENAME COLUMN prestataire TO organisation;
+UPDATE tickets SET organisation=(SELECT organisation FROM utilisateurs WHERE id=tickets.auteur);
 ALTER TABLE journal RENAME COLUMN prestataire TO organisation;
 -- Code qu'un chantier donne à un autre loueur pour se relier à lui.
 CREATE TABLE codes (hash TEXT PRIMARY KEY, organisation TEXT NOT NULL UNIQUE REFERENCES organisations(id), expire INTEGER NOT NULL) STRICT;
