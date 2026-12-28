@@ -164,6 +164,14 @@ test('le prix du confrère suit la pesée, sans commission sur le surpoids', asy
   assert.ok(!('besoin' in await de(siege, id)));
 });
 
+test('le prix du confrère suit aussi une pesée à l’exutoire', async () => {
+  const { deux, siege, id } = await posee({ tonnes: 1.5, prixSup: 100 });
+  await siege.agit('demanderEnlevement', { id, jour: demain(), creneau: 1 }); await deux.agit('enlever', { id, num: 'B-1' });
+  const { id: exutoire } = await deux.agit('enregistrerExutoire', { nom: 'Site Exemple', adresse: '3 rue du Test' });
+  assert.equal((await deux.agit('viderExutoire', { id, exutoire, plein: 14500, vide: 12000, constate: 'bois', bonEtat: true })).net, 2500);
+  assert.equal((await de(deux, id)).surpoidsConfrere, 100);
+});
+
 test('sans tonnes convenues, le prix du confrère est ferme', async () => {
   const { un, deux, siege, id } = await posee();
   await siege.agit('demanderEnlevement', { id, jour: demain(), creneau: 1 }); await deux.agit('enlever', { id, num: 'B-1' });
