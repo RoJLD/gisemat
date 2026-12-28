@@ -36,6 +36,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
 - **Matière :** stock par matière et registre des sorties.
+- **Marché de la matière :** loueurs et recycleries publient une annonce, offre ou recherche, à prix fixe pour tout le lot. Le prix va dans les deux sens : l'acheteur paie, ou se fait payer. Le premier qui réserve a le lot, et les contacts s'affichent alors des deux côtés. Le vendeur confirme le départ, ce qui met à jour les stocks des loueurs. La recherche d'un loueur n'est vue que par ses confrères. L'appli affiche le statut déclaré de la matière, déchet ou produit, sans le vérifier. Elle n'encaisse rien. Le marché est fermé tant que la plateforme ne l'ouvre pas dans « Annonces ».
 - **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
 - **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
 - **Pistes :** le loueur voit les chantiers publics autour de son dépôt (démolitions, locaux, logements), classés avec la raison du rang. Il note qui il a contacté, écarte ce qui ne l'intéresse pas, et une entreprise qui refuse ne lui est plus proposée. Son suivi n'est vu d'aucun autre loueur, et l'appli n'envoie aucun message.
@@ -51,7 +52,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Durées :** trajets effacés après 60 jours, liste des consultations et photos après un an. Une photo reste si un problème n'est pas réglé ou si une demande au support cite la commande. Le reste n'est pas effacé automatiquement.
 - **Camions :** le chauffeur choisit son camion du jour, puis démarre et arrête le partage de sa position. Il faut d’abord l’ouvrir dans Réglages, après avoir informé les chauffeurs. Les clients ne voient jamais les camions. Le trajet est effacé après 60 jours. Une appli web ne donne la position que si elle reste ouverte à l’écran.
 
-Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matériel d'occasion, enchères, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Brancher des traceurs
 
@@ -105,6 +106,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/achat.js`, `public/calcul-achat.js` | Simulateur d'achat : mesures de l'activité, puis calcul |
 | `src/cibles.js`, `public/calcul-rachat.js`, `public/fec.js` | Rachat : registres publics et points bloquants, simulation, lecture de l'export comptable |
 | `src/ventes.js`, `scripts/ventes.js` | Ventes à surveiller : lecture des annonces légales, classement, suivi |
+| `src/marche.js` | Place de marché : annonces, réservation, départ d'un lot |
 | `src/prospects.js` | Loueurs à démarcher : chargement et classement |
 | `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
 | `src/droits.js` | Profils et domaines |

@@ -133,4 +133,15 @@ fais(patron, 'ajouterVente', { nom: 'Plateforme de tri, vue chez un notaire (fic
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
 await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
+
+// La place de marché, avec des lots inventés. Fermée par défaut : la plateforme l'ouvre.
+const recyclerie = parMail('recyclerie@demo.test');
+fais({ id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', profils: [] }, 'ouvrirMarche', { ouvert: true });
+const lot = (u, o) => fais(u, 'publierLot', { sens: 'offre', regime: 'dechet', portee: 'tous', tel: '04 00 00 00 10', note: '', ...o }).id;
+lot(recyclerie, { dechet: 'metaux', kg: 6000, ville: '69800 Saint-Priest', prix: 1500, note: 'Profilés et tôles, triés, en vrac.' });
+lot(recyclerie, { dechet: 'platre', kg: 9000, ville: '69800 Saint-Priest', prix: -450, regime: 'inconnu', note: 'Plaques propres, sans isolant.' });
+lot(recyclerie, { sens: 'recherche', dechet: 'bois', kg: 10000, ville: '69800 Saint-Priest', prix: 200, note: 'Bois non traité seulement.' });
+const reserve = lot(patron, { dechet: 'gravats', kg: 20000, ville: '69200 Vénissieux', prix: 120 });
+lot(patron, { dechet: 'bois', kg: 4000, ville: '69200 Vénissieux', prix: 0 });
+fais(recyclerie, 'reserverLot', { id: reserve, tel: '04 00 00 00 11' });
 serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
