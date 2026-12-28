@@ -16,7 +16,7 @@ export function etat(db, u, t = Date.now()) {
   if (u.plateforme) return etatPlateforme(db, u, t);
   const d = droitsDe(u), org = u.organisation;
   const r = {
-    moi: { id: u.id, nom: u.nom, role: u.role, client: u.role === 'chantier', droits: d, entreprise: db.un('SELECT nom FROM organisations WHERE id=?', org).nom },
+    moi: { id: u.id, nom: u.nom, email: u.email, role: u.role, client: u.role === 'chantier', droits: d, entreprise: db.un('SELECT nom FROM organisations WHERE id=?', org).nom },
     jour: m.jourDe(t), jours: m.joursReservables(t), creneaux: m.CRENEAUX.map(c => c.nom), dechets: m.DECHETS, volumes: m.VOLUMES, problemes: m.PROBLEMES,
     sujets: m.SUJETS, tickets: tickets(db, u), commandes: [],
   };
