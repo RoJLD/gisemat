@@ -30,6 +30,23 @@ test('un passage à vide se note avec une photo, et le bureau décide de le fact
   assert.deepEqual((await patron.appel('GET', '/api/fiche?type=commande&id=' + id)).etapes.map(e => e.quoi).filter(q => /Passage/.test(q)), ['Passage à vide', 'Passage à vide facturé', 'Passage à vide non facturé']);
 });
 
+test('une photo ne prouve qu’un passage, pris sur le moment et après la commande', async () => {
+  const { patron, chauffeur, id, photo, voit } = await monte(), J = 864e5, avant = (await voit(patron)).total;
+  const vide = (p, faitLe) => chauffeur.post('/api/action', { op: randomUUID(), type: 'signaler', donnees: { id, type: 'Accès impossible', note: '', passage: { photo: p } }, faitLe });
+  const depose = (p, { moment = 'Problème', le = Date.now(), contenu = JPEG } = {}) => chauffeur.brut('POST', `/api/photo?id=${p}&commande=${id}&moment=${encodeURIComponent(moment)}&le=${le}`, contenu);
+  const facture = async i => patron.agit('deciderPassage', { id, passage: (await voit(patron)).passages[i].id, facture: true });
+  await depose(photo, { moment: 'Pose' });
+  for (let j = 0; j < 7; j++) await vide(j ? randomUUID() : photo, Date.now() - j * J);
+  let c = await voit(patron); assert.equal(c.passages.length, 1, 'aucun passage avant la commande'); assert.ok(c.passages[0].refusee); assert.equal((await facture(0)).code, 409); assert.equal((await voit(patron)).total, avant);
+  // La commande a maintenant six jours : chaque passage a besoin de sa propre photo.
+  A.db.fait('UPDATE commandes SET cree=? WHERE id=?', Date.now() - 6 * J, id); assert.match((await vide(photo, Date.now() - 2 * J)).erreur, /déjà/);
+  const [a, b, d] = [randomUUID(), randomUUID(), randomUUID()], autre = Buffer.concat([JPEG, Buffer.from([9])]);
+  await vide(a, Date.now() - 4 * J); await depose(a, { contenu: autre }); assert.equal((await facture(0)).code, 409, 'photo prise quatre jours après');
+  await vide(b, Date.now() - 3 * J); await depose(b, { le: Date.now() - 3 * J, contenu: autre }); assert.equal((await facture(1)).code, 409, 'image déjà envoyée');
+  await vide(d, Date.now() - 2 * J); await depose(d, { le: Date.now() - 2 * J, contenu: Buffer.concat([JPEG, Buffer.from([7])]) }); assert.equal((await facture(2)).code, 200);
+  c = await voit(patron); assert.ok(c.passages[2].recu, 'le bureau voit que c’est arrivé tard'); assert.equal(c.total, avant + 90);
+});
+
 test('le client ne paie que des frais connus le jour de sa commande', async () => {
   for (const [frais, attendu] of [[0, /0 €/], [120, null]]) {
     const { patron, id, rate, envoie, voit } = await monte(frais); await patron.agit('regler', { passage: 500 }); await rate(); await envoie();

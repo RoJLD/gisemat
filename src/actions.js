@@ -1,4 +1,4 @@
-import { randomUUID, randomInt } from 'node:crypto';
+import { randomBytes, randomUUID, randomInt } from 'node:crypto';
 import { Refus } from './refus.js';
 import { texte, courriel } from './comptes.js';
 import { droitsDe, ROLES } from './droits.js';
@@ -16,7 +16,7 @@ import { tientClients, litFacturation, litTarifs, differences } from './clients.
 import { litIdentite, identiteDe } from './registre.js';
 import { litExutoire, traitementDe, changementsExutoire } from './exutoires.js';
 import { notePassage, decide } from './passages.js';
-import { ferme } from './signalements.js';
+import { detacheSignalement, ferme } from './signalements.js';
 import { trace, jourDePose } from './corrections.js';
 import * as m from './metier.js';
 
@@ -365,7 +365,7 @@ export function actions(db, comptes, bascule, positions, identite) {
         if (b.etat !== 'ok') throw new Refus(`La benne ${b.num} attend un contrôle.`);
         if (db.un("SELECT 1 FROM commandes WHERE benne=? AND statut IN ('posee','pleine','enlevee')", b.id)) throw new Refus(`La benne ${b.num} est déjà sortie.`, 409);
         const num = db.un('SELECT num FROM bennes WHERE id=?', c.benne).num;
-        P.echange(db, c, b); db.fait("UPDATE passages SET benne=? WHERE commande=? AND type='pose'", b.id, c.id);
+        detacheSignalement(db, c.id); P.echange(db, c, b); db.fait("UPDATE passages SET benne=? WHERE commande=? AND type='pose'", b.id, c.id);
         trace(db, x, c, { benne: [num, b.num] }); note(x, null, 'Pose annulée', c.ref, c.benne); change(c, { benne: b.id });
       }
       if (de('jourPose') && d.jourPose !== m.jourDe(c.poseLe)) {
@@ -633,6 +633,8 @@ export function actions(db, comptes, bascule, positions, identite) {
       if (db.un("SELECT 1 FROM commandes WHERE benne=? AND statut IN ('posee','pleine','enlevee')", b.id)) throw new Refus('Cette benne est sortie. Attends son retour.', 409);
       db.change('bennes', b.id, { etat: 'retiree', ancre: null }); db.fait('DELETE FROM traceurs WHERE benne=?', b.id); note(x, null, 'Benne retirée', b.num, b.id);
     }],
+    // L'ancien code ne signale plus rien. Les chauffeurs, eux, lisent encore le numéro sur l'ancienne étiquette.
+    renouvelerEtiquette: [interne('parc', 3), (x, d) => { const b = benneDe(x, d.num); db.change('bennes', b.id, { jeton: randomBytes(12).toString('hex'), jetonLe: x.t }); note(x, null, 'Étiquette refaite', b.num, b.id); }],
     remettreBenne: [ou(interne('parc', 2), interne('bascule', 2)), (x, d) => { const b = benneDe(x, d.num); db.change('bennes', b.id, { etat: 'ok' }); note(x, null, 'Benne contrôlée', b.num, b.id); }],
     noterEntretien: [ou(interne('parc', 2), interne('bascule', 2), interne('camions', 3)), (x, d) => {
       const fait = texte(d.note, 'ce qui a été fait', 300);
