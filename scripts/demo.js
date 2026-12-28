@@ -40,6 +40,12 @@ const enl = (id, t, o = {}) => fais(gens.chef, 'demanderEnlevement', { id, jour:
 // Deux camions, et une commande assez ancienne pour être archivée.
 const camions = ['Camion 1', 'Camion 2'].map((nom, i) => fais(patron, 'ajouterCamion', { nom, plaque: `ZZ-00${i + 1}-ZZ` }, t0).id);
 const conduit = (qui, i, t) => fais(gens[qui], 'choisirCamion', { camion: camions[i] }, t);
+// Des rotations terminées depuis trois mois, pour que « Acheter » ait de quoi calculer. Deux commandes refusées faute de bennes.
+for (const [num, vol, dechet, plein] of [['B-104', 8, 'gravats', 21900], ['B-103', 8, 'bois', 13600], ['B-203', 10, 'melange', 14300]]) for (let j = 85; j > 24; j -= 15) {
+  const t = Date.now() - j * J, id = commande(t, { dechet, vol }); conduit('chauffeur', 0, t + J); pose(id, num, t + J); enl(id, t + 9 * J);
+  conduit('chauffeur', 0, t + 10 * J); fais(gens.chauffeur, 'enlever', { id, num }, t + 10 * J); fais(gens.bascule, 'peserPlein', { id, kg: plein }, t + 10 * J); fais(gens.bascule, 'peserVide', { id, kg: 12000, constate: dechet, bonEtat: true }, t + 10 * J);
+}
+for (const j of [40, 12]) { const id = commande(Date.now() - j * J, { sol: 'rue' }); fais(patron, 'refuser', { id, motif: 'Plus de benne libre' }, Date.now() - j * J); }
 const vieux = commande(t0, { dechet: 'cartons', adresse: '8 allée Modèle, 69100 Villeurbanne' }); conduit('chauffeur', 0, t0 + J); pose(vieux, 'B-101', t0 + J); enl(vieux, t0 + 9 * J); conduit('chauffeur', 0, t0 + 10 * J); fais(gens.chauffeur, 'enlever', { id: vieux, num: 'B-101' }, t0 + 10 * J); fais(gens.bascule, 'peserPlein', { id: vieux, kg: 13100 }, t0 + 10 * J); fais(gens.bascule, 'peserVide', { id: vieux, kg: 11900, constate: 'cartons', bonEtat: false }, t0 + 10 * J);
 fais(gens.bascule, 'noterEntretien', { num: 'B-101', note: 'Charnière de porte ressoudée' }, t0 + 12 * J); fais(gens.bascule, 'remettreBenne', { num: 'B-101' }, t0 + 12 * J);
 fais(patron, 'noterEntretien', { camion: camions[0], note: 'Vidange et contrôle des freins' }, Date.now() - 40 * J);
