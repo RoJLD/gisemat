@@ -342,6 +342,9 @@ CREATE TABLE lots (
 CREATE INDEX lotsOuverts ON lots(cree) WHERE statut='ouvert';
 CREATE INDEX lotsParOrganisation ON lots(organisation);
 CREATE INDEX lotsParPreneur ON lots(preneur) WHERE preneur IS NOT NULL;
+`, `
+-- Une photo par annonce, réduite sur l'appareil.
+CREATE TABLE photosLots (lot TEXT PRIMARY KEY REFERENCES lots(id), contenu BLOB NOT NULL, le INTEGER NOT NULL) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
