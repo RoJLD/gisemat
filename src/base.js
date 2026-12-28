@@ -401,6 +401,10 @@ CREATE INDEX passagesVidesParCommande ON passagesVides(commande);
 -- fraisVide : le tarif connu quand la commande a été passée. Vide pour les commandes d'avant. prixVide : la somme facturée.
 ALTER TABLE commandes ADD COLUMN fraisVide INTEGER;
 ALTER TABLE commandes ADD COLUMN prixVide INTEGER NOT NULL DEFAULT 0;
+`, `
+-- Fin de la relation entre un client et un loueur. La fiche et ses commandes restent. finPar : le rôle de celui qui l'a décidée, seul à pouvoir revenir dessus sans code.
+ALTER TABLE clients ADD COLUMN finLe INTEGER;
+ALTER TABLE clients ADD COLUMN finPar TEXT CHECK (finPar IN ('loueur','chantier'));
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

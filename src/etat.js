@@ -41,7 +41,7 @@ export function etat(db, u, t = Date.now()) {
 /** Mon organisation, et les clients dont je gère les accès. client : la fiche de ce client chez moi. */
 const equipe = (db, u) => db.tous(`SELECT u.id, u.nom, u.email, u.role, k.id AS client, u.profils, u.mdp IS NOT NULL AS pret
   FROM utilisateurs u JOIN organisations o ON o.id=u.organisation LEFT JOIN clients k ON k.organisation=o.id AND k.prestataire=o.gerant
-  WHERE u.actif=1 AND (o.id=? OR o.gerant=?) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.organisation).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
+  WHERE u.actif=1 AND (o.id=? OR (o.gerant=? AND k.finLe IS NULL)) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.organisation).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
 
 /** ou : la condition qui choisit les commandes, sur la table commandes nommée c. Les archives se lisent dans l'historique. */
 function lit(db, ou, id, t) {
@@ -76,13 +76,14 @@ export const confrere = (db, c) => {
 const signalee = (db, c) => { const s = signaleeDe(db, c); return s ? { signalee: s } : {}; };
 function vueChantier(db, u, d, t) {
   const { commandes, details } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation, t);
-  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu, k.id AS fiche, k.tarifs FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, fiche, tarifs, ...o }) => {
+  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu, k.id AS fiche, k.tarifs, k.finLe, k.finPar FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, fiche, tarifs, finLe, finPar, ...o }) => {
     const g = grilleDe(db, fiche);
-    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, frais: g.passage > 0, ...(d.prix ? { tarifs: g, negocie: tarifs !== '{}' } : {}) };
+    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, frais: g.passage > 0, ...(finLe ? { fin: finLe, finParMoi: finPar === 'chantier' } : d.prix ? { tarifs: g, negocie: tarifs !== '{}' } : {}) };
   });
+  const actifs = loueurs.filter(l => !l.fin);
   // Le chantier connaît son loueur, pas le numéro de sa fiche chez lui.
   const L = commandes.flatMap(c => { const v = vueDe(u, c, d); if (!v) return []; const { client, ...o } = montre(c, v, details, d, t); return [{ ...o, loueur: c.prestataire, ...confrere(db, c), ...signalee(db, c) }]; });
-  return { loueurs, ...(loueurs.length && loueurs.every(l => l.suspendu) ? { suspendu: true } : {}), commandes: L };
+  return { loueurs, ...(actifs.length && actifs.every(l => l.suspendu) ? { suspendu: true } : {}), commandes: L };
 }
 
 function vueLoueur(db, u, d, t) {
@@ -127,8 +128,8 @@ function vueLoueur(db, u, d, t) {
     r.arretsFaits = enleves.size + T.filter(c => le(c, 'pose', c.poseLe) && !enleves.has(c.echangeDe)).length;
   }
   // gere : ce loueur gère encore les accès de ce client.
-  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, k.facturation, k.tarifs, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org)
-    .map(({ facturation, tarifs, ...k }) => ({ ...k, ...(d.commandes || d.finances ? { facturation: JSON.parse(facturation) } : {}), ...(d.prix ? { tarifs: JSON.parse(tarifs) } : {}) }));
+  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, k.facturation, k.tarifs, k.finLe, k.finPar, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org)
+    .map(({ facturation, tarifs, finLe, finPar, ...k }) => ({ ...k, ...(finLe ? { fin: finLe, finParMoi: finPar === 'loueur' } : {}), ...(d.commandes || d.finances ? { facturation: JSON.parse(facturation) } : {}), ...(d.prix ? { tarifs: JSON.parse(tarifs) } : {}) }));
   if (d.commandes) r.sms = db.tous('SELECT s.id, s.texte, s.vers, s.statut, s.cree, c.ref FROM sms s JOIN commandes c ON c.id=s.commande WHERE s.prestataire=? ORDER BY s.id DESC LIMIT 50', org);
   if (d.commandes) {
     r.confreres = db.tous('SELECT o.id, o.nom FROM confreres k JOIN organisations o ON o.id=k.confrere WHERE k.loueur=? ORDER BY o.nom COLLATE NOCASE', org);
@@ -192,7 +193,7 @@ export function calendrier(db, u, { vol, sol, loueur, commande }, t = Date.now()
   if (u.role !== 'chantier' && !d.commandes && d.camions < 2) throw new Refus('Tu n’as pas le droit de voir ce planning.', 403);
   // Pour une commande déjà passée, ce sont les camions de celui qui fait le travail qui comptent.
   const c = commande && commandeVue(db, u, d, commande);
-  if (!c && u.role === 'chantier' && !db.un('SELECT 1 FROM clients WHERE organisation=? AND prestataire=?', u.organisation, loueur)) throw new Refus('Choisis le loueur.', 404);
+  if (!c && u.role === 'chantier' && !db.un('SELECT 1 FROM clients WHERE organisation=? AND prestataire=? AND finLe IS NULL', u.organisation, loueur)) throw new Refus('Choisis le loueur.', 404);
   const p = planning(db, c ? executant(c) : u.role === 'chantier' ? loueur : u.organisation);
   return m.joursReservables(t).map(jour => {
     const creneaux = m.CRENEAUX.map((_, i) => i).filter(creneau => !m.empechement(p, { jour, creneau, prio: false, sol }, t));
