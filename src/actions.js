@@ -1,7 +1,7 @@
 import { randomUUID, randomInt } from 'node:crypto';
 import { Refus } from './refus.js';
 import { texte, courriel } from './comptes.js';
-import { droitsDe, PROFILS, PROFILS_CLIENT } from './droits.js';
+import { droitsDe, ROLES } from './droits.js';
 import * as m from './metier.js';
 
 const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
@@ -10,7 +10,7 @@ const entier = (v, min, max, quoi) => { if (!Number.isInteger(v) || v < min || v
 const libre = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const jourTexte = j => new Date(j + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
-export const reglagesDe = (db, prestataire) => ({ ...m.REGLAGES, ...JSON.parse(db.un('SELECT reglages FROM prestataires WHERE id=?', prestataire).reglages) });
+export const reglagesDe = (db, prestataire) => ({ ...m.REGLAGES, ...JSON.parse(db.un('SELECT reglages FROM organisations WHERE id=?', prestataire).reglages) });
 const ACTIVES = "('attente','proposee','acceptee','posee','pleine','enlevee')";
 /** Ce qu'il faut pour savoir ce qui est encore promettable. */
 export const planning = (db, prestataire) => ({
@@ -20,31 +20,34 @@ export const planning = (db, prestataire) => ({
 });
 
 export function actions(db, comptes) {
-  const interne = (d, n) => x => !x.u.client && x.droits[d] >= n;
-  const client = x => !!x.u.client;
+  const interne = (d, n) => x => x.u.role === 'loueur' && x.droits[d] >= n;
+  const client = x => x.u.role === 'chantier';
+  const gereAcces = x => x.droits.equipe >= 3;
   const ou = (...f) => x => f.some(g => g(x));
 
+  const ficheDe = c => db.un('SELECT * FROM clients WHERE id=?', c.client);
   /** Une commande hors de portée répond comme une commande qui n'existe pas. */
   const commande = (x, id, ...statuts) => {
-    const c = db.un('SELECT * FROM commandes WHERE id=? AND prestataire=?', String(id), x.u.prestataire);
-    if (!c || (x.u.client && (c.client !== x.u.client || (!x.droits.prix && c.auteur !== x.u.id)))) throw new Refus('Cette commande est introuvable.', 404);
+    const c = db.un('SELECT * FROM commandes WHERE id=?', String(id));
+    const aMoi = c && (client(x) ? ficheDe(c).organisation === x.u.organisation && (x.droits.prix || c.auteur === x.u.id) : c.prestataire === x.u.organisation);
+    if (!aMoi) throw new Refus('Cette commande est introuvable.', 404);
     if (statuts.length && !statuts.includes(c.statut)) throw new Refus('Cette commande a changé entre-temps. Regarde son nouvel état.', 409);
     return c;
   };
   const change = (c, o) => { db.change('commandes', c.id, o); Object.assign(c, o); };
-  const note = (x, c, quoi, detail = '') => db.ajoute('journal', { prestataire: x.u.prestataire, commande: c?.id ?? null, par: x.u.nom, quoi, detail, le: x.le, recu: x.t });
+  const note = (x, c, quoi, detail = '') => db.ajoute('journal', { organisation: c?.prestataire ?? x.u.organisation, commande: c?.id ?? null, par: x.u.nom, quoi, detail, le: x.le, recu: x.t });
   const previens = (x, c, message) => {
     const vers = m.mobile(c.contactTel);
     // Un message arrivé longtemps après, à cause d'une coupure réseau, tromperait le chantier.
-    if (!vers || x.t - x.le > FRAIS || !reglagesDe(db, x.u.prestataire).sms) return;
-    const nom = db.un('SELECT nom FROM prestataires WHERE id=?', x.u.prestataire).nom;
-    db.ajoute('sms', { prestataire: x.u.prestataire, commande: c.id, vers, texte: `${nom} : ${message} Commande ${c.ref}.`, cree: x.t });
+    if (!vers || x.t - x.le > FRAIS || !reglagesDe(db, c.prestataire).sms) return;
+    const nom = db.un('SELECT nom FROM organisations WHERE id=?', c.prestataire).nom;
+    db.ajoute('sms', { prestataire: c.prestataire, commande: c.id, vers, texte: `${nom} : ${message} Commande ${c.ref}.`, cree: x.t });
   };
   const annonceDate = (x, c) => previens(x, c, `ta benne de ${c.vol} m3 est prévue ${jourTexte(c.jour)}, plutôt ${m.CRENEAUX[c.creneau].nom}. Heure indicative.`);
   const possible = (p, passage, t) => { const e = m.empechement(p, passage, t); if (e) throw new Refus(e, 409); };
   const benneDe = (x, num) => {
     const k = m.cleBenne(num);
-    const b = k && db.tous("SELECT * FROM bennes WHERE prestataire=? AND etat<>'retiree'", x.u.prestataire).find(b => m.cleBenne(b.num) === k);
+    const b = k && db.tous("SELECT * FROM bennes WHERE prestataire=? AND etat<>'retiree'", x.u.organisation).find(b => m.cleBenne(b.num) === k);
     if (!b) throw new Refus(k ? `Aucune benne ${String(num).slice(0, 20)} dans ton parc.` : 'Scanne ou tape le numéro de la benne.');
     return b;
   };
@@ -58,9 +61,9 @@ export function actions(db, comptes) {
     return b;
   };
   const cree = (x, o, p) => {
-    const auto = o.sol === 'prive' && m.disponibles(p, o.vol, o.jour, x.t) > 0 && (!x.u.client || (p.reglages.auto && o.jour !== m.jourDe(x.t)));
+    const auto = o.sol === 'prive' && m.disponibles(p, o.vol, o.jour, x.t) > 0 && (!client(x) || (p.reglages.auto && o.jour !== m.jourDe(x.t)));
     const c = {
-      id: randomUUID(), prestataire: x.u.prestataire, ref: 'UW-' + randomInt(36 ** 5, 36 ** 6).toString(36).toUpperCase(), auteur: x.u.id,
+      id: randomUUID(), ref: 'UW-' + randomInt(36 ** 5, 36 ** 6).toString(36).toUpperCase(), auteur: x.u.id,
       statut: auto ? 'acceptee' : 'attente', prix: m.prixCommande(p.reglages, o), ...m.termes(p.reglages, o.dechet), cree: x.t, ...o, prio: o.prio ? 1 : 0,
     };
     db.ajoute('commandes', c);
@@ -69,48 +72,63 @@ export function actions(db, comptes) {
     return c;
   };
   const passage = d => ({ jour: libre(d.jour, 10), creneau: d.creneau, prio: !!d.prio });
+  /** Une personne de mon organisation, ou d'un client dont je gère les accès. */
   const personne = (x, id) => {
-    const p = db.un('SELECT * FROM utilisateurs WHERE id=? AND prestataire=? AND actif=1', String(id), x.u.prestataire);
-    if (!p) throw new Refus('Cette personne est introuvable.', 404);
+    const p = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=? AND u.actif=1', String(id));
+    if (!p || ![p.organisation, p.gerant].includes(x.u.organisation)) throw new Refus('Cette personne est introuvable.', 404);
     return p;
   };
   const garderUnPatron = x => {
-    if (!db.tous('SELECT profils, client FROM utilisateurs WHERE prestataire=? AND actif=1 AND mdp IS NOT NULL', x.u.prestataire)
-      .some(u => droitsDe({ client: u.client, profils: JSON.parse(u.profils) }).equipe >= 3)) throw new Refus('Il faut garder au moins un patron actif.');
+    if (!db.tous('SELECT profils, role FROM utilisateurs WHERE organisation=? AND actif=1 AND mdp IS NOT NULL', x.u.organisation)
+      .some(u => droitsDe({ role: u.role, profils: JSON.parse(u.profils) }).equipe >= 3)) throw new Refus('Il faut garder au moins une personne qui gère les accès.');
   };
-  const profils = (liste, table) => {
+  const profils = (liste, role) => {
     const p = [...new Set(Array.isArray(liste) ? liste : [])];
-    if (!p.length || p.some(k => !Object.hasOwn(table, k))) throw new Refus('Choisis au moins un profil.');
+    if (!p.length || p.some(k => !Object.hasOwn(ROLES[role].profils, k))) throw new Refus('Choisis au moins un profil.');
     return JSON.stringify(p);
   };
   const clientDe = (x, id) => {
-    const c = db.un('SELECT * FROM clients WHERE id=? AND prestataire=?', String(id), x.u.prestataire);
+    const c = db.un('SELECT * FROM clients WHERE id=? AND prestataire=?', String(id), x.u.organisation);
     if (!c) throw new Refus('Choisis le client.');
     return c;
+  };
+  /** La fiche du chantier chez le loueur choisi. Avec un seul loueur, il n'y a pas à choisir. */
+  const chezLoueur = (x, loueur) => {
+    const L = db.tous('SELECT * FROM clients WHERE organisation=?', x.u.organisation);
+    if (!L.length) throw new Refus('Relie d’abord ton entreprise à un loueur.');
+    const f = loueur ? L.find(c => c.prestataire === loueur) : L.length === 1 && L[0];
+    if (!f) throw new Refus('Choisis le loueur.');
+    return f;
+  };
+  const gere = (x, organisation) => db.un('SELECT gerant FROM organisations WHERE id=?', organisation).gerant === x.u.organisation;
+  const fermeAcces = id => { db.fait('DELETE FROM sessions WHERE utilisateur=?', id); db.fait('DELETE FROM liens WHERE utilisateur=?', id); };
+  const nomLibre = (x, nom) => {
+    if (db.tous('SELECT nom FROM clients WHERE prestataire=?', x.u.organisation).some(c => c.nom.toLowerCase() === nom.toLowerCase())) throw new Refus(`Tu as déjà un client ${nom}.`);
   };
 
   const LISTE = {
     // ---- Commandes
     commander: [ou(client, interne('commandes', 2)), (x, d) => {
+      const fiche = client(x) ? chezLoueur(x, d.loueur) : clientDe(x, d.client);
       const o = {
-        client: x.u.client ?? clientDe(x, d.client).id, source: x.u.client ? 'Appli' : parmi(d.source, ['Téléphone', 'Waste Marketplace', 'Autre'], 'd’où vient la commande'),
+        prestataire: fiche.prestataire, client: fiche.id, source: client(x) ? 'Appli' : parmi(d.source, ['Téléphone', 'Waste Marketplace', 'Autre'], 'd’où vient la commande'),
         dechet: parmi(d.dechet, Object.keys(m.DECHETS), 'le déchet'), vol: parmi(d.vol, m.VOLUMES, 'la taille'),
         adresse: texte(d.adresse, 'l’adresse du chantier'), contactNom: libre(d.contactNom, 100), contactTel: libre(d.contactTel, 30),
         sol: parmi(d.sol, ['prive', 'rue'], 'où poser la benne'), ...passage(d),
       };
       if (o.dechet === 'gravats' && o.vol > 10) throw new Refus('Des gravats dans plus de 10 m³ seraient trop lourds à lever.');
-      const p = planning(db, x.u.prestataire);
+      const p = planning(db, fiche.prestataire);
       possible(p, o, x.t);
       const c = cree(x, o, p);
       return { ref: c.ref, statut: c.statut };
     }],
     accepter: [interne('commandes', 2), (x, d) => {
       const c = commande(x, d.id, 'attente');
-      if (m.disponibles(planning(db, x.u.prestataire), c.vol, c.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${c.vol} m³ libre ce jour-là. Propose une autre date.`, 409);
+      if (m.disponibles(planning(db, c.prestataire), c.vol, c.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${c.vol} m³ libre ce jour-là. Propose une autre date.`, 409);
       change(c, { statut: 'acceptee' }); note(x, c, 'Commande acceptée'); annonceDate(x, c);
     }],
     proposer: [interne('commandes', 2), (x, d) => {
-      const c = commande(x, d.id, 'attente'), o = { ...passage(d), prio: c.prio, sol: c.sol, sauf: c.id }, p = planning(db, x.u.prestataire);
+      const c = commande(x, d.id, 'attente'), o = { ...passage(d), prio: c.prio, sol: c.sol, sauf: c.id }, p = planning(db, c.prestataire);
       possible(p, o, x.t);
       if (m.disponibles(p, c.vol, o.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${c.vol} m³ libre ce jour-là.`, 409);
       change(c, { statut: 'proposee', jourDemande: c.jour, jour: o.jour, creneau: o.creneau });
@@ -120,7 +138,7 @@ export function actions(db, comptes) {
     repondre: [ou(client, interne('commandes', 2)), (x, d) => {
       const c = commande(x, d.id, 'proposee');
       if (d.ok !== true) { change(c, { statut: 'annulee' }); note(x, c, 'Autre date refusée'); return; }
-      const ok = c.jour >= m.jourDe(x.t) && m.disponibles(planning(db, x.u.prestataire), c.vol, c.jour, x.t, { sauf: c.id, ferme: true }) > 0;
+      const ok = c.jour >= m.jourDe(x.t) && m.disponibles(planning(db, c.prestataire), c.vol, c.jour, x.t, { sauf: c.id, ferme: true }) > 0;
       change(c, { statut: ok ? 'acceptee' : 'attente' }); note(x, c, 'Autre date acceptée');
       if (ok) annonceDate(x, c);
       return { statut: c.statut };
@@ -132,21 +150,21 @@ export function actions(db, comptes) {
     }],
     annuler: [ou(client, interne('commandes', 2)), (x, d) => {
       const c = commande(x, d.id, 'attente', 'proposee', 'acceptee');
-      if (x.u.client && c.statut === 'acceptee') throw new Refus('Cette commande est acceptée. Appelle le prestataire pour l’annuler.', 409);
+      if (client(x) && c.statut === 'acceptee') throw new Refus('Cette commande est acceptée. Appelle le prestataire pour l’annuler.', 409);
       change(c, { statut: 'annulee' }); note(x, c, 'Commande annulée');
     }],
     demanderEnlevement: [ou(client, interne('commandes', 2)), (x, d) => {
-      const c = commande(x, d.id, 'posee'), o = { ...passage(d), sol: 'prive' }, p = planning(db, x.u.prestataire);
+      const c = commande(x, d.id, 'posee'), o = { ...passage(d), sol: 'prive' }, p = planning(db, c.prestataire);
       possible(p, o, x.t);
       change(c, { statut: 'pleine', enlJour: o.jour, enlCreneau: o.creneau, enlPrio: o.prio ? 1 : 0, prixPrioEnl: o.prio ? p.reglages.prio : 0, location: m.locationDue(c, x.t), route: null });
       note(x, c, 'Enlèvement demandé', o.jour);
       if (!d.remplacer) return;
       // La priorité est déjà payée sur l'enlèvement : c'est le même arrêt.
-      const n = cree(x, { client: c.client, source: x.u.client ? 'Appli' : 'Autre', dechet: c.dechet, vol: c.vol, adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel, sol: c.sol, jour: o.jour, creneau: o.creneau, prio: false, echangeDe: c.id }, planning(db, x.u.prestataire));
+      const n = cree(x, { prestataire: c.prestataire, client: c.client, source: client(x) ? 'Appli' : 'Autre', dechet: c.dechet, vol: c.vol, adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel, sol: c.sol, jour: o.jour, creneau: o.creneau, prio: false, echangeDe: c.id }, planning(db, c.prestataire));
       return { ref: n.ref, statut: n.statut };
     }],
     decaler: [ou(interne('commandes', 2), interne('camions', 2)), (x, d) => {
-      const c = commande(x, d.id, 'acceptee', 'pleine'), p = planning(db, x.u.prestataire), enl = c.statut === 'pleine';
+      const c = commande(x, d.id, 'acceptee', 'pleine'), p = planning(db, c.prestataire), enl = c.statut === 'pleine';
       const lie = enl && p.commandes.find(z => z.echangeDe === c.id && z.statut === 'acceptee');
       const o = { ...passage(d), prio: enl ? c.enlPrio : c.prio, sol: enl ? 'prive' : c.sol, sauf: c.id };
       possible(p, o, x.t);
@@ -199,7 +217,7 @@ export function actions(db, comptes) {
       if (!c.plein) throw new Refus('Enregistre d’abord le poids plein.', 409);
       const vide = entier(d.kg, 1, 60000, 'le poids, en kg');
       if (vide >= c.plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
-      const r = m.pesee(c, reglagesDe(db, x.u.prestataire), c.plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté'));
+      const r = m.pesee(c, reglagesDe(db, c.prestataire), c.plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté'));
       change(c, { ...r, statut: 'terminee', peseLe: x.le, pesePar: x.u.nom });
       if (d.bonEtat !== true) db.change('bennes', c.benne, { etat: 'controle' });
       note(x, c, 'Pesée vide', vide + ' kg'); previens(x, c, `ta benne est pesée, ${r.net} kg net. Le bon est dans l’appli.`);
@@ -209,7 +227,7 @@ export function actions(db, comptes) {
       const c = commande(x, d.id, 'terminee'), plein = entier(d.plein, 1, 60000, 'le poids plein'), vide = entier(d.vide, 1, 60000, 'le poids vide');
       if (vide >= plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
       note(x, c, 'Bon corrigé', `Avant : ${c.plein} kg plein, ${c.vide} kg vide, ${m.DECHETS[c.constate].toLowerCase()}`);
-      change(c, m.pesee(c, reglagesDe(db, x.u.prestataire), plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté')));
+      change(c, m.pesee(c, reglagesDe(db, c.prestataire), plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté')));
     }],
 
     // ---- Parc
@@ -217,11 +235,11 @@ export function actions(db, comptes) {
       const premier = texte(d.num, 'le premier numéro', 20).toUpperCase(), vol = parmi(d.vol, m.VOLUMES, 'la taille'), nb = entier(d.nb, 1, 200, 'le nombre de bennes');
       const [, tete, n] = premier.match(/^(.*?)(\d*)$/);
       if (nb > 1 && !n) throw new Refus('Termine le premier numéro par un chiffre, par exemple B-101.');
-      const pris = new Map(db.tous('SELECT * FROM bennes WHERE prestataire=?', x.u.prestataire).map(b => [m.cleBenne(b.num), b]));
+      const pris = new Map(db.tous('SELECT * FROM bennes WHERE prestataire=?', x.u.organisation).map(b => [m.cleBenne(b.num), b]));
       for (let i = 0; i < nb; i++) {
         const num = n ? tete + String(Number(n) + i).padStart(n.length, '0') : premier, k = m.cleBenne(num), b = pris.get(k);
         if (!k || (b && b.etat !== 'retiree')) throw new Refus(`Le numéro ${num} existe déjà.`);
-        if (b) db.change('bennes', b.id, { etat: 'ok', vol, num }); else db.ajoute('bennes', { id: randomUUID(), prestataire: x.u.prestataire, num, vol, cree: x.t });
+        if (b) db.change('bennes', b.id, { etat: 'ok', vol, num }); else db.ajoute('bennes', { id: randomUUID(), prestataire: x.u.organisation, num, vol, cree: x.t });
       }
       note(x, null, 'Bennes ajoutées', `${nb} de ${vol} m³ à partir de ${premier}`);
     }],
@@ -240,33 +258,65 @@ export function actions(db, comptes) {
         if (typeof d[k] !== 'number' || !Number.isFinite(d[k]) || d[k] < (negatif ? -5000 : 0) || d[k] > 5000 || (!k.startsWith('inc') && !Number.isInteger(d[k]))) throw new Refus('Un des réglages n’est pas un nombre valable.');
         r[k] = d[k];
       }
-      db.change('prestataires', x.u.prestataire, { reglages: JSON.stringify({ ...reglagesDe(db, x.u.prestataire), ...r }) }); note(x, null, 'Réglages changés', JSON.stringify(r));
+      db.change('organisations', x.u.organisation, { reglages: JSON.stringify({ ...reglagesDe(db, x.u.organisation), ...r }) }); note(x, null, 'Réglages changés', JSON.stringify(r));
     }],
     ajouterClient: [interne('commandes', 2), (x, d) => {
-      const nom = texte(d.nom, 'le nom du client'), id = randomUUID();
-      if (db.tous('SELECT nom FROM clients WHERE prestataire=?', x.u.prestataire).some(c => c.nom.toLowerCase() === nom.toLowerCase())) throw new Refus('Ce client existe déjà.');
-      db.ajoute('clients', { id, prestataire: x.u.prestataire, nom, cree: x.t }); note(x, null, 'Client ajouté', nom);
+      const nom = texte(d.nom, 'le nom du client'), id = randomUUID(), organisation = randomUUID();
+      nomLibre(x, nom);
+      db.ajoute('organisations', { id: organisation, nom, gerant: x.u.organisation, cree: x.t }); db.ajoute('roles', { organisation, role: 'chantier' });
+      db.ajoute('clients', { id, prestataire: x.u.organisation, organisation, nom, cree: x.t }); note(x, null, 'Client ajouté', nom);
       return { id };
     }],
-    inviter: [interne('equipe', 3), (x, d) => {
-      const email = courriel(d.email), nom = texte(d.nom, 'le nom', 100), cl = d.client ? clientDe(x, d.client).id : null, p = profils(d.profils, cl ? PROFILS_CLIENT : PROFILS);
+    // Le code vient du client : un loueur ne peut ni chercher ni deviner les clients des autres.
+    relierClient: [interne('commandes', 3), (x, d) => {
+      const organisation = comptes.utiliseCode(d.code), { nom } = db.un('SELECT nom FROM organisations WHERE id=?', organisation);
+      if (db.un('SELECT 1 FROM clients WHERE prestataire=? AND organisation=?', x.u.organisation, organisation)) throw new Refus(`Tu es déjà relié à ${nom}.`);
+      if (!d.client) {
+        nomLibre(x, nom);
+        const id = randomUUID();
+        db.ajoute('clients', { id, prestataire: x.u.organisation, organisation, nom, cree: x.t }); note(x, null, 'Client relié', nom);
+        return { id };
+      }
+      // Ce loueur avait déjà sa fiche : elle garde ses commandes et rejoint la vraie organisation, le double disparaît.
+      const f = clientDe(x, d.client), double = f.organisation;
+      if (!gere(x, double)) throw new Refus('Ce client est déjà relié à son propre compte.');
+      // Le chantier n'a pas choisi ces personnes. À lui de les réinviter : elles retrouveront alors leurs commandes.
+      for (const { id } of db.tous('SELECT id FROM utilisateurs WHERE organisation=?', double)) { fermeAcces(id); db.change('utilisateurs', id, { organisation, actif: 0, mdp: null }); }
+      db.change('clients', f.id, { organisation });
+      db.fait('DELETE FROM roles WHERE organisation=?', double); db.fait('DELETE FROM organisations WHERE id=?', double);
+      note(x, null, 'Client relié', f.nom);
+      return { id: f.id };
+    }],
+    creerCode: [x => client(x) && x.droits.prix >= 1, x => {
+      // Avec un deuxième loueur, le premier ne doit plus pouvoir ouvrir un accès qui montrerait les prix de l'autre.
+      if (x.u.gerant) {
+        db.change('organisations', x.u.organisation, { gerant: null });
+        db.fait('DELETE FROM liens WHERE utilisateur IN (SELECT id FROM utilisateurs WHERE organisation=?)', x.u.organisation);
+        note(x, null, 'Accès repris en main');
+      }
+      note(x, null, 'Code pour un loueur');
+      return { codeLoueur: comptes.creeCode(x.u.organisation) };
+    }],
+    inviter: [gereAcces, (x, d) => {
+      const email = courriel(d.email), nom = texte(d.nom, 'le nom', 100), f = x.u.role === 'loueur' && d.client ? clientDe(x, d.client) : null;
+      if (f && !gere(x, f.organisation)) throw new Refus('Ce client gère lui-même ses accès.');
+      const organisation = f?.organisation ?? x.u.organisation, role = f ? 'chantier' : x.u.role, p = profils(d.profils, role);
       const deja = db.un('SELECT * FROM utilisateurs WHERE email=?', email);
-      if (deja && (deja.actif || deja.prestataire !== x.u.prestataire)) throw new Refus('Cette adresse a déjà un compte.');
+      if (deja && (deja.actif || (deja.organisation !== x.u.organisation && !gere(x, deja.organisation)))) throw new Refus('Cette adresse a déjà un compte.' + (f ? ' Si ce client loue déjà ailleurs, demande-lui un code pour te relier à lui.' : ''));
       const id = deja?.id ?? randomUUID();
-      if (deja) db.change('utilisateurs', id, { nom, client: cl, profils: p, mdp: null, actif: 1 });
-      else db.ajoute('utilisateurs', { id, prestataire: x.u.prestataire, client: cl, nom, email, profils: p, cree: x.t });
+      if (deja) db.change('utilisateurs', id, { nom, organisation, role, profils: p, mdp: null, actif: 1 });
+      else db.ajoute('utilisateurs', { id, organisation, role, nom, email, profils: p, cree: x.t });
       note(x, null, 'Accès donné', `${nom}, ${p}`);
       return { lien: comptes.creeLien(id) };
     }],
-    nouveauLien: [interne('equipe', 3), (x, d) => { const p = personne(x, d.id); note(x, null, 'Nouveau lien d’accès', p.nom); return { lien: comptes.creeLien(p.id) }; }],
-    changerProfils: [interne('equipe', 3), (x, d) => {
-      const p = personne(x, d.id), nv = profils(d.profils, p.client ? PROFILS_CLIENT : PROFILS);
+    nouveauLien: [gereAcces, (x, d) => { const p = personne(x, d.id); note(x, null, 'Nouveau lien d’accès', p.nom); return { lien: comptes.creeLien(p.id) }; }],
+    changerProfils: [gereAcces, (x, d) => {
+      const p = personne(x, d.id), nv = profils(d.profils, p.role);
       db.change('utilisateurs', p.id, { profils: nv }); garderUnPatron(x); note(x, null, 'Droits changés', `${p.nom}, ${nv}`);
     }],
-    retirerAcces: [interne('equipe', 3), (x, d) => {
+    retirerAcces: [gereAcces, (x, d) => {
       const p = personne(x, d.id);
-      db.change('utilisateurs', p.id, { actif: 0 });
-      db.fait('DELETE FROM sessions WHERE utilisateur=?', p.id); db.fait('DELETE FROM liens WHERE utilisateur=?', p.id);
+      db.change('utilisateurs', p.id, { actif: 0 }); fermeAcces(p.id);
       garderUnPatron(x); note(x, null, 'Accès retiré', p.nom);
     }],
   };
@@ -283,8 +333,8 @@ export function actions(db, comptes) {
       const x = { u, droits: droitsDe(u), t, le };
       if (!permis(x)) throw new Refus('Tu n’as pas le droit de faire ça.', 403);
       const r = fait(x, donnees) ?? {};
-      // Un lien d'accès vaut un mot de passe : on ne le garde pas en clair.
-      db.ajoute('operations', { id: op, utilisateur: u.id, reponse: JSON.stringify(r.lien ? {} : r), le: t });
+      // Un lien d'accès ou un code vaut un mot de passe : on ne le garde pas en clair.
+      db.ajoute('operations', { id: op, utilisateur: u.id, reponse: JSON.stringify(r.lien || r.codeLoueur ? {} : r), le: t });
       return r;
     });
   };

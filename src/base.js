@@ -56,12 +56,51 @@ CREATE TABLE sms (
   statut TEXT NOT NULL DEFAULT 'attente', essais INTEGER NOT NULL DEFAULT 0, prochain INTEGER NOT NULL DEFAULT 0, erreur TEXT, cree INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX smsAEnvoyer ON sms(statut, prochain);
+`, `
+-- Chaque acteur est une organisation indépendante, avec un ou plusieurs rôles.
+ALTER TABLE prestataires RENAME TO organisations;
+-- gerant : le loueur qui gère les accès d'un client, tant que ce client ne les a pas repris en main.
+ALTER TABLE organisations ADD COLUMN gerant TEXT REFERENCES organisations(id);
+CREATE TABLE roles (
+  organisation TEXT NOT NULL REFERENCES organisations(id), role TEXT NOT NULL CHECK (role IN ('loueur','chantier','recyclerie')),
+  PRIMARY KEY (organisation, role)
+) STRICT;
+INSERT INTO roles SELECT id, 'loueur' FROM organisations;
+INSERT INTO organisations (id, nom, cree, gerant) SELECT id, nom, cree, prestataire FROM clients;
+INSERT INTO roles SELECT id, 'chantier' FROM clients;
+-- La fiche d'un client chez un loueur. Deux loueurs ont chacun leur fiche, vers la même organisation.
+CREATE TABLE clients2 (
+  id TEXT PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES organisations(id), organisation TEXT NOT NULL REFERENCES organisations(id),
+  nom TEXT NOT NULL, cree INTEGER NOT NULL, UNIQUE (prestataire, nom), UNIQUE (prestataire, organisation)
+) STRICT;
+INSERT INTO clients2 SELECT id, prestataire, id, nom, cree FROM clients;
+DROP TABLE clients;
+ALTER TABLE clients2 RENAME TO clients;
+CREATE INDEX clientsParOrganisation ON clients(organisation);
+CREATE TABLE utilisateurs2 (
+  id TEXT PRIMARY KEY, organisation TEXT, role TEXT,
+  -- 1 : opérateur de la plateforme, au-dessus de toutes les organisations. Ses écrans ne sont pas encore faits.
+  plateforme INTEGER NOT NULL DEFAULT 0,
+  nom TEXT NOT NULL, email TEXT NOT NULL UNIQUE, mdp TEXT, profils TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1, cree INTEGER NOT NULL,
+  CHECK ((plateforme = 1) = (organisation IS NULL)), CHECK ((organisation IS NULL) = (role IS NULL)),
+  FOREIGN KEY (organisation, role) REFERENCES roles(organisation, role)
+) STRICT;
+INSERT INTO utilisateurs2 SELECT id, coalesce(client, prestataire), CASE WHEN plateforme = 1 THEN NULL WHEN client IS NULL THEN 'loueur' ELSE 'chantier' END,
+  plateforme, nom, email, mdp, profils, actif, cree FROM utilisateurs;
+DROP TABLE utilisateurs;
+ALTER TABLE utilisateurs2 RENAME TO utilisateurs;
+CREATE INDEX utilisateursParOrganisation ON utilisateurs(organisation);
+CREATE INDEX commandesParClient ON commandes(client);
+ALTER TABLE journal RENAME COLUMN prestataire TO organisation;
+-- Code qu'un chantier donne à un autre loueur pour se relier à lui.
+CREATE TABLE codes (hash TEXT PRIMARY KEY, organisation TEXT NOT NULL UNIQUE REFERENCES organisations(id), expire INTEGER NOT NULL) STRICT;
 `];
 
-export function ouvreBase(chemin) {
+/** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
+export function ouvreBase(chemin, jusqua = MIGRATIONS.length) {
   if (chemin !== ':memory:') mkdirSync(dirname(chemin), { recursive: true });
   const db = new DatabaseSync(chemin);
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;');
   const cache = new Map();
   const req = sql => cache.get(sql) ?? cache.set(sql, db.prepare(sql)).get(sql);
   const base = {
@@ -82,7 +121,12 @@ export function ouvreBase(chemin) {
     },
     ferme: () => db.close(),
   };
-  for (let v = db.prepare('PRAGMA user_version').get().user_version; v < MIGRATIONS.length; v++)
-    base.transaction(() => { db.exec(MIGRATIONS[v]); db.exec(`PRAGMA user_version=${v + 1}`); });
+  for (let v = db.prepare('PRAGMA user_version').get().user_version; v < jusqua; v++)
+    base.transaction(() => {
+      db.exec(MIGRATIONS[v]); db.exec(`PRAGMA user_version=${v + 1}`);
+      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error(`Migration ${v + 1} : des liens entre tables sont cassés, la base reste comme avant.`);
+    });
+  // Coupé pendant les migrations, qui reconstruisent des tables, puis vérifié à chaque écriture.
+  db.exec('PRAGMA foreign_keys=ON');
   return base;
 }

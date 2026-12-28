@@ -55,7 +55,7 @@ export function creeServeur(config) {
 
   const ROUTES = {
     'GET /api/etat': req => ({ corps: etat(db, connecte(req)) }),
-    'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive' }) }),
+    'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '' }) }),
     'POST /api/action': async req => { const u = connecte(req), r = agit(u, await corps(req)); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
     'POST /api/inscription': async (req, _, ip) => ouvre(await C.inscrit(await corps(req), ip)),
     'POST /api/connexion': async (req, _, ip) => ouvre(await C.connecte(await corps(req), ip)),

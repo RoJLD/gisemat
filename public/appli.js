@@ -1,10 +1,12 @@
 import { appel, creeFile, applique, SansReseau } from './reseau.js';
 import { scanne } from './scan.js';
-import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert } from './vues.js';
+import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK } from './vues.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
 const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '' }, K: {}, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [] };
+// Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
+const CLE_ETAT = 'uw-etat-2';
 let minuteur, eteint = null, attend = false;
 
 const dit = t => { const m = dlg.open && dlg.querySelector('#avis') || $('message'); m.textContent = t; clearTimeout(minuteur); minuteur = setTimeout(() => { m.textContent = ''; }, 5000); };
@@ -19,7 +21,7 @@ function dessine() {
   const f = document.activeElement?.id, ouverts = [...document.querySelectorAll('details')].filter(d => d.open).map(d => d.id);
   const envoi = S.attente.filter(a => !a.erreur), echecs = S.attente.filter(a => a.erreur);
   app.innerHTML = `<div class="cadre"><aside><img src="/logo-negatif.svg" alt="__NOM__"><nav aria-label="Principal">${L.map(([k, n, b]) => `<button id="nav-${k}" data-a="va" data-v="${k}" ${k === S.vue ? 'aria-current="page"' : ''}>${n}<span>${b || ''}</span></button>`).join('')}</nav>
-<div id="qui"><span>${esc(S.E.moi.nom)}<br>${esc(S.E.moi.nomClient ?? S.E.moi.entreprise)}</span><button data-a="sortir">Quitter</button></div></aside><main>
+<div id="qui"><span>${esc(S.E.moi.nom)}<br>${esc(S.E.moi.entreprise)}</span><button data-a="sortir">Quitter</button></div></aside><main>
 ${S.horsLigne ? `<p class="alerte ecran"><strong>Sans réseau.</strong> Tu vois les dernières données reçues${envoi.length ? `. ${envoi.length > 1 ? envoi.length + ' actions partiront' : 'Une action partira'} dès que tu captes` : ''}.</p>` : envoi.length ? `<p class="alerte ecran">${envoi.length > 1 ? envoi.length + ' actions en cours' : 'Une action en cours'} d’envoi.</p>` : ''}
 ${echecs.map(a => `<div class="alerte rang bords ecran"><span><strong>À revoir : ${esc(a.libelle)}</strong><br>${esc(a.erreur)}</span><button data-a="oublie" data-v="${a.op}">J’ai compris</button></div>`).join('')}
 ${VUES[S.vue](S)}</main></div>`;
@@ -31,18 +33,19 @@ const occupe = () => dlg.open || (/INPUT|SELECT/.test(document.activeElement?.ta
 async function planning() {
   const d = S.E?.moi;
   if (!d || !(d.client || d.droits.commandes || d.droits.camions >= 2)) return;
-  const k = S.F.vol + S.F.sol;
-  try { S.K[k] = await appel('GET', `/api/calendrier?vol=${S.F.vol}&sol=${S.F.sol}`); } catch { /* le bandeau sans réseau suffit */ }
+  if (d.client && !offre(S)) return;
+  const k = cleK(S);
+  try { S.K[k] = await appel('GET', `/api/calendrier?vol=${S.F.vol}&sol=${S.F.sol}${d.client ? '&loueur=' + offre(S).id : ''}`); } catch { /* le bandeau sans réseau suffit */ }
 }
 async function recharge(discret) {
   try {
     if (S.file) await S.file.vide();
     const E = await appel('GET', '/api/etat');
-    S.E = E; S.file = creeFile(E.moi.id); S.horsLigne = false; garde('uw-etat', JSON.stringify(E));
+    S.E = E; S.file = creeFile(E.moi.id); S.horsLigne = false; garde(CLE_ETAT, JSON.stringify(E));
     if (S.vue === 'commander' || !S.vue) await planning();
   } catch (e) {
     if (e instanceof SansReseau) S.horsLigne = !!S.E;
-    else if (e.code === 401) { S.E = null; S.file = null; garde('uw-etat', null); }
+    else if (e.code === 401) { S.E = null; S.file = null; garde(CLE_ETAT, null); }
     else { dit(e.message); if (!S.E) { dessine(); return; } }
   }
   if (discret && occupe()) attend = true; else dessine();
@@ -84,7 +87,7 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     if (dlg.open) dlg.close();
-    garde('uw-etat', null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -95,17 +98,21 @@ const A = {
     if (k === 'dechet' && v === 'gravats' && S.F.vol > 10) S.F.vol = 10;
     if (k === 'jour') S.F.creneau = -1;
     dessine();
-    if (['vol', 'sol', 'dechet'].includes(k)) { await planning(); dessine(); }
+    if (['vol', 'sol', 'dechet', 'loueur'].includes(k)) { await planning(); dessine(); }
   },
   async commander() {
-    const { F } = S, c = !S.E.moi.client, d = { dechet: F.dechet, vol: F.vol, sol: F.sol, jour: F.jour, creneau: F.creneau, prio: F.prio, adresse: val('adresse'), contactNom: val('contactNom'), contactTel: val('contactTel'), ...(c ? { client: val('client'), source: val('source') || 'Téléphone' } : {}) };
+    const { F } = S, c = !S.E.moi.client, d = { dechet: F.dechet, vol: F.vol, sol: F.sol, jour: F.jour, creneau: F.creneau, prio: F.prio, adresse: val('adresse'), contactNom: val('contactNom'), contactTel: val('contactTel'), ...(c ? { client: val('client'), source: val('source') || 'Téléphone' } : { loueur: offre(S).id }) };
     if (c && !d.client) { dit('Choisis le client, ou ajoute-le.'); return; }
     if (!d.adresse) { dit('Indique l’adresse du chantier.'); $('adresse').focus(); return; }
     const r = await agit('commander', d, 'Commande');
     if (r) { vide('adresse', 'contactNom', 'contactTel'); F.jour = ''; F.prio = false; va(c ? 'commandes' : 'mes'); dit(r.statut === 'acceptee' ? `Commande ${r.ref} acceptée.` : `Commande ${r.ref} envoyée. La date reste à confirmer.`); }
   },
-  recommander: v => { const c = par(v); Object.assign(S.F, { dechet: c.dechet, vol: c.vol, sol: c.sol, jour: '' }); Object.assign(S.V, { adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel }); va('commander'); },
+  recommander: v => { const c = par(v); Object.assign(S.F, { dechet: c.dechet, vol: c.vol, sol: c.sol, jour: '', loueur: c.loueur }); Object.assign(S.V, { adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel }); va('commander'); },
   async ajouterClient() { const nom = val('nouveauClient'); const r = await agit('ajouterClient', { nom }, 'Client', 'Client ajouté.'); if (r) { vide('nouveauClient'); S.V.client = r.id; dessine(); } },
+
+  async relierClient() { if (await agit('relierClient', { code: val('l-code'), client: val('l-client') || null }, 'Relier un client', 'Client relié.')) { vide('l-code', 'l-client'); dessine(); } },
+  reprendre: () => ouvre(dialogues.reprendre()),
+  async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
   // Commandes
   accepter: v => agit('accepter', { id: v }, 'Accepter', 'Commande acceptée.'),
@@ -115,7 +122,7 @@ const A = {
   repondre: (v, k) => agit('repondre', { id: v, ok: k === 'oui' }, 'Répondre', r => (k !== 'oui' ? 'Commande annulée.' : r.statut === 'acceptee' ? 'Date acceptée.' : 'Date notée. Le prestataire doit encore trouver une benne.')),
   async dates(v, k) {
     const c = par(v);
-    let K; try { K = await appel('GET', `/api/calendrier?vol=${c.vol}&sol=${k === 'enlevement' || c.statut === 'pleine' ? 'prive' : c.sol}`); } catch (e) { dit(e.message); return; }
+    let K; try { K = await appel('GET', `/api/calendrier?vol=${c.vol}&sol=${k === 'enlevement' || c.statut === 'pleine' ? 'prive' : c.sol}${c.loueur ? '&loueur=' + c.loueur : ''}`); } catch (e) { dit(e.message); return; }
     S.F.mode = 'enlever'; S.F.prioEnl = false; S.dates = { c, k, K }; ouvre(dialogues.dates(S));
   },
   datesChoix: (v, k) => { S.V['d-date'] = val('d-date'); S.F[k] = k === 'prioEnl' ? v === '1' : v; ouvre(dialogues.dates(S)); const s = $('d-date'); if ([...(s?.options ?? [])].some(o => o.value === S.V['d-date'])) s.value = S.V['d-date']; },
@@ -220,12 +227,13 @@ addEventListener('offline', () => { if (S.E) { S.horsLigne = true; if (!occupe()
 addEventListener('hashchange', demarre);
 
 async function demarre() {
+  garde('uw-etat', null);
   const jeton = location.hash.match(/^#invitation\/([\w-]+)$/)?.[1];
   if (jeton) {
     try { S.lien = { jeton, ...(await appel('POST', '/api/lien', { jeton })) }; S.entree = 'lien'; } catch (e) { S.entree = 'connexion'; dit(e.message); }
-    S.E = null; S.file = null; garde('uw-etat', null); dessine(); return;
+    S.E = null; S.file = null; garde(CLE_ETAT, null); dessine(); return;
   }
-  const garde_ = localStorage.getItem('uw-etat');
+  const garde_ = localStorage.getItem(CLE_ETAT);
   if (garde_) { S.E = JSON.parse(garde_); S.file = creeFile(S.E.moi.id); dessine(); }
   await recharge();
 }

@@ -22,7 +22,7 @@ export async function lance(config = {}) {
     };
   };
   let n = 0;
-  const entreprise = async (nom = 'Bennes Test') => { const v = visiteur(); await v.post('/api/inscription', { entreprise: nom, nom: 'Patron', email: `patron${++n}@exemple.fr`, mdp: MDP }); return v; };
+  const entreprise = async (nom = 'Bennes Test', role = 'loueur') => { const v = visiteur(); await v.post('/api/inscription', { entreprise: nom, role, nom: 'Patron', email: `patron${++n}@exemple.fr`, mdp: MDP }); return v; };
   const invite = async (patron, profils, client) => {
     const { lien } = await patron.agit('inviter', { nom: 'Personne ' + ++n, email: `p${n}@exemple.fr`, profils, client }), v = visiteur();
     await v.post('/api/lien/utiliser', { jeton: lien.split('/').at(-1), mdp: MDP });

@@ -13,13 +13,27 @@ export const PROFILS = {
 
 export const PROFILS_CLIENT = {
   chef: { nom: 'Chef de chantier', droits: {} },
-  siege: { nom: 'Siège du client', droits: { prix: 1 } },
+  siege: { nom: 'Siège du client', droits: { prix: 1, equipe: 3 } },
+};
+
+export const PROFILS_RECYCLERIE = {
+  responsable: { nom: 'Responsable', droits: { equipe: 3 } },
+  acheteur: { nom: 'Acheteur', droits: {} },
+};
+
+/** Ce qu'une organisation peut être, ses profils, et celui de la personne qui l'inscrit. */
+export const ROLES = {
+  loueur: { nom: 'Loueur de bennes', profils: PROFILS, premier: 'patron' },
+  chantier: { nom: 'Entreprise de chantier', profils: PROFILS_CLIENT, premier: 'siege' },
+  recyclerie: { nom: 'Recyclerie ou acheteur de matière', profils: PROFILS_RECYCLERIE, premier: 'responsable' },
 };
 
 export function droitsDe(utilisateur) {
-  const table = utilisateur.client ? PROFILS_CLIENT : PROFILS;
+  const table = ROLES[utilisateur.role].profils;
   const droits = Object.fromEntries(DOMAINES.map(d => [d, 0]));
   for (const p of utilisateur.profils)
     for (const [d, n] of Object.entries(table[p]?.droits ?? {})) droits[d] = Math.max(droits[d], n);
+  // Tant qu'un loueur gère les accès de ce client, le client ne les gère pas.
+  if (utilisateur.gerant) droits.equipe = 0;
   return droits;
 }

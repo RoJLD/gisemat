@@ -13,7 +13,7 @@ for (const f of [base, base + '-wal', base + '-shm']) rmSync(f, { force: true })
 const CODE = local ? '' : randomUUID();
 const { serveur, db, comptes, agit } = creeServeur({ ...configEnv({ PRODUCTION: process.env.PRODUCTION, PROXY: process.env.PROXY }), base, codeInscription: CODE });
 
-const J = 864e5, t0 = Date.now() - 20 * J, compte = id => { const u = db.un('SELECT * FROM utilisateurs WHERE id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
+const J = 864e5, t0 = Date.now() - 20 * J, compte = id => { const u = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
 const parMail = email => compte(db.un('SELECT id FROM utilisateurs WHERE email=?', email).id);
 const fais = (u, type, donnees, t = Date.now()) => agit(u, { op: randomUUID(), type, donnees, faitLe: t }, t);
 // En ligne, le code est inventé à chaque lancement : personne d'autre ne peut créer d'entreprise dans la démo.
@@ -37,4 +37,13 @@ const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now()
 const d = commande(Date.now() - 6 * J, { dechet: 'cartons', vol: 30, adresse: '8 allée Modèle, 69100 Villeurbanne' }); pose(d, 'B-401', Date.now() - 5 * J); enl(d, Date.now() - 2 * J); fais(gens.chauffeur, 'enlever', { id: d, num: 'B-401' }, Date.now() - 36e5);
 commande(Date.now(), { prio: true }); commande(Date.now(), { dechet: 'platre', vol: 10, sol: 'rue', adresse: '4 quai du Test, 69007 Lyon' });
 
-serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens)].map(k => k + '@demo.test').join(', ')}`));
+// Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.
+const { codeLoueur } = fais(gens.siege, 'creerCode', {});
+await comptes.inscrit({ code: CODE, entreprise: 'Bennes du Sud (fictif)', nom: 'Noa, patron', email: 'patron2@demo.test', mdp: MDP }, 'demo');
+const patron2 = parMail('patron2@demo.test');
+fais(patron2, 'ajouterBennes', { num: 'S-01', vol: 8, nb: 3 });
+fais(patron2, 'relierClient', { code: codeLoueur });
+fais(parMail('siege@demo.test'), 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(Date.now())[1], creneau: 0, prio: false });
+await comptes.inscrit({ code: CODE, role: 'recyclerie', entreprise: 'Recyclerie Exemple (fictif)', nom: 'Charlie, recyclerie', email: 'recyclerie@demo.test', mdp: MDP }, 'demo');
+
+serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'patron2', 'recyclerie'].map(k => k + '@demo.test').join(', ')}`));

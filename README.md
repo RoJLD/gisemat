@@ -25,14 +25,16 @@ Le nom est dans `src/marque.js`, les logos et icônes dans `public/`.
 
 ## Ce que fait le MVP
 
-- **Comptes :** une entreprise de bennes, son équipe et ses clients. Chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
+- **Organisations :** loueur de bennes, entreprise de chantier, recyclerie ou acheteur de matière. Chacune a son compte et ses profils. Un chantier peut travailler avec plusieurs loueurs, qui ne se voient pas entre eux.
+- **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
+- **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Dès que le client crée un code pour un autre loueur, il les gère seul.
 - **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids saisis à la main, bon créé automatiquement, surpoids et mauvais tri calculés.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
 
-Pas encore fait : carte, réseau de confrères, vente de matière, factures, paiement, bascule connectée, photos, vue de l'opérateur de la plateforme. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, carte, réseau de confrères, vente de matière, factures, paiement, bascule connectée, photos, vue de l'opérateur de la plateforme. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Mettre en ligne
 
