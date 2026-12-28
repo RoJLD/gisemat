@@ -62,6 +62,7 @@ video{width:100%;border-radius:4px;background:#000;aspect-ratio:1;object-fit:cov
 .etiquettes div{background:#fff;color:#000;border:2px solid #000;padding:14px;text-align:center;break-inside:avoid;display:grid;gap:8px;justify-items:center}.etiquettes svg{width:100%;height:auto}.etiquettes .num{font-size:38px}
 .invisible{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;padding:0;border:0}label.bt:focus-within{outline:3px solid var(--bleu);outline-offset:2px}
 .photos{display:flex;flex-wrap:wrap;gap:8px}.photos a{display:block}.photos img{width:88px;height:88px;object-fit:cover;border-radius:4px;display:block;background:var(--trait)}
+.pastille{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px}
 #carte{display:block;width:100%;height:clamp(340px,62vh,640px);background:var(--doux);border-radius:4px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}#carte text{font:600 13px Archivo,sans-serif;fill:var(--encre)}#carte .nb{font-weight:800;fill:var(--fond)}#carte g[data-a]{cursor:pointer}
 .fil{display:grid;gap:10px}.fil p{white-space:pre-wrap;overflow-wrap:anywhere}#qui select{height:40px;font-size:15px;border:1px solid #ffffff66;background:__BARRE__;color:#fff;padding:0 8px}
 @media(max-width:900px){.deux,.tour{grid-template-columns:minmax(0,1fr)}main{padding-top:24px}.suivi{font-size:12px}
