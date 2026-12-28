@@ -434,12 +434,8 @@ export function actions(db, comptes, bascule, positions) {
       return { id: f.id };
     }],
     creerCode: [x => client(x) && x.droits.prix >= 1, x => {
-      // Avec un deuxième loueur, le premier ne doit plus pouvoir ouvrir un accès qui montrerait les prix de l'autre.
-      if (x.u.gerant) {
-        db.change('organisations', x.u.organisation, { gerant: null });
-        db.fait('DELETE FROM liens WHERE utilisateur IN (SELECT id FROM utilisateurs WHERE organisation=?)', x.u.organisation);
-        note(x, null, 'Accès repris en main');
-      }
+      // Avec un deuxième loueur, le premier ne doit plus avoir d'accès qui montrerait les prix de l'autre : voir comptes.reprend.
+      if (x.u.gerant) throw new Refus('Reprends d’abord la gestion de tes accès.', 409);
       note(x, null, 'Code pour un loueur');
       return { codeLoueur: comptes.creeCode(x.u.organisation) };
     }],

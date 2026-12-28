@@ -28,7 +28,7 @@ const client = fais(patron, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id;
 const gens = {};
 for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['chauffeur']], ['simule', 'Maxime, chauffeur simulé', ['chauffeur']], ['bascule', 'Lou, bascule', ['peseur']], ['chef', 'Sacha, chef de chantier', ['chef'], client], ['siege', 'Alix, siège du client', ['siege'], client]]) {
   const { lien } = fais(patron, 'inviter', { nom, email: cle + '@demo.test', profils, client: cl });
-  await comptes.utiliseLien({ jeton: lien.split('/').at(-1), mdp: MDP }, 'demo');
+  await comptes.utiliseLien({ jeton: lien.split('/').at(-1), mdp: cle === 'siege' ? MDP + '-1' : MDP }, 'demo');
   gens[cle] = parMail(cle + '@demo.test');
 }
 const commande = (t, o) => { const [jour] = joursReservables(t).slice(1); const { ref } = fais(gens.chef, 'commander', { dechet: 'bois', vol: 8, adresse: '12 rue des Essais, 69003 Lyon', contactNom: 'Sacha', contactTel: '', sol: 'prive', jour, creneau: 1, prio: false, ...o }, t); return db.un('SELECT id FROM commandes WHERE ref=?', ref).id; };
@@ -54,7 +54,12 @@ const roule = () => {
 roule(); setInterval(roule, 6000).unref();
 
 // Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.
-const { codeLoueur } = fais(gens.siege, 'creerCode', {});
+// Le siège reprend d'abord ses accès, avec un nouveau mot de passe, puis réinvite son chef de chantier.
+const jetonSiege = await comptes.connecte({ email: 'siege@demo.test', mdp: MDP + '-1' }, 'demo');
+await comptes.reprend(jetonSiege, { mdp: MDP });
+const siege = parMail('siege@demo.test'), retour = fais(siege, 'inviter', { nom: 'Sacha, chef de chantier', email: 'chef@demo.test', profils: ['chef'] });
+await comptes.utiliseLien({ jeton: retour.lien.split('/').at(-1), mdp: MDP }, 'demo');
+const { codeLoueur } = fais(siege, 'creerCode', {});
 await comptes.inscrit({ code: CODE, entreprise: 'Bennes du Sud (fictif)', nom: 'Noa, patron', email: 'patron2@demo.test', mdp: MDP }, 'demo');
 const patron2 = parMail('patron2@demo.test');
 fais(patron2, 'ajouterBennes', { num: 'S-01', vol: 8, nb: 3 });

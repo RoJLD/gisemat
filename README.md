@@ -28,7 +28,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Organisations :** loueur de bennes, entreprise de chantier, recyclerie ou acheteur de matière. Chacune a son compte et ses profils. Un chantier peut travailler avec plusieurs loueurs, qui ne se voient pas entre eux.
 - **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
-- **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Dès que le client crée un code pour un autre loueur, il les gère seul.
+- **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Avant de donner un code à un autre loueur, le client reprend cette gestion : il choisit un nouveau mot de passe, tous les autres accès de son entreprise sont fermés, et il réinvite son équipe.
 - **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est calculée, pas encore facturée.
 - **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.

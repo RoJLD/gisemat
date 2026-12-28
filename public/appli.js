@@ -145,7 +145,7 @@ const A = {
   async ajouterClient() { const nom = val('nouveauClient'); const r = await agit('ajouterClient', { nom }, 'Client', 'Client ajouté.'); if (r) { vide('nouveauClient'); S.V.client = r.id; dessine(); } },
 
   async relierClient() { if (await agit('relierClient', { code: val('l-code'), client: val('l-client') || null }, 'Relier un client', 'Client relié.')) { vide('l-code', 'l-client'); dessine(); } },
-  reprendre: () => ouvre(dialogues.reprendre()),
+  reprendre: () => ouvre(dialogues.reprendre(S)),
   async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
   // Confrères
@@ -314,6 +314,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'f-connexion') await appel('POST', '/api/connexion', d);
     if (f.id === 'f-inscription') await appel('POST', '/api/inscription', d);
     if (f.id === 'f-lien') { await appel('POST', '/api/lien/utiliser', { jeton: S.lien.jeton, mdp: d.mdp }); history.replaceState(null, '', '/'); S.lien = null; }
+    if (f.id === 'f-reprise') { await appel('POST', '/api/reprise', d); dlg.close(); await recharge(); await A.creerCode(); return; }
     S.V = {}; S.vue = ''; await recharge();
   } catch (x) { b.disabled = false; dit(x.message); }
 });

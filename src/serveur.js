@@ -66,13 +66,17 @@ export function creeServeur(config) {
   const ROUTES = {
     'GET /api/etat': req => ({ corps: etat(db, connecte(req)) }),
     'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
-    'POST /api/action': async req => { const u = connecte(req), r = agit(u, await corps(req)); situeAdresses(); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
+    'POST /api/action': async req => {
+      connecte(req);
+      // Le compte est relu après l'envoi : il a pu être fermé pendant ce temps.
+      const o = await corps(req), r = agit(connecte(req), o);
+      situeAdresses(); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
     'GET /api/bascule': req => { const u = connecte(req); return { corps: B.montre(u) }; },
     // Appelée par le boîtier de la bascule, avec sa clé et sans compte
     'POST /api/bascule': async req => ({ corps: B.recoit(req.headers.authorization, await corps(req)) }),
     // Appelée par le serveur du fabricant de traceurs, avec la clé du loueur
     'POST /api/traceurs': async req => ({ corps: T.recoit(req.headers.authorization, await corps(req)) }),
-    'POST /api/position': async req => { const u = connecte(req); return { corps: T.camion(u, await corps(req)) }; },
+    'POST /api/position': async req => { connecte(req); const o = await corps(req); return { corps: T.camion(connecte(req), o) }; },
     'POST /api/document': async (req, url) => { const u = connecte(req); D.droit(u); return { corps: D.depose(u, url.searchParams, await octets(req, 10 * 1024 * 1024)) }; },
     'GET /api/document': (req, url) => ({ fichier: D.lit(connecte(req), url.searchParams.get('id')) }),
     'POST /api/photo': async (req, url) => { const u = connecte(req); return { corps: P.depose(u, url.searchParams, await octets(req, 3 * 1024 * 1024)) }; },
@@ -81,6 +85,7 @@ export function creeServeur(config) {
     'POST /api/connexion': async (req, _, ip) => ouvre(await C.connecte(await corps(req), ip)),
     'POST /api/lien': async (req, _, ip) => ({ corps: C.litLien(await corps(req), ip) }),
     'POST /api/lien/utiliser': async (req, _, ip) => ouvre(await C.utiliseLien(await corps(req), ip)),
+    'POST /api/reprise': async req => { connecte(req); const o = await corps(req); return ouvre(await C.reprend(jetonDe(req), o)); },
     'POST /api/deconnexion': req => { const u = C.utilisateur(jetonDe(req)); if (u) arrete(db, u.id, Date.now()); C.deconnecte(jetonDe(req) ?? ''); return { corps: {}, cookie: cookie('', 0) }; },
     'GET /api/sante': () => ({ corps: { ok: true } }),
   };

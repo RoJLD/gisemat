@@ -40,7 +40,7 @@ function objets(S, esc, l, h) {
   const point = (id, p, nom, dessin, dit, plus = '') => { const sel = id.split(',').some(i => choisi.has(i)); return `<g data-a="point" data-v="${esc(id)}" tabindex="0" role="button" aria-label="${esc(dit)}" class="${sel ? 'choisi' : ''} ${plus}" transform="translate(${p[0]} ${p[1]})"><circle r="22" fill="transparent"/>${dessin}</g>`; };
   const bruts = [];
   for (const { p, L } of G) {
-    const rouge = L.some(c => c.statut === 'pleine' || c.reste < 0), bouge = L.some(c => c.bouge), nom = L.length === 1 ? L[0].num ?? 'À poser' : L.every(c => c.adresse === L[0].adresse) ? L[0].adresse.split(',')[0] : L[0].ou.ville.replace(/ Arrondissement$/, '');
+    const bouge = L.some(c => c.bouge), rouge = bouge || L.some(c => c.statut === 'pleine' || c.reste < 0), nom = L.length === 1 ? L[0].num ?? 'À poser' : L.every(c => c.adresse === L[0].adresse) ? L[0].adresse.split(',')[0] : L[0].ou.ville.replace(/ Arrondissement$/, '');
     bruts.push([p, nom, point(L.map(c => c.id).join(','), p, nom, `<circle r="15" class="rond" fill="var(--${rouge ? 'plein' : L.some(c => c.statut === 'posee') ? 'encre' : 'bleu'})"/><text class="nb" y="5" text-anchor="middle">${bouge ? '!' : L.length}</text>`, `${nom}, ${L.length > 1 ? L.length + ' chantiers' : 'un chantier'}${bouge ? ', benne déplacée' : ''}`)]);
   }
   for (const b of parties(S)) bruts.push([px(b.partie), b.num, point('benne:' + b.num, px(b.partie), b.num, '<circle r="15" class="rond" fill="var(--plein)"/><text class="nb" y="5" text-anchor="middle">!</text>', b.num + ', loin du dépôt')]);

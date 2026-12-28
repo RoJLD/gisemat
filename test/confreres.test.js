@@ -128,7 +128,9 @@ test('un confrère retiré ne voit plus rien, un code de client ne fait pas un c
   const { id: b } = await besoin(deux), k = (await un.etat()).confreres.find(x => x.nom === 'Loueur Deux');
   await un.agit('retirerConfrere', { id: k.id });
   assert.equal(await besoin(deux), undefined); assert.equal((await deux.etat()).confreres.length, 0); assert.equal((await deux.agit('prendre', { id: b })).code, 404);
-  assert.equal((await deux.agit('relierConfrere', { code: (await siege.agit('creerCode')).codeLoueur })).code, 400);
+  assert.equal((await siege.post('/api/reprise', { mdp: MDP + '-neuf' })).code, 200);
+  const codeClient = (await siege.agit('creerCode')).codeLoueur; assert.ok(codeClient);
+  assert.equal((await deux.agit('relierConfrere', { code: codeClient })).code, 400);
   assert.equal((await deux.agit('relierClient', { code: (await un.agit('codeConfrere')).codeLoueur })).code, 400);
   assert.equal((await un.agit('relierConfrere', { code: (await un.agit('codeConfrere')).codeLoueur })).code, 400);
 });
