@@ -390,6 +390,17 @@ CREATE TABLE signalements (
 ) STRICT;
 CREATE INDEX signalementsParBenne ON signalements(benne, le);
 CREATE INDEX signalementsParCommande ON signalements(commande) WHERE etat='ouvert';
+`, `
+-- Un camion venu pour rien. photo : la preuve, choisie par le téléphone, qui peut arriver après. metres : distance au chantier, si le chauffeur partageait sa position.
+CREATE TABLE passagesVides (
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), type TEXT NOT NULL, note TEXT NOT NULL, photo TEXT NOT NULL UNIQUE, metres INTEGER,
+  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), par TEXT NOT NULL, le INTEGER NOT NULL, recu INTEGER NOT NULL,
+  etat TEXT NOT NULL DEFAULT 'declare' CHECK (etat IN ('declare','facture','offert')), montant INTEGER, decidePar TEXT, decideLe INTEGER, CHECK ((etat='facture') = (montant IS NOT NULL))
+) STRICT;
+CREATE INDEX passagesVidesParCommande ON passagesVides(commande);
+-- fraisVide : le tarif connu quand la commande a été passée. Vide pour les commandes d'avant. prixVide : la somme facturée.
+ALTER TABLE commandes ADD COLUMN fraisVide INTEGER;
+ALTER TABLE commandes ADD COLUMN prixVide INTEGER NOT NULL DEFAULT 0;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

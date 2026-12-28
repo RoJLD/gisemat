@@ -12,7 +12,7 @@ import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
 import { deplace } from './repartir.js';
 import { lisFec, decode, nomFec } from './fec.js';
-import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
+import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, dateReleve, arretEnCours, arretsAFaire } from './vues.js';
 // Après vues.js, dont ce module dépend
 import * as Signature from './signature.js';
 
@@ -277,6 +277,8 @@ const A = {
   },
   ecarterSignalement: v => agit('ecarterSignalement', { id: v }, 'Signalement écarté', 'Signalement écarté.'),
   ecarterBenne: v => agit('ecarterSignalement', { signalement: Number(v) }, 'Signalement réglé', 'Signalement réglé.'),
+  facturerPassage: v => { const [id, passage] = v.split('|'); return agit('deciderPassage', { id, passage: Number(passage), facture: true }, 'Passage à vide', 'Passage à vide facturé.'); },
+  offrirPassage: v => { const [id, passage] = v.split('|'); return agit('deciderPassage', { id, passage: Number(passage), facture: false }, 'Passage à vide', 'Passage à vide non facturé.'); },
   regler_pb: v => agit('reglerProblemes', { id: v }, 'Problème réglé', 'Problème réglé.'),
 
   commande: v => ouvre(dialogues.commande(S, par(v))),
@@ -312,9 +314,10 @@ const A = {
   async cleTraceurs() { const r = await agit('cleTraceurs', {}, 'Traceurs'); if (r) ouvre(dialogues.cle(r.secret, 'Clé des traceurs', 'au fabricant des traceurs')); },
   signaler: v => ouvre(dialogues.probleme(S, par(v))),
   async signalerOk(v) {
-    const f = $('p-photo').files[0], adresse = par(v).adresse, d = { id: v, type: val('p-type'), note: val('p-note') };
-    if (f) try { await Photos.garde(S.E.moi.id, v, 'Problème', f); } catch (e) { dit(e.message); return; }
-    await agit('signaler', d, 'Problème à ' + adresse, 'Problème signalé.');
+    const f = $('p-photo').files[0], adresse = par(v).adresse, d = { id: v, type: val('p-type'), note: val('p-note') }, aVide = val('p-vide') === 'oui';
+    if (aVide && !f) { dit('Prends une photo : elle sert de preuve au passage à vide.'); return; }
+    if (f) try { const photo = await Photos.garde(S.E.moi.id, v, 'Problème', f); if (aVide) d.passage = { photo }; } catch (e) { dit(e.message); return; }
+    await agit('signaler', d, 'Problème à ' + adresse, aVide ? 'Passage à vide noté.' : 'Problème signalé.');
     if (f) S.photos = await Photos.enAttente(S.E.moi.id);
   },
   point: v => { S.F.point = v; dessine(); },
@@ -412,7 +415,7 @@ const A = {
     a.href = url; a.download = `registre-${S.G.type}-${S.G.periode}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
   async registreIdentite() { const K = ['raison', 'siret', 'adresse', 'recepisse', 'traitement']; if (await agit('reglerRegistre', Object.fromEntries(K.map(k => [k, val('rg-' + k)])), 'Registre', 'Enregistré.')) vide(...K.map(k => 'rg-' + k)); },
-  copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), S.E.dechets[c.constate], c.net, ...(prix ? [c.total] : [])])]); },
+  copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(dateReleve(c)).toLocaleDateString('fr-FR'), c.net ? S.E.dechets[c.constate] : 'Annulée, passage à vide', c.net ?? 0, ...(prix ? [c.total] : [])])]); },
   copier() {
     const L = S.commandes.filter(c => c.net), d = S.E.dechets, prix = L.some(c => 'total' in c);
     return copieTable([['Bon', 'Date', 'Adresse', 'Benne', 'Déchet', 'Plein kg', 'Vide kg', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), c.adresse, c.num, d[c.constate], c.plein, c.vide, c.net, ...(prix ? [c.total ?? ''] : [])])]);

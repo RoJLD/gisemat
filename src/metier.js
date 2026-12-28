@@ -11,7 +11,7 @@ export const PROBLEMES = ['Accès impossible', 'Personne sur place', 'Benne surc
 export const REGLAGES = {
   v8: 290, v10: 330, v15: 390, v20: 450, v30: 560,
   gravats: 0, melange: 110, bois: 20, metaux: -120, platre: 90, cartons: -60,
-  prio: 60, jours: 10, rappel: 3, location: 8,
+  prio: 60, passage: 90, jours: 10, rappel: 3, location: 8,
   incGravats: 10, incAutres: 2, supGravats: 40, supAutres: 160,
   camions: 1, arretsJour: 9, prioMax: 3, auto: 1, sms: 1, suivi: 0, nomConfrere: 1,
 };
@@ -132,7 +132,8 @@ export function pesee(c, reglages, plein, vide, constate) {
 }
 /** Ce que le poids ajoute au prix du confrère, d'après ce qu'il a accepté. */
 export const surpoidsConfrere = (b, net) => (b.tonnes === null ? 0 : Math.round(Math.max(0, net / 1000 - b.tonnes) * b.prixSup));
-export const total = c => c.prix + c.location + c.surpoids + c.tri + c.prixPrioEnl;
+/** Une commande annulée ne coûte que les passages à vide déjà facturés. */
+export const total = c => (c.statut === 'annulee' ? 0 : c.prix + c.location + c.surpoids + c.tri + c.prixPrioEnl) + (c.prixVide ?? 0);
 /** Commission sur une affaire apportée, en euros, au centime près. null tant que le taux n'est pas fixé. */
 export const commission = (prix, taux) => (taux === null ? null : Math.round(prix * taux) / 100);
 export const cleBenne = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');

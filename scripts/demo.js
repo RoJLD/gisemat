@@ -180,6 +180,10 @@ lot(patron2, { sens: 'recherche', objet: 'benne', vol: 15, nombre: 3, ville: '13
 const reserve = lot(patron, { dechet: 'gravats', kg: 20000, ville: '69200 Vénissieux', prix: 120 });
 lot(patron, { dechet: 'bois', kg: 4000, ville: '69200 Vénissieux', prix: 0 });
 fais(recyclerie, 'reserverLot', { id: reserve, tel: '04 00 00 00 11' });
+// Ce matin, un camion est venu pour rien : personne n'a ouvert le portail. La photo est une image vide.
+{ const c = db.un("SELECT id FROM commandes WHERE statut='acceptee' AND prestataire=? AND confieA IS NULL ORDER BY cree", patron.organisation), photo = randomUUID(), le = Date.now() - 3 * 36e5;
+  if (c) { db.fait('UPDATE commandes SET cree=min(cree, ?) WHERE id=?', le - J, c.id); fais(gens.chauffeur, 'signaler', { id: c.id, type: 'Accès impossible', note: 'Portail fermé, personne ne répond', passage: { photo } }, le);
+    db.ajoute('photos', { id: photo, commande: c.id, moment: 'Problème', contenu: Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==', 'base64'), par: 'Dominique, chauffeur', le }); } }
 // Un passant a scanné l'étiquette de B-201, posée chez BTP Exemple.
 { const x = db.un("SELECT c.id, b.id AS benne FROM commandes c JOIN bennes b ON b.id=c.benne WHERE b.num='B-201' AND c.statut='posee'"); if (x) db.ajoute('signalements', { benne: x.benne, commande: x.id, nom: 'Gardien (fictif)', note: 'Pleine à ras bord', le: Date.now() - 2 * 36e5 }); }
 serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'siege2', 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
