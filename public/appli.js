@@ -63,7 +63,7 @@ async function chargeAchat() {
   try { S.A = await appel('GET', '/api/achat'); if (voitRachat(S)) { S.X = await appel('GET', '/api/cibles'); await chargeVentes(); } } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
 }
 async function chargeMarche() {
-  const lit = () => new URLSearchParams(S.E.moi.plateforme ? {} : { vue: S.F.marche ?? 'offre', dechet: S.V['ma-filtre'] ?? '' }).toString(), q = lit();
+  const lit = () => new URLSearchParams(S.E.moi.plateforme ? {} : { vue: S.F.marche ?? 'offre', quoi: S.V['ma-filtre'] ?? '' }).toString(), q = lit();
   try { const Q = await appel('GET', '/api/marche?' + q); if (q === lit()) S.Q = Q; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
 }
 async function chargeProspects() {
@@ -346,18 +346,20 @@ const A = {
 
   // Place de marché
   async marcheVue(v) { S.F.marche = v; vide('ma-filtre'); await chargeMarche(); dessine(); },
-  async lotNouveau() { S.V['ma-d'] = val('so-d'); S.F.maSens = 'offre'; va('marche'); await chargeMarche(); dessine(); if ($('det-lot')) { $('det-lot').open = true; $('det-lot').scrollIntoView(); } },
+  async lotNouveau() { S.V['ma-d'] = val('so-d'); S.F.maSens = 'offre'; S.F.maObjet = 'matiere'; va('marche'); await chargeMarche(); dessine(); if ($('det-lot')) { $('det-lot').open = true; $('det-lot').scrollIntoView(); } },
   async lotPublier() {
-    const kg = poids('ma-kg'), brut = val('ma-prix').replace(/[\s€]/g, ''), prix = Number(brut), sens = S.F.maSens ?? 'offre';
-    if (!Number.isInteger(kg) || kg < 1) { dit('Tape la quantité en kg.'); return; }
+    const objet = $('ma-d') ? 'matiere' : $('ma-vol') ? 'benne' : 'camion', kg = poids('ma-kg'), brut = val('ma-prix').replace(/[\s€]/g, ''), prix = Number(brut), sens = S.F.maSens ?? 'offre';
+    if (objet === 'matiere' && (!Number.isInteger(kg) || kg < 1)) { dit('Tape la quantité en kg.'); return; }
     if (!brut || !Number.isInteger(prix) || prix < 0) { dit('Tape le prix du lot en euros, sans centimes. Écris 0 si c’est gratuit.'); return; }
-    const d = { sens, dechet: $('ma-d').value, kg, ville: val('ma-ville'), tel: val('ma-tel'), note: val('ma-note'), prix: S.F.maPaie === 'vendeur' && prix ? -prix : prix, ...(sens === 'offre' ? { regime: $('ma-regime').value, portee: S.F.maPortee ?? 'tous' } : {}) };
-    if (await agit('publierLot', d, 'Annonce', 'Annonce publiée.')) { vide('ma-kg', 'ma-prix', 'ma-note', 'ma-d'); $('det-lot').open = false; await A.marcheVue('miens'); scrollTo(0, 0); }
+    const nombre = id => { const t = val(id).replace(/\s/g, ''); return t ? Number(t) : null; };
+    const quoi = objet === 'matiere' ? { dechet: $('ma-d').value, kg, ...(sens === 'offre' ? { regime: $('ma-regime').value } : {}) } : { ...(objet === 'benne' ? { vol: Number($('ma-vol').value), nombre: nombre('ma-nombre') } : { systeme: $('ma-systeme').value, km: nombre('ma-km') }), ...(sens === 'offre' ? { etat: $('ma-etat').value, annee: nombre('ma-annee') } : {}) };
+    const d = { sens, objet, ...quoi, ville: val('ma-ville'), tel: val('ma-tel'), note: val('ma-note'), prix: objet === 'matiere' && S.F.maPaie === 'vendeur' && prix ? -prix : prix, ...(sens === 'offre' ? { portee: S.F.maPortee ?? 'tous' } : {}) };
+    if (await agit('publierLot', d, 'Annonce', 'Annonce publiée.')) { vide('ma-kg', 'ma-prix', 'ma-note', 'ma-d', 'ma-nombre', 'ma-annee', 'ma-km'); $('det-lot').open = false; await A.marcheVue('miens'); scrollTo(0, 0); }
   },
   lotReserver: v => ouvre(dialogues.lotReserver(S, S.Q.lots.find(l => l.id === v))),
   async lotReserverOk(v) { if (await agit('reserverLot', { id: v, tel: val('ma-tel2') }, 'Réservation', 'Réservé. Le contact est dans « Mes annonces ».')) await A.marcheVue('miens'); },
   lotParti: v => ouvre(dialogues.lotParti(S, S.Q.lots.find(l => l.id === v))),
-  lotPartiOk: v => agit('conclureLot', { id: v, kg: poids('ma-reel') }, 'Départ', 'Départ confirmé.'),
+  lotPartiOk: v => agit('conclureLot', { id: v, ...($('ma-reel') ? { kg: poids('ma-reel') } : {}) }, 'Départ', 'Départ confirmé.'),
   lotLiberer: v => agit('libererLot', { id: v }, 'Réservation', 'Réservation annulée. L’annonce est de nouveau ouverte.'),
   lotRetirer: v => agit('retirerLot', { id: v }, 'Annonce', 'Annonce retirée.'),
   marcheOuvrir: v => agit('ouvrirMarche', { ouvert: v === '1' }, 'Place de marché', v === '1' ? 'Place de marché ouverte.' : 'Place de marché fermée.'),
@@ -480,6 +482,12 @@ document.addEventListener('change', async e => {
   if (t.dataset.photo && t.files[0]) {
     try { await Photos.garde(S.E.moi.id, t.dataset.photo, t.dataset.moment, t.files[0]); } catch (x) { dit(x.message); return; }
     t.blur(); await recharge(); dit(S.photos.length ? 'Photo gardée. Elle partira dès que tu captes.' : 'Photo envoyée.');
+    return;
+  }
+  if (t.dataset.lot && t.files[0]) {
+    dit('Envoi de la photo…');
+    try { await Photos.envoieLot(t.dataset.lot, t.files[0]); } catch (x) { dit(x.message); return; }
+    t.blur(); await chargeMarche(); dessine(); dit('Photo ajoutée.');
     return;
   }
   if (t.id === 'ra-fec' && t.files.length) {

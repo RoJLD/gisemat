@@ -137,10 +137,13 @@ await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/'
 // La place de marché, avec des lots inventés. Fermée par défaut : la plateforme l'ouvre.
 const recyclerie = parMail('recyclerie@demo.test');
 fais({ id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', profils: [] }, 'ouvrirMarche', { ouvert: true });
-const lot = (u, o) => fais(u, 'publierLot', { sens: 'offre', regime: 'dechet', portee: 'tous', tel: '04 00 00 00 10', note: '', ...o }).id;
+const lot = (u, o) => fais(u, 'publierLot', { sens: 'offre', objet: 'matiere', regime: 'dechet', portee: 'tous', tel: '04 00 00 00 10', note: '', ...o }).id;
 lot(recyclerie, { dechet: 'metaux', kg: 6000, ville: '69800 Saint-Priest', prix: 1500, note: 'Profilés et tôles, triés, en vrac.' });
 lot(recyclerie, { dechet: 'platre', kg: 9000, ville: '69800 Saint-Priest', prix: -450, regime: 'inconnu', note: 'Plaques propres, sans isolant.' });
 lot(recyclerie, { sens: 'recherche', dechet: 'bois', kg: 10000, ville: '69800 Saint-Priest', prix: 200, note: 'Bois non traité seulement.' });
+lot(patron2, { objet: 'benne', vol: 8, nombre: 2, etat: 'use', annee: 2016, ville: '13001 Marseille', prix: 1800, note: 'Portes battantes, peinture à refaire.' });
+lot(patron2, { objet: 'camion', systeme: 'bras', etat: 'bon', annee: 2017, km: 380000, ville: '13001 Marseille', prix: 42000, note: 'Contrôle technique à jour, visite sur rendez-vous.' });
+lot(patron2, { sens: 'recherche', objet: 'benne', vol: 15, nombre: 3, ville: '13001 Marseille', prix: 6000 });
 const reserve = lot(patron, { dechet: 'gravats', kg: 20000, ville: '69200 Vénissieux', prix: 120 });
 lot(patron, { dechet: 'bois', kg: 4000, ville: '69200 Vénissieux', prix: 0 });
 fais(recyclerie, 'reserverLot', { id: reserve, tel: '04 00 00 00 11' });

@@ -16,7 +16,7 @@ import { creePositions, arrete } from './positions.js';
 import { geocodeur, GEOCODEUR } from './lieux.js';
 import { pistes } from './pistes.js';
 import { ventes } from './ventes.js';
-import { marche } from './marche.js';
+import { marche, creePhotosLots } from './marche.js';
 import { mesures } from './achat.js';
 import { cibles, creeCibles } from './cibles.js';
 import { prospects } from './prospects.js';
@@ -63,7 +63,7 @@ async function corps(req) {
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), L = creePhotosLots(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
@@ -81,7 +81,9 @@ export function creeServeur(config) {
     'GET /api/pistes': (req, url) => ({ corps: pistes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n') }) }),
     'GET /api/achat': req => ({ corps: mesures(db, connecte(req)) }),
     'GET /api/ventes': (req, url) => ({ corps: ventes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n'), rayon: url.searchParams.get('rayon') }) }),
-    'GET /api/marche': (req, url) => ({ corps: marche(db, connecte(req), { vue: url.searchParams.get('vue'), dechet: url.searchParams.get('dechet') }) }),
+    'GET /api/marche': (req, url) => ({ corps: marche(db, connecte(req), { vue: url.searchParams.get('vue'), quoi: url.searchParams.get('quoi') }) }),
+    'POST /api/photo-lot': async (req, url) => { connecte(req); const c = await octets(req, 3 * 1024 * 1024); return { corps: L.depose(connecte(req), url.searchParams.get('id'), c) }; },
+    'GET /api/photo-lot': (req, url) => ({ fichier: L.lit(connecte(req), url.searchParams.get('id')) }),
     'GET /api/cibles': req => ({ corps: cibles(db, connecte(req)) }),
     // Le compte est relu après la recherche : il a pu être fermé pendant ce temps.
     'POST /api/cible': async req => { X.verifie(connecte(req)); const o = await corps(req); return { corps: await X.cherche(connecte(req), o, () => connecte(req)) }; },
