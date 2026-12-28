@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as attends } from 'node:timers/promises';
 import { creePositions } from '../src/positions.js';
 import { ouvreBase } from '../src/base.js';
 import { archivesAvant, jourDe } from '../src/metier.js';
@@ -35,7 +36,8 @@ async function monte() {
   await c.agit('choisirCamion', { camion }); await c.agit('demarrerSuivi'); await c.post('/api/position', ICI);
   await c.agit('poser', { id, num: 'B-101', receptionne: 'Sam', ou: { ...ICI, precision: 9 } }); await envoie(ICI);
   await chef.agit('demanderEnlevement', { id, jour: demain(), creneau: 1 }); await c.agit('enlever', { id, num: 'B-101' });
-  await envoie({ ...ICI, le: Date.now() + 1 }); await envoie({ ...LOIN, le: Date.now() + 2 });
+  // Deux positions reçues dans la même milliseconde n'en font qu'une : on les espace.
+  for (const ou of [ICI, LOIN]) { await attends(3); await envoie(ou); }
   await equipe.peseur.agit('peserPlein', { id, kg: 14000 }); await equipe.peseur.agit('peserVide', { id, kg: 11000, constate: 'bois', bonEtat: false });
   return { ...equipe, chef, siege, client, camion, id, envoie, suivi: A.db.un('SELECT id FROM suivis WHERE camion=?', camion).id };
 }
