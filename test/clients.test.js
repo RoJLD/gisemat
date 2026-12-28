@@ -65,7 +65,7 @@ test('les prix négociés restent entre le loueur et le siège du client', async
   await patron.agit('confier', { id: cde, zone: '69000 Lyon', prix: 200 }); await deux.agit('prendre', { id: (await deux.etat()).besoins[0].id });
   for (const [qui, v] of Object.entries({ chef, camions, chauffeur, exploitation, deux })) {
     const E = await v.etat(); assert.ok(!/\b237\b|negocie/.test(JSON.stringify(E)), qui); assert.ok(E.commandes.every(c => !('tonnesIncluses' in c)), qui);
-    const f = await v.appel('GET', '/api/fiche?type=client&id=' + id); if (qui === 'camions') assert.ok(!JSON.stringify(f).includes('237')); else assert.ok([403, 404].includes(f.code), qui);
+    const f = await v.appel('GET', '/api/fiche?type=client&id=' + id); if (qui === 'camions') assert.ok(!/\b237\b/.test(JSON.stringify(f))); else assert.ok([403, 404].includes(f.code), qui);
     assert.ok([403, 400].includes((await v.agit('modifierClient', { id, tarifs: { v8: 1 } })).code), qui);
   }
   assert.equal((await siege.agit('modifierClient', { id, tarifs: { v8: 1 } })).code, 403);

@@ -9,7 +9,7 @@ import { chargeChantiers, rang, zoneDe } from '../src/pistes.js';
 import { jourDe } from '../src/metier.js';
 
 // La version juste avant les marchés publics.
-const AVANT = 28;
+const AVANT = 32;
 let A;
 before(async () => { A = await lance(); });
 after(() => A.ferme());

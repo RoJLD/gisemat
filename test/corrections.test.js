@@ -110,7 +110,7 @@ test('une commande confiée : l’adresse reste au premier loueur, la pose au co
   assert.equal((await deux.agit('corriger', { id, adresse: 'X' })).code, 403);
   await deux.agit('poser', { id, num: 'D-1' });
   assert.equal((await un.agit('annulerPose', { id })).code, 403); assert.equal((await deux.agit('corriger', { id, num: 'D-2' })).code, 200);
-  const F = JSON.stringify((await deux.appel('GET', '/api/fiche?type=commande&id=' + id)).etapes); assert.ok(!/Prix corrigé|400/.test(F)); assert.match(F, /Numéro de benne corrigé/);
+  const F = JSON.stringify((await deux.appel('GET', '/api/fiche?type=commande&id=' + id)).etapes); assert.ok(!/Prix corrigé|\b400\b/.test(F)); assert.match(F, /Numéro de benne corrigé/);
 });
 
 test('une commande en file d’attente se corrige, et reçoit la benne de sa nouvelle taille', async () => {
