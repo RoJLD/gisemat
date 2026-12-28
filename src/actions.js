@@ -15,6 +15,7 @@ const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
 const parmi = (v, liste, quoi) => { if (!liste.includes(v)) throw new Refus(`Choisis ${quoi}.`); return v; };
 const entier = (v, min, max, quoi) => { if (!Number.isInteger(v) || v < min || v > max) throw new Refus(`Vérifie ${quoi}.`); return v; };
 const libre = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const jourValable = j => /^\d{4}-\d\d-\d\d$/.test(j) && !Number.isNaN(Date.parse(j)) && new Date(j).toISOString().startsWith(j);
 const jourTexte = j => new Date(j + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
 export const reglagesDe = (db, prestataire) => ({ ...m.REGLAGES, ...JSON.parse(db.un('SELECT reglages FROM organisations WHERE id=?', prestataire).reglages) });
@@ -70,7 +71,12 @@ export function actions(db, comptes, bascule, positions) {
   const vendue = (x, ...a) => { const c = commande(x, ...a); if (!client(x) && c.prestataire !== x.u.organisation) throw new Refus('Cette commande vient d’un confrère. C’est à lui de le faire.', 403); return c; };
   /** Ce qui se passe sur le terrain : seulement le loueur qui fait le travail. */
   const terrain = (x, ...a) => { const c = commande(x, ...a); if (executant(c) !== x.u.organisation) throw new Refus('Tu as confié cette commande à un confrère. C’est à lui de le faire.', 403); return c; };
+  /** Les loueurs dont le planning vient de changer : leur file d'attente est relue à la fin de l'action. */
+  const touches = new Set();
   const change = (c, o) => {
+    touches.add(c.prestataire).add(executant(c));
+    // Une commande acceptée, reportée ou close n'attend plus.
+    if (o.statut && c.fileMax) o = { ...o, fileMax: null };
     db.change('commandes', c.id, o); Object.assign(c, o);
     if (['terminee', 'refusee', 'annulee'].includes(o.statut)) db.change('commandes', c.id, { closLe: o.peseLe ?? Date.now() });
     // Une commande qui change de date ou d'état n'est plus celle que les confrères ont vue.
@@ -92,6 +98,22 @@ export function actions(db, comptes, bascule, positions) {
     db.ajoute('sms', { prestataire: c.prestataire, commande: c.id, vers, texte: `${nom} : ${message} Commande ${c.ref}.`, cree: x.t });
   };
   const annonceDate = (x, c) => previens(x, c, `ta benne de ${c.vol} m3 est prévue ${jourTexte(c.jour)}, plutôt ${m.CRENEAUX[c.creneau].nom}. Heure indicative.`);
+  /** Chaque commande en file reçoit la première benne libre, dans l'ordre d'arrivée. Sur la rue, ou sans acceptation automatique, le loueur décide. */
+  const sertFile = (loueur, t) => {
+    const L = db.tous("SELECT * FROM commandes WHERE prestataire=? AND statut='attente' AND fileMax>=? ORDER BY cree, id", loueur, m.jourDe(t));
+    if (!L.length || !reglagesDe(db, loueur).auto || db.un('SELECT suspendu FROM organisations WHERE id=?', loueur).suspendu) return;
+    const x = { u: { role: 'loueur', organisation: loueur, nom: 'File d’attente' }, t, le: t };
+    for (const c of L) {
+      const o = c.sol === 'prive' && m.placeEnFile(planning(db, loueur), c, t);
+      if (!o) continue;
+      change(c, { statut: 'acceptee', ...o }); note(x, c, 'Acceptée depuis la file d’attente', o.jour); annonceDate(x, c);
+    }
+  };
+  const limite = (v, depuis, t) => {
+    const max = libre(v, 10);
+    if (!jourValable(max) || max <= depuis || max > m.plus(m.jourDe(t), m.FILE_MAX)) throw new Refus('Choisis jusqu’à quand tu veux attendre, 60 jours au plus.');
+    return max;
+  };
   const possible = (p, passage, t) => { const e = m.empechement(p, passage, t); if (e) throw new Refus(e, 409); };
   const benneDe = (x, num) => {
     const k = m.cleBenne(num);
@@ -109,13 +131,14 @@ export function actions(db, comptes, bascule, positions) {
     return b;
   };
   const cree = (x, o, p) => {
-    const auto = o.sol === 'prive' && m.disponibles(p, o.vol, o.jour, x.t) > 0 && (!client(x) || (p.reglages.auto && o.jour !== m.jourDe(x.t)));
+    const auto = !o.fileMax && o.sol === 'prive' && m.disponibles(p, o.vol, o.jour, x.t) > 0 && (!client(x) || (p.reglages.auto && o.jour !== m.jourDe(x.t)));
     const c = {
       id: randomUUID(), ref: 'UW-' + randomInt(36 ** 5, 36 ** 6).toString(36).toUpperCase(), auteur: x.u.id,
       statut: auto ? 'acceptee' : 'attente', prix: m.prixCommande(p.reglages, o), ...m.termes(p.reglages, o.dechet), cree: x.t, ...o, prio: o.prio ? 1 : 0,
     };
     db.ajoute('commandes', c);
-    note(x, c, auto ? 'Commande acceptée automatiquement' : 'Commande');
+    note(x, c, auto ? 'Commande acceptée automatiquement' : o.fileMax ? 'Mise en file d’attente' : 'Commande');
+    touches.add(c.prestataire);
     if (auto) annonceDate(x, c);
     return c;
   };
@@ -182,20 +205,37 @@ export function actions(db, comptes, bascule, positions) {
       if (o.dechet === 'gravats' && o.vol > 10) throw new Refus('Des gravats dans plus de 10 m³ seraient trop lourds à lever.');
       if (db.un('SELECT suspendu FROM organisations WHERE id=?', fiche.prestataire).suspendu) throw new Refus('Cette entreprise ne prend plus de nouvelle commande pour l’instant.', 409);
       const p = planning(db, fiche.prestataire);
-      possible(p, o, x.t);
+      if (d.fileMax) {
+        // jour devient le premier jour qui convient. La priorité règle l'ordre d'une tournée, pas celui de la file.
+        if (!jourValable(o.jour) || o.jour < m.jourDe(x.t)) throw new Refus('Choisis à partir de quel jour tu veux la benne.');
+        Object.assign(o, { creneau: 0, prio: false, fileMax: limite(d.fileMax, o.jour, x.t) });
+        if (!p.bennes.some(b => b.vol === o.vol)) throw new Refus(`Ce loueur n’a aucune benne de ${o.vol} m³. Choisis une autre taille.`, 409);
+      } else possible(p, o, x.t);
       const c = cree(x, o, p);
-      return { ref: c.ref, statut: c.statut };
+      if (o.fileMax) { sertFile(c.prestataire, x.t); c.statut = db.un('SELECT statut FROM commandes WHERE id=?', c.id).statut; }
+      return { ref: c.ref, statut: c.statut, ...(o.fileMax && c.statut === 'attente' ? { file: true } : {}) };
     }],
     accepter: [interne('commandes', 2), (x, d) => {
+      const c = vendue(x, d.id, 'attente'), file = m.enFile(c, m.jourDe(x.t)), p = planning(db, c.prestataire), o = file ? { jour: libre(d.jour, 10), creneau: d.creneau } : { jour: c.jour };
+      if (file) {
+        if (o.jour < c.jour || o.jour > c.fileMax) throw new Refus('Le client n’a pas accepté cette date. Propose-la-lui.', 409);
+        possible(p, { ...o, prio: false, sol: c.sol, sauf: c.id }, x.t);
+      } else if (c.fileMax) throw new Refus('Le délai de cette commande est passé. Propose une autre date.', 409);
+      if (m.disponibles(p, c.vol, o.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${c.vol} m³ libre ce jour-là. Propose une autre date.`, 409);
+      change(c, { statut: 'acceptee', ...o }); note(x, c, 'Commande acceptée'); annonceDate(x, c);
+    }],
+    attendre: [client, (x, d) => {
       const c = vendue(x, d.id, 'attente');
-      if (m.disponibles(planning(db, c.prestataire), c.vol, c.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${c.vol} m³ libre ce jour-là. Propose une autre date.`, 409);
-      change(c, { statut: 'acceptee' }); note(x, c, 'Commande acceptée'); annonceDate(x, c);
+      if (!c.fileMax) throw new Refus('Cette commande a déjà une date.', 409);
+      const fileMax = limite(d.fileMax, m.jourDe(x.t), x.t);
+      if (fileMax <= c.fileMax) throw new Refus('Choisis une date plus tardive.');
+      change(c, { fileMax }); note(x, c, 'Attend plus longtemps', fileMax);
     }],
     proposer: [interne('commandes', 2), (x, d) => {
       const c = vendue(x, d.id, 'attente'), o = { ...passage(d), prio: c.prio, sol: c.sol, sauf: c.id }, p = planning(db, c.prestataire);
       possible(p, o, x.t);
       if (m.disponibles(p, c.vol, o.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${c.vol} m³ libre ce jour-là.`, 409);
-      change(c, { statut: 'proposee', jourDemande: c.jour, jour: o.jour, creneau: o.creneau });
+      change(c, { statut: 'proposee', jourDemande: c.fileMax ? null : c.jour, jour: o.jour, creneau: o.creneau });
       note(x, c, 'Autre date proposée', o.jour);
       previens(x, c, `nous te proposons une autre date, ${jourTexte(c.jour)}. Réponds dans l’appli.`);
     }],
@@ -276,10 +316,12 @@ export function actions(db, comptes, bascule, positions) {
       if (b.statut !== 'ouvert') throw new Refus('Trop tard : cette demande n’est plus ouverte.', 409);
       if (db.un('SELECT suspendu FROM organisations WHERE id=?', moi).suspendu) throw new Refus('Ton compte est suspendu : tu ne peux pas prendre de nouvelle commande.', 409);
       const c = db.un('SELECT * FROM commandes WHERE id=?', b.commande), p = planning(db, moi), nouvelle = c.statut === 'attente';
-      possible(p, c, x.t);
-      if (m.disponibles(p, c.vol, c.jour, x.t, { ferme: true }) < 1) throw new Refus(`Tu n’as aucune benne de ${c.vol} m³ libre ce jour-là.`, 409);
+      const o = m.enFile(c, m.jourDe(x.t)) ? m.placeEnFile(p, c, x.t) : { jour: c.jour, creneau: c.creneau };
+      if (!o) throw new Refus(`Tu n’as aucune benne de ${c.vol} m³ libre d’ici là.`, 409);
+      possible(p, { ...c, ...o }, x.t);
+      if (m.disponibles(p, c.vol, o.jour, x.t, { ferme: true }) < 1) throw new Refus(`Tu n’as aucune benne de ${c.vol} m³ libre ce jour-là.`, 409);
       db.change('besoins', b.id, { statut: 'pris', par: moi });
-      change(c, { statut: 'acceptee', confieA: moi }); note(x, c, 'Prise à un confrère');
+      change(c, { statut: 'acceptee', confieA: moi, ...o }); note(x, c, 'Prise à un confrère');
       if (nouvelle) annonceDate(x, c);
       return { ref: c.ref };
     }],
@@ -568,7 +610,7 @@ export function actions(db, comptes, bascule, positions) {
     fermerTicket: [() => true, (x, d) => { db.change('tickets', ticket(x, d.id).id, { ferme: 1 }); }],
   };
 
-  return function agit(u, { op, type, donnees, faitLe }, t = Date.now()) {
+  const agit = function agit(u, { op, type, donnees, faitLe }, t = Date.now()) {
     if (typeof op !== 'string' || !/^[\w-]{8,64}$/.test(op)) throw new Refus('Action illisible.');
     if (!Object.hasOwn(LISTE, type)) throw new Refus('Action inconnue.');
     if (!donnees || typeof donnees !== 'object') throw new Refus('Action illisible.');
@@ -579,10 +621,18 @@ export function actions(db, comptes, bascule, positions) {
       const le = Number.isFinite(faitLe) ? Math.round(Math.min(t, Math.max(t - VIEUX, faitLe))) : t;
       const x = { u, droits: droitsDe(u), t, le };
       if (!permis(x)) throw new Refus('Tu n’as pas le droit de faire ça.', 403);
+      touches.clear();
       const r = fait(x, donnees) ?? {};
+      if (u.role === 'loueur') touches.add(u.organisation);
+      for (const loueur of [...touches]) sertFile(loueur, t);
       // Un lien d'accès, un code ou une clé vaut un mot de passe : on ne le garde pas en clair.
       db.ajoute('operations', { id: op, utilisateur: u.id, reponse: JSON.stringify(r.lien || r.codeLoueur || r.secret ? {} : r), le: t });
       return r;
     });
   };
+  /** Le temps qui passe ouvre aussi des dates : à appeler régulièrement. */
+  agit.sertFiles = (t = Date.now()) => {
+    for (const { prestataire } of db.tous("SELECT DISTINCT prestataire FROM commandes WHERE statut='attente' AND fileMax>=?", m.jourDe(t))) db.transaction(() => sertFile(prestataire, t));
+  };
+  return agit;
 }

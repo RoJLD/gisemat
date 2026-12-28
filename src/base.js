@@ -264,6 +264,10 @@ CREATE TABLE suiviVentes (
 CREATE INDEX suiviParAnnonce ON suiviVentes(annonce);
 -- Prix publiés de ventes passées du même métier, sans le nom de l'entreprise.
 CREATE TABLE cessions (ref TEXT PRIMARY KEY, publie TEXT NOT NULL, activite TEXT NOT NULL, ville TEXT NOT NULL, departement TEXT NOT NULL, prix REAL NOT NULL, url TEXT) STRICT;
+`, `
+-- File d'attente : la commande attend une benne entre jour et fileMax, le dernier jour accepté par le client. Vide : elle a une date précise.
+ALTER TABLE commandes ADD COLUMN fileMax TEXT;
+CREATE INDEX commandesEnFile ON commandes(prestataire) WHERE fileMax IS NOT NULL;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
