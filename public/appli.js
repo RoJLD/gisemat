@@ -13,7 +13,7 @@ const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
 const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, prospects: 'contacter', prospectsN: 30, region: 'ara', histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, X: null, W: null, R: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
-const CLE_ETAT = 'uw-etat-5';
+const CLE_ETAT = 'uw-etat-6';
 let minuteur, eteint = null, attend = false;
 
 const dit = t => { const m = dlg.open && dlg.querySelector('#avis') || $('message'); m.textContent = t; clearTimeout(minuteur); minuteur = setTimeout(() => { m.textContent = ''; }, 5000); };
@@ -183,6 +183,11 @@ const A = {
 
   async relierClient() { if (await agit('relierClient', { code: val('l-code'), client: val('l-client') || null }, 'Relier un client', 'Client relié.')) { vide('l-code', 'l-client'); dessine(); } },
   reprendre: () => ouvre(dialogues.reprendre(S)),
+  async demanderVerification() { if (await agit('demanderVerification', { siren: val('id-siren') }, 'Vérification', 'Demande envoyée.')) { vide('id-siren'); dessine(); } },
+  async prouverIdentite() { if (await agit('prouverIdentite', { code: val('id-code') }, 'Identité', 'Identité vérifiée.')) { vide('id-code'); dessine(); } },
+  identite: v => ouvre(dialogues.identite(S.E.identites.find(x => x.utilisateur === v))),
+  async codeIdentite(v) { const r = await agit('codeIdentite', { id: v, contact: val('id-contact') }, 'Identité'); if (r) ouvre(dialogues.code(r.codeIdentite, 'Code à dicter à l’entreprise')); },
+  refuserIdentite: v => agit('refuserIdentite', { id: v, motif: val('id-motif') }, 'Identité', 'Demande refusée.'),
   async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
   // Confrères
@@ -489,7 +494,7 @@ addEventListener('offline', () => { if (S.E) { S.horsLigne = true; if (!occupe()
 addEventListener('hashchange', demarre);
 
 async function demarre() {
-  for (const k of ['uw-etat', 'uw-etat-2', 'uw-etat-3', 'uw-etat-4']) garde(k, null);
+  for (const k of ['uw-etat', 'uw-etat-2', 'uw-etat-3', 'uw-etat-4', 'uw-etat-5']) garde(k, null);
   const jeton = location.hash.match(/^#invitation\/([\w-]+)$/)?.[1];
   if (jeton) {
     try { S.lien = { jeton, ...(await appel('POST', '/api/lien', { jeton })) }; S.entree = 'lien'; } catch (e) { S.entree = 'connexion'; dit(e.message); }
