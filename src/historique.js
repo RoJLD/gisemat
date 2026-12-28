@@ -3,6 +3,7 @@ import { COMMANDE, vueDe, executant } from './visible.js';
 import { distance, lieu, norme } from './lieux.js';
 import { montre } from './etat.js';
 import { Refus } from './refus.js';
+import { lues } from './corrections.js';
 import * as m from './metier.js';
 
 const JOUR = 864e5;
@@ -98,8 +99,10 @@ function etapes(db, u, d, c, v) {
     for (const p of db.tous('SELECT type, note, par, le FROM problemes WHERE commande=?', c.id)) L.push({ le: p.le, quoi: 'Problème : ' + p.type, detail: p.note, ...par(p.par) });
   }
   if (v.pesee && c.peseLe) L.push({ le: c.peseLe, quoi: 'Benne pesée', detail: `${c.net} kg net`, ...par(c.pesePar) });
+  const recue = u.role === 'loueur' && c.confieA === u.organisation, K = lues(db, c.id, v, d.prix && !recue).filter(k => k.le >= prise);
+  for (const { organisation, par: nom, ...k } of K) L.push({ ...k, ...(organisation === u.organisation ? par(nom) : {}) });
   const quoi = [...(v.suivi ? ETAPES : []), ...(v.pesee ? PESEES : []), ...(v.suivi && u.role === 'loueur' && !prise ? INTERNES : [])];
-  for (const j of db.tous('SELECT quoi, par, organisation, le FROM journal WHERE commande=? ORDER BY id', c.id)) if (quoi.includes(j.quoi) && j.le >= prise) L.push({ le: j.le, quoi: j.quoi, ...(j.organisation === u.organisation ? par(j.par) : {}) });
+  for (const j of db.tous('SELECT quoi, par, organisation, le, recu FROM journal WHERE commande=? ORDER BY id', c.id)) if (quoi.includes(j.quoi) && j.le >= prise && !(j.quoi === 'Bon corrigé' && K.some(k => k.le === j.recu))) L.push({ le: j.le, quoi: j.quoi, ...(j.organisation === u.organisation ? par(j.par) : {}) });
   return L.sort((x, y) => x.le - y.le);
 }
 
@@ -131,7 +134,7 @@ const FICHES = {
     const b = db.un('SELECT * FROM bennes WHERE prestataire=? AND num=?', u.organisation, num);
     if (!b) throw introuvable('Cette benne');
     const L = db.tous(`${COMMANDE} WHERE c.benne=? ORDER BY c.poseLe DESC`, b.id), sejours = L.flatMap(c => { const o = montree(db, u, d, c, t); return o ? [{ ...o, ...(a.lieux && vueDe(u, c, d).suivi ? { lieux: lieuxDe(db, c) } : {}) }] : []; });
-    const quoi = [...(a.entretien ? ['Benne à contrôler', 'Benne contrôlée', 'Entretien'] : []), ...(a.lieux ? ['Traceur posé', 'Traceur retiré', 'Nouvel emplacement accepté', 'Benne retirée'] : [])];
+    const quoi = [...(a.entretien ? ['Benne à contrôler', 'Benne contrôlée', 'Entretien'] : []), ...(a.lieux ? ['Traceur posé', 'Traceur retiré', 'Nouvel emplacement accepté', 'Pose annulée', 'Benne retirée'] : [])];
     const evenements = db.tous('SELECT quoi, detail, par, le FROM journal WHERE objet=? AND organisation=? ORDER BY le DESC, id DESC', b.id, u.organisation).filter(j => quoi.includes(j.quoi))
       .map(j => ({ le: j.le, quoi: j.quoi, detail: j.quoi === 'Entretien' ? j.detail : j.quoi === 'Traceur posé' ? j.detail.slice(b.num.length + 2) : '', ...(a.noms ? { par: j.par } : {}) }));
     // Une benne immobile au dépôt n'a pas de trajet : on garde les jours où elle s'est déplacée.

@@ -264,6 +264,15 @@ CREATE TABLE suiviVentes (
 CREATE INDEX suiviParAnnonce ON suiviVentes(annonce);
 -- Prix publiés de ventes passées du même métier, sans le nom de l'entreprise.
 CREATE TABLE cessions (ref TEXT PRIMARY KEY, publie TEXT NOT NULL, activite TEXT NOT NULL, ville TEXT NOT NULL, departement TEXT NOT NULL, prix REAL NOT NULL, url TEXT) STRICT;
+`, `
+-- Chaque correction d'une commande, d'une pose ou d'une pesée. On ajoute, on ne modifie ni n'efface jamais.
+CREATE TABLE corrections (
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), organisation TEXT NOT NULL REFERENCES organisations(id), utilisateur TEXT NOT NULL REFERENCES utilisateurs(id),
+  par TEXT NOT NULL, champ TEXT NOT NULL, avant TEXT NOT NULL, apres TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX correctionsParCommande ON corrections(commande);
+CREATE TRIGGER correctionsFigees BEFORE UPDATE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne se modifie pas.'); END;
+CREATE TRIGGER correctionsGardees BEFORE DELETE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne s''efface pas.'); END;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

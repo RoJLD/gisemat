@@ -3,6 +3,7 @@ import { vuePistes, dialoguesPistes } from './pistes.js';
 import { vueAchat } from './achat.js';
 import { vueVentes, dialoguesVentes } from './ventes.js';
 import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
+import { corriger, dialoguesCorrections } from './corrections.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
 // Ce module se charge avant fiche.js : appli.js passe toujours par ici.
@@ -237,16 +238,16 @@ ${fin.length ? `<section class="pile"><h2>Terminées</h2><div class="defile"><ta
     const statuts = { attente: 'En attente', simule: 'Non envoyé, mode test', envoye: 'Envoyé', echec: 'Échec' };
     const demande = x => `${x.vol}\u00a0m³ pour ${POUR[x.dechet] ?? S.E.dechets[x.dechet].toLowerCase()}, ${jourCourt(S, x.jour)} ${entre(S, x.creneau)}`;
     const precisions = x => [x.echangeDe && 'Échange contre une pleine', x.prio && 'Prioritaire', x.sol === 'rue' && 'Sur la rue : autorisation à vérifier', propose(x)].filter(Boolean).join('<br>');
-    const repond = (x, k) => (ok ? `<div class="rang">${bouton('accepter', x.id, 'Accepter', k)}${bouton('dates', x.id, 'Autre date ou refus', 'lien', 'proposer')}${confier(S, x, 'lien')}</div>` : '');
-    const modifier = x => (ok ? '<br>' + bouton('commande', x.id, 'Modifier', 'lien') : '');
+    const repond = (x, k) => (ok ? `<div class="rang">${bouton('accepter', x.id, 'Accepter', k)}${bouton('dates', x.id, 'Autre date ou refus', 'lien', 'proposer')}${corriger(S, x)}${confier(S, x, 'lien')}</div>` : '');
+    const modifier = x => (ok ? '<br>' + bouton('commande', x.id, 'Modifier', 'lien') : corriger(S, x) && '<br>' + corriger(S, x));
     return `${c ? `<section class="decision"><h1>${demande(c)}\u00a0?</h1><div><p>${esc(c.adresse)}<br>${esc(nomClient(S, c))}</p><p>${contact(c)}</p><p>${precisions(c)}</p></div>${'total' in c ? `<p class="gros">${eur(c.total)}</p>` : ''}${repond(c, 'go')}</section>` : '<h1>Aucune commande à traiter</h1>'}
 <div class="planning">${ok ? `<div class="outils">${bouton('va', 'commander', 'Saisir une commande', 'fort')}</div>` : ''}
 ${groupe(suite.length > 1 ? suite.length + ' autres demandes à traiter' : 'Une autre demande à traiter', suite.map(x => ligne(S, x, `${Maj(jourCourt(S, x.jour))}<br>${creneau(S, x.creneau)}`, `${'total' in x ? `<strong>${eur(x.total)}</strong><br>` : ''}${precisions(x)}${repond(x, 'fort')}`)))}
 ${groupe('Problèmes à régler', pb.map(x => ligne(S, x, x.problemes.map(p => `<strong>${esc(p.type)}</strong>${p.note ? '<br>' + esc(p.note) : ''}`).join('<br>') + photos(x), `${contact(x)}${ok ? '<br>' + bouton('regler_pb', x.id, 'C’est réglé', 'lien') : ''}`)))}
-${groupe('Réponse du client attendue', de(S, 'proposee').map(x => ligne(S, x, Maj(jourCourt(S, x.jour)) + ' proposé', ok ? bouton('repondre', x.id, 'Le client est d’accord', 'lien', 'oui') + bouton('annuler', x.id, 'Annuler', 'lien') : '')))}
+${groupe('Réponse du client attendue', de(S, 'proposee').map(x => ligne(S, x, Maj(jourCourt(S, x.jour)) + ' proposé', ok ? bouton('repondre', x.id, 'Le client est d’accord', 'lien', 'oui') + corriger(S, x) + bouton('annuler', x.id, 'Annuler', 'lien') : '')))}
 ${parJour(S, arretsAFaire(S), x => ligne(S, x, verbe(S, x), `${x.route ? 'En route depuis ' + heure(x.route) : creneau(S, creneauArret(x)) + (urgent(x) ? ', en premier' : '')}${propose(x) ? '<br>' + propose(x) : ''}${modifier(x)}`))}
 ${groupe('Chez un confrère', de(S, 'acceptee', 'pleine').filter(x => x.confie).map(x => ligne(S, x, verbe(S, x), `${Maj(jourCourt(S, jourArret(x)))}, ${creneau(S, creneauArret(x))}${ok && x.statut === 'acceptee' ? '<br>' + bouton('annuler', x.id, 'Annuler', 'lien') : ''}`)))}
-${groupe('Sur chantier', de(S, 'posee').sort((a, b) => a.reste - b.reste).map(x => ligne(S, x, x.attend ? 'Pose en cours d’envoi' : x.reste <= S.E.rappel ? `<strong>${delai(x)}</strong>` : delai(x), ok && !x.attend && !x.recue ? bouton('dates', x.id, 'Programmer l’enlèvement', 'lien', 'enlevement') : '')))}
+${groupe('Sur chantier', de(S, 'posee').sort((a, b) => a.reste - b.reste).map(x => ligne(S, x, x.attend ? 'Pose en cours d’envoi' : x.reste <= S.E.rappel ? `<strong>${delai(x)}</strong>` : delai(x), ok && !x.attend && !x.recue ? bouton('dates', x.id, 'Programmer l’enlèvement', 'lien', 'enlevement') + '<br>' + corriger(S, x) : corriger(S, x))))}
 ${groupe('Au dépôt', de(S, 'enlevee').map(x => ligne(S, x, 'À peser', '')))}</div>
 ${S.E.sms?.length ? `<details id="det-sms"><summary>Derniers SMS au chantier</summary><div class="defile"><table><thead><tr><th>Message</th><th>Numéro</th><th>État</th></tr></thead><tbody>${S.E.sms.map(s => `<tr><td>${esc(s.texte)}</td><td>+${esc(s.vers)}</td><td>${statuts[s.statut]}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
   },
@@ -336,11 +337,12 @@ export const dialogues = {
   ...dialoguesRachat,
   ...dialoguesVentes,
   ...dialoguesProspects,
+  ...dialoguesCorrections,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),
   commande(S, c) {
     const { lie } = echange(S, c);
-    return boite(`${verbe(S, c)} : ${titre(S, c)}`, `<p>${esc(c.adresse)}<br>${contact(c)}<br><span class="discret">${esc(c.ref)}</span></p>${bouton('dates', c.id, 'Changer la date', 'fort', 'decaler')}${c.recue ? (c.statut === 'acceptee' && !c.route ? bouton('rendre', c.id, 'Rendre au confrère') : '') : c.statut === 'acceptee' ? confier(S, c) + bouton('annuler', c.id, 'Annuler la commande') : lie ? bouton('annuler', lie.id, 'Annuler la benne vide demandée en échange') : ''}${fermer}`);
+    return boite(`${verbe(S, c)} : ${titre(S, c)}`, `<p>${esc(c.adresse)}<br>${contact(c)}<br><span class="discret">${esc(c.ref)}</span></p>${bouton('dates', c.id, 'Changer la date', 'fort', 'decaler')}${corriger(S, c) && bouton('correction', c.id, 'Corriger la commande')}${c.recue ? (c.statut === 'acceptee' && !c.route ? bouton('rendre', c.id, 'Rendre au confrère') : '') : c.statut === 'acceptee' ? confier(S, c) + bouton('annuler', c.id, 'Annuler la commande') : lie ? bouton('annuler', lie.id, 'Annuler la benne vide demandée en échange') : ''}${fermer}`);
   },
   scan: () => boite('Vise l’étiquette de la benne', `<video id="video" playsinline muted></video>${fermer}`),
   probleme: (S, c) => boite('Signaler un problème', `<p>${esc(c.adresse)}</p><label>Quel problème ?<select id="p-type">${S.E.problemes.map(p => `<option>${esc(p)}</option>`).join('')}</select></label><label>Précision<input id="p-note"></label><label>Photo<input id="p-photo" type="file" accept="image/*" capture="environment" style="padding-top:9px"></label>${bouton('signalerOk', c.id, 'Envoyer', 'go')}${bouton('dates', c.id, 'Changer plutôt la date', '', 'decaler')}${fermer}`),

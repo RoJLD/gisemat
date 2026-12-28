@@ -8,6 +8,7 @@ import { opposee } from './oppositions.js';
 import { suitPistes, TYPES, RAYONS } from './pistes.js';
 import * as V from './ventes.js';
 import { suitCibles, litPrive } from './cibles.js';
+import { trace, jourDePose } from './corrections.js';
 import * as m from './metier.js';
 
 const OPPOSEE = 'Cette entreprise refuse le démarchage dans la base officielle des entreprises.';
@@ -242,6 +243,71 @@ export function actions(db, comptes, bascule, positions) {
       previens(x, c, `nouvelle date de passage, ${jourTexte(o.jour)}, plutôt ${m.CRENEAUX[o.creneau].nom}.`);
     }],
 
+    // ---- Corrections
+    /** Seuls les champs envoyés changent. Le client et le prix restent au loueur du client, la pose à celui qui l'a faite. */
+    corriger: [ou(interne('commandes', 2), interne('camions', 3)), (x, d) => {
+      const de = k => d[k] !== undefined && d[k] !== null, dossier = ['adresse', 'contactNom', 'contactTel', 'vol', 'dechet', 'prix'].some(de), chantier = de('num') || de('jourPose');
+      if (dossier && x.droits.commandes < 2) throw new Refus('Tu n’as pas le droit de changer cette commande.', 403);
+      const c = commande(x, d.id, 'attente', 'proposee', 'acceptee', 'posee', 'pleine'), avant = { ...c }, o = {};
+      if (dossier) vendue(x, d.id);
+      if (chantier) terrain(x, d.id, 'posee', 'pleine');
+      if (de('adresse')) o.adresse = texte(d.adresse, 'l’adresse du chantier');
+      if (de('contactNom')) o.contactNom = libre(d.contactNom, 100);
+      if (de('contactTel')) o.contactTel = libre(d.contactTel, 30);
+      const vol = de('vol') ? parmi(d.vol, m.VOLUMES, 'la taille') : c.vol, dechet = de('dechet') ? parmi(d.dechet, Object.keys(m.DECHETS), 'le déchet') : c.dechet;
+      if (vol !== c.vol || dechet !== c.dechet) {
+        if (c.confieA) throw new Refus('Un confrère a pris cette commande telle quelle. Vois avec lui avant de changer la taille ou le déchet.', 409);
+        if (vol !== c.vol && c.benne) throw new Refus('La benne est déjà posée. Si ce n’est pas la bonne, corrige son numéro ou annule la pose.', 409);
+        if (vol !== c.vol && c.route) throw new Refus('Le camion est déjà en route avec sa benne.', 409);
+        if (dechet === 'gravats' && vol > 10) throw new Refus('Des gravats dans plus de 10 m³ seraient trop lourds à lever.');
+        if (vol !== c.vol && c.statut !== 'attente' && m.disponibles(planning(db, c.prestataire), vol, c.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${vol} m³ libre ce jour-là.`, 409);
+        const r = reglagesDe(db, c.prestataire), prix = k => m.prixCommande(r, { ...k, prio: false }), t = m.termes(r, dechet);
+        // Seul l'écart de la grille s'ajoute : un prix convenu ou un ancien tarif reste la base.
+        Object.assign(o, { vol, dechet, prix: Math.max(0, c.prix + prix({ vol, dechet }) - prix(c)) });
+        if ((dechet === 'gravats') !== (c.dechet === 'gravats')) Object.assign(o, { tonnesIncluses: t.tonnesIncluses, prixSup: t.prixSup });
+      }
+      if (de('prix')) {
+        if (x.droits.prix < 1) throw new Refus('Tu n’as pas le droit de changer un prix.', 403);
+        o.prix = entier(d.prix, 0, 20000, 'le prix, en euros entiers');
+      }
+      const b = de('num') ? benneDe(x, d.num) : null, autre = b && b.id !== c.benne;
+      if (autre) {
+        if (b.vol !== c.vol) throw new Refus(`La benne ${b.num} fait ${b.vol} m³, la commande demande ${c.vol} m³. Annule la pose, puis corrige la taille.`);
+        if (b.etat !== 'ok') throw new Refus(`La benne ${b.num} attend un contrôle.`);
+        if (db.un("SELECT 1 FROM commandes WHERE benne=? AND statut IN ('posee','pleine','enlevee')", b.id)) throw new Refus(`La benne ${b.num} est déjà sortie.`, 409);
+        const num = db.un('SELECT num FROM bennes WHERE id=?', c.benne).num;
+        P.echange(db, c, b); db.fait("UPDATE passages SET benne=? WHERE commande=? AND type='pose'", b.id, c.id);
+        trace(db, x, c, { benne: [num, b.num] }); note(x, null, 'Pose annulée', c.ref, c.benne); change(c, { benne: b.id });
+      }
+      if (de('jourPose') && d.jourPose !== m.jourDe(c.poseLe)) {
+        if (c.statut !== 'posee') throw new Refus('L’enlèvement est déjà demandé : la location est calculée. La date de pose ne change plus.', 409);
+        const le = jourDePose(db, c, String(d.jourPose), x.t);
+        trace(db, x, c, { poseLe: [c.poseLe, le] }); change(c, { poseLe: le }); db.fait("UPDATE passages SET le=? WHERE commande=? AND type='pose'", le, c.id);
+      }
+      const change1 = Object.keys(o).filter(k => o[k] !== avant[k]);
+      if (!change1.length && c.benne === avant.benne && c.poseLe === avant.poseLe) throw new Refus('Rien n’a changé.');
+      const visibles = ['adresse', 'contactNom', 'contactTel', 'vol', 'dechet', 'prix'].filter(k => change1.includes(k));
+      if (visibles.length) {
+        trace(db, x, c, Object.fromEntries(visibles.map(k => [k, [avant[k], o[k]]]))); change(c, o);
+        // Un échange se fait au même endroit : la benne vide et la pleine changent d'adresse ensemble.
+        const lie = visibles.includes('adresse') && db.un("SELECT * FROM commandes WHERE (echangeDe=?1 AND statut IN ('attente','acceptee')) OR (id=?2 AND statut='pleine')", c.id, c.echangeDe);
+        if (lie) { trace(db, x, lie, { adresse: [lie.adresse, o.adresse] }); change(lie, { adresse: o.adresse }); }
+        // Les confrères ont vu une autre commande : à proposer de nouveau.
+        if (visibles.some(k => ['adresse', 'vol', 'dechet'].includes(k)) && db.fait("UPDATE besoins SET statut='retire' WHERE commande=? AND statut='ouvert'", c.id).changes) note(x, c, 'Plus proposée aux confrères');
+      }
+      note(x, c, 'Commande corrigée');
+      return { ...(x.droits.prix >= 1 && c.prix !== avant.prix ? { prix: c.prix } : {}) };
+    }],
+    /** La pose a été confirmée sur la mauvaise commande : la benne redevient libre, et la commande est de nouveau à poser. */
+    annulerPose: [ou(interne('commandes', 2), interne('camions', 3)), (x, d) => {
+      const c = terrain(x, d.id, 'posee'), { num } = db.un('SELECT num FROM bennes WHERE id=?', c.benne);
+      trace(db, x, c, { pose: [JSON.stringify({ num, le: c.poseLe, receptionne: c.receptionne ?? '' }), ''] });
+      P.detache(db, c); db.fait("DELETE FROM passages WHERE commande=? AND type='pose'", c.id);
+      note(x, c, 'Pose annulée', num); note(x, null, 'Pose annulée', c.ref, c.benne);
+      change(c, { statut: 'acceptee', benne: null, poseLe: null, posePar: null, receptionne: null, route: null });
+      previens(x, c, 'la pose annoncée était une erreur. Ta benne reste prévue.');
+    }],
+
     // ---- Confrères
     codeConfrere: [interne('commandes', 3), x => { note(x, null, 'Code pour un confrère'); return { codeLoueur: comptes.creeCode(x.u.organisation) }; }],
     relierConfrere: [interne('commandes', 3), (x, d) => {
@@ -346,8 +412,10 @@ export function actions(db, comptes, bascule, positions) {
       const c = terrain(x, d.id, 'terminee'), plein = entier(d.plein, 1, 60000, 'le poids plein'), vide = entier(d.vide, 1, 60000, 'le poids vide');
       if (c.closLe < m.archivesAvant(x.t)) throw new Refus('Cette commande est archivée. Elle ne se modifie plus.', 409);
       if (vide >= plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
+      const constate = parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté');
+      trace(db, x, c, { plein: [c.plein, plein], vide: [c.vide, vide], constate: [c.constate, constate] });
       note(x, c, 'Bon corrigé', `Avant : ${c.plein} kg plein, ${c.vide} kg vide, ${m.DECHETS[c.constate].toLowerCase()}`);
-      change(c, { ...m.pesee(c, reglagesDe(db, c.prestataire), plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté')), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) });
+      change(c, { ...m.pesee(c, reglagesDe(db, c.prestataire), plein, vide, constate), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) });
     }],
     brancherBascule: [interne('bascule', 3), x => { const cle = bascule.cree(x.u.organisation); note(x, null, 'Clé de bascule créée'); return { secret: cle }; }],
 

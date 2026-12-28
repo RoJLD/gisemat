@@ -26,6 +26,20 @@ export function posee(db, c, benne, ou, t) {
   if (bonne) ajoute(db, { ...p, loueur: benne.prestataire, objet: 'benne', ref: benne.id, commande: c.id, source: 'pose', recu: t });
   db.change('bennes', benne.id, { ancre: bonne ? JSON.stringify({ lat: p.lat, lon: p.lon }) : null });
 }
+/** Pose annulée : ce que la benne a envoyé n'est plus celui de ce chantier, et le relevé du téléphone était faux. */
+export function detache(db, c) {
+  db.fait("DELETE FROM positions WHERE objet='benne' AND commande=? AND source='pose'", c.id);
+  db.fait("UPDATE positions SET commande=NULL WHERE objet='benne' AND commande=?", c.id);
+  db.change('bennes', c.benne, { ancre: null });
+}
+/** Mauvais numéro : le relevé fait à la pose passe à la bonne benne, avec ce que son traceur a envoyé depuis. */
+export function echange(db, c, benne) {
+  const { ancre } = db.un('SELECT ancre FROM bennes WHERE id=?', c.benne);
+  db.fait("UPDATE OR IGNORE positions SET ref=? WHERE objet='benne' AND commande=? AND source='pose'", benne.id, c.id);
+  db.fait("UPDATE positions SET commande=NULL WHERE objet='benne' AND commande=? AND ref=?", c.id, c.benne);
+  db.fait("UPDATE positions SET commande=? WHERE objet='benne' AND ref=? AND commande IS NULL AND le>=?", c.id, benne.id, c.poseLe);
+  db.change('bennes', c.benne, { ancre: null }); db.change('bennes', benne.id, { ancre });
+}
 const ecart = (p, ancre) => { const d = Math.round(distance(p, ancre) * 1000); return d > ECART + Math.min(p.precis ?? 0, 1000) ? d : null; };
 const ancreDe = (db, benne, adresse) => (benne.ancre ? JSON.parse(benne.ancre) : adresse ? exacte(db, adresse) : null);
 

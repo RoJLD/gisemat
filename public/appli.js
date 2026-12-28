@@ -6,6 +6,7 @@ import * as Suivi from './suivi.js';
 import { scanne } from './scan.js';
 import { resultatAchat, champsAchat } from './achat.js';
 import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
+import { peutCorriger, prixCorrige } from './corrections.js';
 import { lisFec, decode, nomFec } from './fec.js';
 import { VUES, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
 
@@ -271,6 +272,21 @@ const A = {
     if (kg >= c.plein) { dit('Le poids vide doit être plus petit que le poids plein.'); return; }
     if (await agit('peserVide', { id: v, kg, constate: val('dc-' + v) || c.dechet, bonEtat: k === 'oui' }, `Poids vide ${kg} kg`, 'Bon de pesée créé.')) vide('kg-' + v, 'dc-' + v);
   },
+  correction: v => ouvre(dialogues.correction(S, par(v))),
+  correctionOk(v) {
+    const c = par(v), p = peutCorriger(S, c), d = { id: v }, met = (id, k, lit = x => x) => { const e = $(id); if (e && lit(e.value.trim()) !== lit(e.defaultValue ?? '')) d[k] = lit(e.value.trim()); };
+    if (p.dossier) {
+      met('cr-adresse', 'adresse'); met('cr-nom', 'contactNom'); met('cr-tel', 'contactTel');
+      if ($('cr-vol') && Number(val('cr-vol')) !== c.vol) d.vol = Number(val('cr-vol'));
+      if ($('cr-dechet') && val('cr-dechet') !== c.dechet) d.dechet = val('cr-dechet');
+      if ($('cr-prix')) { const n = val('cr-prix').replace(/\s/g, ''); if (!/^\d+$/.test(n)) { dit('Tape le prix en euros entiers.'); return; } if (Number(n) !== c.prix || d.vol || d.dechet) d.prix = Number(n); }
+    }
+    if (p.pose) { met('cr-num', 'num'); met('cr-jour', 'jourPose'); }
+    if (Object.keys(d).length === 1) { dit('Rien n’a changé.'); return; }
+    return agit('corriger', d, 'Correction', 'Correction enregistrée.');
+  },
+  annulerPose: v => ouvre(dialogues.annulerPose(par(v))),
+  annulerPoseOk: v => agit('annulerPose', { id: v }, 'Annuler la pose', 'Pose annulée. La benne est libre et la commande est à poser.'),
   corriger: v => ouvre(dialogues.corriger(S, par(v))),
   corrigerOk: v => agit('corrigerPesee', { id: v, plein: poids('co-plein'), vide: poids('co-vide'), constate: val('co-dechet') }, 'Correction', 'Bon corrigé.'),
   // Plateforme, documents, matière et relevé
@@ -451,6 +467,10 @@ document.addEventListener('change', async e => {
     try { await Photos.garde(S.E.moi.id, t.dataset.photo, t.dataset.moment, t.files[0]); } catch (x) { dit(x.message); return; }
     t.blur(); await recharge(); dit(S.photos.length ? 'Photo gardée. Elle partira dès que tu captes.' : 'Photo envoyée.');
     return;
+  }
+  if ((t.id === 'cr-vol' || t.id === 'cr-dechet') && $('cr-prix')) {
+    const c = par(dlg.querySelector('[data-a=correctionOk]').dataset.v);
+    $('cr-prix').value = prixCorrige(S, c, $('cr-vol') ? Number(val('cr-vol')) : c.vol, val('cr-dechet')); return;
   }
   if (t.id === 'ra-fec' && t.files.length) {
     dit('Lecture du fichier…');
