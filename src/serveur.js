@@ -136,6 +136,7 @@ export function creeServeur(config) {
   const minuteur = setInterval(() => {
     garde();
     T.purge(); situeAdresses();
+    try { agit.sertFiles(); } catch (e) { console.error('File d’attente', e); }
     envoie().catch(e => console.error('SMS', e));
     db.fait('DELETE FROM operations WHERE le<?', Date.now() - 60 * 864e5);
   }, 60e3).unref();

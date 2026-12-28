@@ -20,7 +20,7 @@ const FUSEAU = 'Europe/Paris';
 export const jourDe = t => new Intl.DateTimeFormat('sv-SE', { timeZone: FUSEAU }).format(t);
 export const heureDe = t => Number(new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, hour: '2-digit', hourCycle: 'h23' }).format(t));
 const enDate = j => new Date(j + 'T00:00:00Z');
-const plus = (j, n) => { const d = enDate(j); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const plus = (j, n) => { const d = enDate(j); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /**
  * Une commande close depuis plus de 90 jours passe aux archives, par mois entiers pour que le relevé d'un mois reste complet.
  * Renvoie l'instant avant lequel tout est archivé. Deux heures de marge couvrent le décalage avec l'heure de Paris.
@@ -72,9 +72,26 @@ export function disponibles({ bennes, commandes }, vol, jour, t, { sauf, ferme =
     .map(j => libres + retours.filter(r => r <= j).length - besoins.filter(c => c.jour <= j).length));
 }
 
-// Un échange plein contre vide ne compte que pour un arrêt.
+/** Le client attend la première benne libre, jusqu'à fileMax. Passé ce jour, la commande redevient une demande à traiter. */
+export const enFile = (c, jour) => c.statut === 'attente' && !!c.fileMax && c.fileMax >= jour;
+export const FILE_MAX = 60;
+/**
+ * Premier passage possible pour une commande en file, ou null. Jamais le jour même : le client doit être prévenu avant.
+ * Les demandes arrivées avant elle gardent leur benne, celles arrivées après ne comptent pas.
+ */
+export function placeEnFile({ bennes, commandes, reglages }, c, t) {
+  const devant = commandes.filter(x => x.statut !== 'attente' || x.cree < c.cree || (x.cree === c.cree && x.id < c.id)), p = { bennes, commandes, reglages };
+  for (const jour of joursReservables(t)) {
+    if (jour === jourDe(t) || jour < c.jour || jour > c.fileMax) continue;
+    const creneau = CRENEAUX.findIndex((_, i) => !empechement(p, { jour, creneau: i, prio: false, sol: c.sol, sauf: c.id }, t));
+    if (creneau >= 0 && disponibles({ bennes, commandes: devant }, c.vol, jour, t, { sauf: c.id }) > 0) return { jour, creneau };
+  }
+  return null;
+}
+
+// Un échange plein contre vide ne compte que pour un arrêt. Une commande en file n'a pas encore de jour de passage.
 export const arrets = (commandes, jour, sauf) => commandes.filter(c => c.id !== sauf &&
-  (c.statut === 'pleine' ? c.enlJour === jour : DEMANDE.includes(c.statut) && c.jour === jour && !source(c, commandes))).length;
+  (c.statut === 'pleine' ? c.enlJour === jour : DEMANDE.includes(c.statut) && !c.fileMax && c.jour === jour && !source(c, commandes))).length;
 export const prioritaires = (commandes, jour, sauf) => commandes.filter(c => c.id !== sauf &&
   (c.statut === 'pleine' ? c.enlPrio && c.enlJour === jour : DEMANDE.includes(c.statut) && c.prio && c.jour === jour && !source(c, commandes))).length;
 

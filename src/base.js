@@ -274,6 +274,10 @@ CREATE TABLE verifications (
   utilisateur TEXT PRIMARY KEY REFERENCES utilisateurs(id), organisation TEXT NOT NULL REFERENCES organisations(id), siren TEXT NOT NULL,
   statut TEXT NOT NULL DEFAULT 'attente' CHECK (statut IN ('attente','code','refuse')), hash TEXT, expire INTEGER, contact TEXT, motif TEXT, le INTEGER NOT NULL
 ) STRICT;
+`, `
+-- File d'attente : la commande attend une benne entre jour et fileMax, le dernier jour accepté par le client. Vide : elle a une date précise.
+ALTER TABLE commandes ADD COLUMN fileMax TEXT;
+CREATE INDEX commandesEnFile ON commandes(prestataire) WHERE fileMax IS NOT NULL;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
