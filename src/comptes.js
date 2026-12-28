@@ -1,11 +1,14 @@
-import { scrypt, randomBytes, timingSafeEqual, createHash, randomUUID } from 'node:crypto';
+import { scrypt, randomBytes, randomInt, timingSafeEqual, createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { Refus } from './refus.js';
+import { ROLES, droitsDe } from './droits.js';
 
 const scryptAsync = promisify(scrypt);
 const derive = (mdp, sel, N) => scryptAsync(mdp.normalize('NFKC'), sel, 32, { N, r: 8, p: 3, maxmem: 256 * N * 8 });
 const SESSION = 30 * 864e5, LIEN = 7 * 864e5;
 export const empreinte = s => createHash('sha256').update(s).digest('hex');
+// Sans les lettres et chiffres qui se confondent : ce code se dicte au téléphone.
+const LETTRES = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const nouveauJeton = () => randomBytes(32).toString('base64url');
 
 // Le coût est gardé avec l'empreinte, pour pouvoir l'augmenter un jour sans bloquer les anciens comptes.
@@ -51,7 +54,7 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
     return jeton;
   };
   const lienValide = jeton => {
-    const u = db.un(`SELECT u.*, p.nom AS entreprise FROM liens l JOIN utilisateurs u ON u.id=l.utilisateur LEFT JOIN prestataires p ON p.id=u.prestataire
+    const u = db.un(`SELECT u.*, o.nom AS entreprise FROM liens l JOIN utilisateurs u ON u.id=l.utilisateur LEFT JOIN organisations o ON o.id=u.organisation
       WHERE l.hash=? AND l.expire>? AND u.actif=1`, empreinte(String(jeton ?? '')), Date.now());
     if (!u) throw new Refus('Ce lien a expiré ou a déjà servi. Demandes-en un nouveau.', 410);
     return u;
@@ -65,15 +68,31 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
       db.ajoute('liens', { hash: empreinte(jeton), utilisateur: id, expire: Date.now() + LIEN });
       return '/#invitation/' + jeton;
     },
-    async inscrit({ entreprise, nom, email, mdp, code }, ip) {
+    /** Remplace le code précédent. */
+    creeCode(organisation) {
+      const code = Array.from({ length: 10 }, () => LETTRES[randomInt(LETTRES.length)]).join('');
+      db.fait('DELETE FROM codes WHERE organisation=?', organisation);
+      db.ajoute('codes', { hash: empreinte(code), organisation, expire: Date.now() + LIEN });
+      return code.slice(0, 5) + '-' + code.slice(5);
+    },
+    /** Renvoie l'organisation qui a donné ce code. Il ne sert qu'une fois. */
+    utiliseCode(code) {
+      const hash = empreinte(String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')), c = db.un('SELECT organisation FROM codes WHERE hash=? AND expire>?', hash, Date.now());
+      if (!c) throw new Refus('Ce code n’est pas bon, a expiré ou a déjà servi. Demandes-en un nouveau au client.');
+      db.fait('DELETE FROM codes WHERE hash=?', hash);
+      return c.organisation;
+    },
+    async inscrit({ entreprise, nom, email, mdp, code, role = 'loueur' }, ip) {
       limite('inscription ' + ip, 10);
       if (codeInscription ? code !== codeInscription : production) throw new Refus('Le code d’inscription n’est pas bon.', 403);
+      if (!Object.hasOwn(ROLES, role)) throw new Refus('Choisis ton activité.');
       const e = texte(entreprise, 'le nom de l’entreprise'), n = texte(nom, 'ton nom'), m = courriel(email), h = await hache(motDePasse(mdp), coutMdp);
       return db.transaction(() => {
         if (db.un('SELECT 1 FROM utilisateurs WHERE email=?', m)) throw new Refus('Cette adresse a déjà un compte.');
-        const p = randomUUID(), id = randomUUID(), cree = Date.now();
-        db.ajoute('prestataires', { id: p, nom: e, cree });
-        db.ajoute('utilisateurs', { id, prestataire: p, nom: n, email: m, mdp: h, profils: '["patron"]', cree });
+        const o = randomUUID(), id = randomUUID(), cree = Date.now();
+        db.ajoute('organisations', { id: o, nom: e, cree });
+        db.ajoute('roles', { organisation: o, role });
+        db.ajoute('utilisateurs', { id, organisation: o, role, nom: n, email: m, mdp: h, profils: JSON.stringify([ROLES[role].premier]), cree });
         return ouvreSession(id);
       });
     },
@@ -100,22 +119,39 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
         return ouvreSession(u.id);
       });
     },
+    /**
+     * Le chantier reprend la gestion de ses accès. Le loueur a pu ouvrir des comptes et connaître des mots de passe :
+     * tous les autres accès sont fermés, et la personne qui reprend choisit un nouveau mot de passe.
+     */
+    async reprend(jeton, { mdp }) {
+      const peut = () => {
+        const u = this.utilisateur(jeton);
+        if (!u) throw new Refus('Reconnecte-toi.', 401);
+        if (u.role !== 'chantier' || droitsDe(u).prix < 1) throw new Refus('Tu n’as pas le droit de faire ça.', 403);
+        if (!u.gerant) throw new Refus('Ton entreprise gère déjà ses accès.', 409);
+        return u;
+      };
+      const avant = peut();
+      limite('reprise ' + avant.id, 10);
+      if (await verifie(motDePasse(mdp), db.un('SELECT mdp FROM utilisateurs WHERE id=?', avant.id).mdp)) throw new Refus('Choisis un mot de passe différent de l’ancien.');
+      const h = await hache(mdp, coutMdp);
+      return db.transaction(() => {
+        const u = peut(), t = Date.now();
+        for (const x of ['sessions', 'liens']) db.fait(`DELETE FROM ${x} WHERE utilisateur IN (SELECT id FROM utilisateurs WHERE organisation=?)`, u.organisation);
+        db.fait('UPDATE utilisateurs SET actif=0, mdp=NULL WHERE organisation=? AND id<>?', u.organisation, u.id);
+        db.change('utilisateurs', u.id, { mdp: h });
+        db.change('organisations', u.organisation, { gerant: null });
+        db.ajoute('journal', { organisation: u.organisation, par: u.nom, quoi: 'Accès repris en main', detail: '', le: t, recu: t });
+        return ouvreSession(u.id);
+      });
+    },
     deconnecte: jeton => db.fait('DELETE FROM sessions WHERE hash=?', empreinte(jeton)),
     utilisateur(jeton) {
       if (!jeton) return null;
-      const u = db.un(`SELECT u.id, u.prestataire, u.plateforme, u.client, u.nom, u.email, u.profils, s.chez FROM sessions s JOIN utilisateurs u ON u.id=s.utilisateur
+      const u = db.un(`SELECT u.id, u.organisation, u.role, u.plateforme, u.nom, u.email, u.profils, o.gerant FROM sessions s
+        JOIN utilisateurs u ON u.id=s.utilisateur LEFT JOIN organisations o ON o.id=u.organisation
         WHERE s.hash=? AND s.expire>? AND u.actif=1`, empreinte(jeton), Date.now());
-      if (!u) return null;
-      const { chez, ...qui } = u;
-      if (!u.client) return { ...qui, profils: JSON.parse(u.profils) };
-      const L = db.tous('SELECT * FROM acces WHERE utilisateur=? AND accepte=1 ORDER BY cree', u.id), a = L.find(x => x.prestataire === chez) ?? L[0];
-      return a ? { ...qui, prestataire: a.prestataire, client: a.client, profils: JSON.parse(a.profils) } : null;
-    },
-    /** Change le prestataire chez qui la personne du client commande, pour cette session seulement. */
-    va(jeton, u, prestataire) {
-      if (!u.client || !db.un('SELECT 1 FROM acces WHERE utilisateur=? AND prestataire=? AND accepte=1', u.id, String(prestataire))) throw new Refus('Cette entreprise est introuvable.', 404);
-      db.fait('UPDATE sessions SET chez=? WHERE hash=?', prestataire, empreinte(jeton));
-      return {};
+      return u ? { ...u, profils: JSON.parse(u.profils) } : null;
     },
   };
 }

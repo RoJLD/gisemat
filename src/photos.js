@@ -8,11 +8,11 @@ export const creePhotos = db => ({
   /** Le téléphone choisit le numéro : renvoyer la même photo après une coupure n'en crée pas une deuxième. */
   depose(u, p, contenu) {
     const id = p.get('id') ?? '', moment = p.get('moment'), le = Number(p.get('le')), d = droitsDe(u), t = Date.now();
-    if (u.client || u.plateforme || (d.camions < 2 && d.bascule < 2)) throw new Refus('Tu n’as pas le droit d’ajouter une photo.', 403);
+    if (u.role !== 'loueur' || (d.camions < 2 && d.bascule < 2)) throw new Refus('Tu n’as pas le droit d’ajouter une photo.', 403);
     if (!/^[0-9a-f-]{36}$/.test(id) || !MOMENTS.includes(moment)) throw new Refus('Photo illisible.');
     if (contenu.length < 4 || contenu[0] !== 0xff || contenu[1] !== 0xd8 || contenu[2] !== 0xff) throw new Refus('Envoie une photo JPEG.');
     return db.transaction(() => {
-      const c = db.un('SELECT id FROM commandes WHERE id=? AND prestataire=?', p.get('commande') ?? '', u.prestataire);
+      const c = db.un('SELECT id FROM commandes WHERE id=? AND prestataire=?', p.get('commande') ?? '', u.organisation);
       if (!c) throw new Refus('Cette commande est introuvable.', 404);
       if (db.un('SELECT 1 FROM photos WHERE id=?', id)) return {};
       if (db.un('SELECT count(*) AS n FROM photos WHERE commande=?', c.id).n >= MAX) throw new Refus(`Cette commande a déjà ${MAX} photos.`);

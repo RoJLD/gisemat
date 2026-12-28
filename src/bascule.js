@@ -21,7 +21,7 @@ export function creeBascule(db) {
     },
     montre(u) {
       if (droitsDe(u).bascule < 2) throw new Refus('Tu n’as pas le droit de voir la bascule.', 403);
-      const b = dernier(u.prestataire);
+      const b = dernier(u.organisation);
       return b?.recu && Date.now() - b.recu < FRAIS ? { kg: b.kg, stable: !!b.stable } : { kg: null, stable: false };
     },
     lit(prestataire) {

@@ -163,7 +163,7 @@ const fichier = (v, contenu, q) => v.brut('POST', '/api/document?' + new URLSear
 test('la plateforme suit et suspend, sans agir dans une entreprise', async () => {
   const { patron, chef } = await monte(), op = await operateur();
   await chef.agit('commander', demande());
-  const { entreprise } = (await patron.etat()).moi, id = A.db.un("SELECT prestataire FROM utilisateurs WHERE id=?", (await patron.etat()).moi.id).prestataire;
+  const { entreprise } = (await patron.etat()).moi, id = A.db.un("SELECT organisation FROM utilisateurs WHERE id=?", (await patron.etat()).moi.id).organisation;
   const e = await op.etat(), p = e.prestataires.find(x => x.id === id);
   assert.equal(p.nom, entreprise); assert.equal(p.commandes, 1); assert.ok(!JSON.stringify(e).includes('rue du Test'));
   assert.equal((await op.agit('regler', { v8: 1 })).code, 403); assert.equal((await op.agit('commander', demande())).code, 403);
@@ -216,30 +216,6 @@ test('bascule connectée : poids relu par le serveur, frais et stable', async ()
   assert.deepEqual((await patron.etat()).stock.bois, { entre: 3000, sorti: 2000, reste: 1000 });
 });
 
-test('un client commun à deux prestataires', async () => {
-  const un = await monte(), deux = await monte(), email = (await un.patron.etat()).equipe.find(x => x.profils[0] === 'siege').email;
-  const idUn = (await un.patron.etat()).moi.chez, idDeux = (await deux.patron.etat()).moi.chez, v = un.siege;
-  await un.chef.agit('commander', demande()); await deux.chef.agit('commander', demande({ dechet: 'cartons' }));
-  assert.equal((await deux.patron.agit('inviter', { nom: 'Z', email, profils: ['patron'] })).code, 400, 'pas dans l’équipe');
-  const r = await deux.patron.agit('inviter', { nom: 'Z', email, profils: ['siege'], client: deux.client });
-  assert.equal(r.dejaCompte, true); assert.equal(r.lien, undefined);
-  assert.equal((await v.post('/api/chez', { prestataire: idDeux })).code, 404, 'pas avant d’avoir accepté');
-  await v.agit('repondreAcces', { prestataire: idDeux, ok: true });
-  assert.equal((await v.etat()).commandes[0].dechet, 'bois');
-  assert.equal((await v.post('/api/chez', { prestataire: idDeux })).code, 200);
-  const e = await v.etat(); assert.equal(e.moi.chez, idDeux); assert.deepEqual(e.commandes.map(c => c.dechet), ['cartons']); assert.equal(e.entreprises.length, 2);
-  assert.equal((await v.agit('commander', demande(), { chez: idUn })).code, 409, 'un onglet resté chez l’autre');
-  assert.equal((await v.agit('commander', demande(), { chez: idDeux })).code, 200);
-  assert.equal((await un.patron.etat()).commandes.length, 1);
-  const p = (await deux.patron.etat()).equipe.find(x => x.email === email);
-  assert.equal((await deux.patron.agit('nouveauLien', { id: p.id })).code, 409, 'aucun ne peut prendre le compte');
-  await deux.patron.agit('changerProfils', { id: p.id, profils: ['chef'] });
-  assert.equal((await v.etat()).tarifs, undefined);
-  await deux.patron.agit('retirerAcces', { id: p.id });
-  const f = await v.etat(); assert.equal(f.moi.chez, idUn); assert.ok(f.tarifs, 'les droits chez l’autre ne bougent pas');
-  await un.patron.agit('retirerAcces', { id: p.id }); assert.equal((await v.etat()).code, 401);
-});
-
 test('photos : jointes une fois, vues par ceux qui voient la commande', async () => {
   const { patron, chef, chauffeur, peseur } = await monte(), autre = await monte(), jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]), id = randomUUID();
   await chef.agit('commander', demande()); const c = await seule(chauffeur);
@@ -257,7 +233,7 @@ test('support : entre la personne et la plateforme seulement', async () => {
   assert.equal((await autre.chef.agit('ouvrirTicket', { sujet: 'Autre demande', texte: 'x', commande: c.id })).code, 404);
   const { id } = await chef.agit('ouvrirTicket', { sujet: 'Autre demande', texte: 'Bonjour', commande: c.id });
   for (const v of [patron, siege]) { assert.equal((await v.etat()).tickets.length, 0); assert.equal((await v.agit('repondreTicket', { id, texte: 'x' })).code, 404); }
-  const t = (await op.etat()).tickets.find(x => x.id === id); assert.equal(t.ref, c.ref); assert.equal(t.client, 'BTP Exemple');
+  const t = (await op.etat()).tickets.find(x => x.id === id); assert.equal(t.ref, c.ref); assert.equal(t.entreprise, 'BTP Exemple');
   await op.agit('repondreTicket', { id, texte: 'Réponse' });
   assert.deepEqual((await chef.etat()).tickets[0].messages.map(m => m.plateforme), [0, 1]);
   await chef.agit('fermerTicket', { id }); assert.equal((await chef.etat()).tickets[0].ferme, 1);
@@ -273,10 +249,10 @@ test('carte : adresse placée dans sa commune', async () => {
 
 test('sauvegarde : une copie lisible par jour, sept gardées', () => {
   const d = mkdtempSync(join(tmpdir(), 'uw-')), base = join(d, 'x.db'), db = ouvreBase(base);
-  db.ajoute('prestataires', { id: 'a', nom: 'A', cree: 1 });
+  db.ajoute('organisations', { id: 'a', nom: 'A', cree: 1 });
   let c; for (let i = 0; i < 9; i++) c = sauvegarde(db, base, Date.UTC(2026, 0, 1 + i, 12));
   assert.equal(readdirSync(join(d, 'sauvegardes')).length, 7);
-  const copie = ouvreBase(c); assert.equal(copie.un('SELECT nom FROM prestataires').nom, 'A'); copie.ferme(); db.ferme(); rmSync(d, { recursive: true });
+  const copie = ouvreBase(c); assert.equal(copie.un('SELECT nom FROM organisations').nom, 'A'); copie.ferme(); db.ferme(); rmSync(d, { recursive: true });
 });
 
 test('SMS : envoi, nouvel essai après une panne, arrêt sur un refus', async () => {

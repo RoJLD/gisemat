@@ -25,8 +25,10 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 
 ## Ce que fait le MVP
 
-- **Comptes :** une entreprise de bennes, son équipe et ses clients. Chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
+- **Organisations :** loueur de bennes, entreprise de chantier, recyclerie ou acheteur de matière. Chacune a son compte et ses profils. Un chantier peut travailler avec plusieurs loueurs, qui ne se voient pas entre eux.
+- **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
+- **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Avant de donner un code à un autre loueur, le client reprend cette gestion : il choisit un nouveau mot de passe, tous les autres accès de son entreprise sont fermés, et il réinvite son équipe.
 - **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
@@ -34,12 +36,11 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Matière :** stock par matière et registre des sorties.
 - **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
 - **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
-- **Client commun :** une même personne peut commander chez plusieurs prestataires. Elle accepte chaque invitation, puis choisit le prestataire à côté de son nom. Chacun ne voit que ses propres commandes.
 - **Photos :** réduites sur le téléphone, sans position GPS, gardées jusqu’au retour du réseau. Elles sont stockées dans la base : 3 Mo et 20 photos par commande au plus.
 - **Aide et support :** les demandes ne sont lues que par leur auteur et la plateforme.
 - **Carte :** un point au centre de chaque commune, sans service extérieur. Ce n’est pas une position GPS. Communes : geo.api.gouv.fr. Contours : Natural Earth.
 
-Pas encore fait : réseau de confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, réseau de confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Mettre en ligne
 

@@ -63,8 +63,12 @@ export function creeServeur(config) {
 
   const ROUTES = {
     'GET /api/etat': req => ({ corps: etat(db, connecte(req)) }),
-    'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive' }) }),
-    'POST /api/action': async req => { const u = connecte(req), r = agit(u, await corps(req)); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
+    'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '' }) }),
+    'POST /api/action': async req => {
+      connecte(req);
+      // Le compte est relu après l'envoi : il a pu être fermé pendant ce temps.
+      const o = await corps(req), r = agit(connecte(req), o);
+      envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
     'GET /api/bascule': req => { const u = connecte(req); return { corps: B.montre(u) }; },
     // Appelée par le boîtier de la bascule, avec sa clé et sans compte
     'POST /api/bascule': async req => ({ corps: B.recoit(req.headers.authorization, await corps(req)) }),
@@ -72,11 +76,11 @@ export function creeServeur(config) {
     'GET /api/document': (req, url) => ({ fichier: D.lit(connecte(req), url.searchParams.get('id')) }),
     'POST /api/photo': async (req, url) => { const u = connecte(req); return { corps: P.depose(u, url.searchParams, await octets(req, 3 * 1024 * 1024)) }; },
     'GET /api/photo': (req, url) => ({ fichier: P.lit(connecte(req), url.searchParams.get('id')) }),
-    'POST /api/chez': async req => { const u = connecte(req); return { corps: C.va(jetonDe(req), u, (await corps(req)).prestataire) }; },
     'POST /api/inscription': async (req, _, ip) => ouvre(await C.inscrit(await corps(req), ip)),
     'POST /api/connexion': async (req, _, ip) => ouvre(await C.connecte(await corps(req), ip)),
     'POST /api/lien': async (req, _, ip) => ({ corps: C.litLien(await corps(req), ip) }),
     'POST /api/lien/utiliser': async (req, _, ip) => ouvre(await C.utiliseLien(await corps(req), ip)),
+    'POST /api/reprise': async req => { connecte(req); const o = await corps(req); return ouvre(await C.reprend(jetonDe(req), o)); },
     'POST /api/deconnexion': req => { C.deconnecte(jetonDe(req) ?? ''); return { corps: {}, cookie: cookie('', 0) }; },
     'GET /api/sante': () => ({ corps: { ok: true } }),
   };

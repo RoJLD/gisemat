@@ -2,11 +2,13 @@ import { appel, envoieFichier, creeFile, applique, SansReseau } from './reseau.j
 import * as Photos from './photos.js';
 import { monte, recadre, zoome } from './carte.js';
 import { scanne } from './scan.js';
-import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, lignesReleve, arretEnCours } from './vues.js';
+import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours } from './vues.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
 const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '' }, K: {}, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
+// Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
+const CLE_ETAT = 'uw-etat-2';
 let minuteur, eteint = null, attend = false;
 
 const dit = t => { const m = dlg.open && dlg.querySelector('#avis') || $('message'); m.textContent = t; clearTimeout(minuteur); minuteur = setTimeout(() => { m.textContent = ''; }, 5000); };
@@ -23,10 +25,10 @@ function dessine() {
   const seul = L.length === 1, prenom = esc(S.E.moi.nom.split(/[ ,]/)[0]);
   app.innerHTML = `<header class="barre ${S.menu ? 'ouvert' : ''}">${S.vue === 'tournee' ? `<strong class="ici" aria-hidden="true">${arretEnCours(S).titre}</strong>` : ''}<img src="/logo-negatif.svg" alt="__NOM__"><button id="b-menu" data-a="menu" aria-expanded="${!!S.menu}">${seul ? prenom : 'Menu'}</button>
 <div class="menu"><nav aria-label="Principal">${L.map(([k, n, b]) => `<button id="nav-${k}" data-a="va" data-v="${k}" ${k === S.vue ? 'aria-current="page"' : ''}>${n}${b ? `<sup>${b}</sup>` : ''}</button>`).join('')}</nav>
-<div id="qui"><span>${prenom}${S.E.entreprises?.filter(x => x.accepte).length > 1 ? '' : `<small>${esc(S.E.moi.nomClient ?? S.E.moi.entreprise)}</small>`}</span>${S.E.entreprises?.filter(x => x.accepte).length > 1 ? `<select id="chez" aria-label="Prestataire">${S.E.entreprises.filter(x => x.accepte).map(x => `<option value="${x.id}" ${x.id === S.E.moi.chez ? 'selected' : ''}>Chez ${esc(x.nom)}</option>`).join('')}</select>` : ''}<button data-a="sortir">Quitter</button></div></div></header><main class="v-${S.vue}">
+<div id="qui"><span>${prenom}<small>${esc(S.E.moi.entreprise)}</small></span><button data-a="sortir">Quitter</button></div></div></header><main class="v-${S.vue}">
 ${S.horsLigne ? `<p class="alerte ecran"><strong>Sans réseau.</strong> Tu vois les dernières données reçues${envoi.length ? `. ${envoi.length > 1 ? envoi.length + ' actions partiront' : 'Une action partira'} dès que tu captes` : ''}.</p>` : envoi.length ? `<p class="alerte ecran">${envoi.length > 1 ? envoi.length + ' actions en cours' : 'Une action en cours'} d’envoi.</p>` : ''}
 ${echecs.map(a => `<div class="alerte rang bords ecran"><span><strong>À revoir : ${esc(a.libelle)}</strong><br>${esc(a.erreur)}</span><button data-a="oublie" data-v="${a.op}">J’ai compris</button></div>`).join('')}
-${(S.E.entreprises ?? []).filter(x => !x.accepte).map(x => `<div class="alerte rang bords ecran"><span><strong>${esc(x.nom)}</strong> te propose de commander chez eux.</span><span class="rang"><button class="fort" data-a="acces" data-v="${x.id}" data-k="oui">Accepter</button><button data-a="acces" data-v="${x.id}" data-k="non">Refuser</button></span></div>`).join('')}${S.photos.length ? `<p class="alerte ecran">${S.photos.length > 1 ? S.photos.length + ' photos partiront' : 'Une photo partira'} dès que tu captes.</p>` : ''}${S.E.suspendu ? `<p class="alerte ecran"><strong>Compte suspendu :</strong> les nouvelles commandes sont fermées.${S.E.suspendu === true ? '' : ' ' + esc(S.E.suspendu)}</p>` : ''}${VUES[S.vue](S)}</main>`;
+${S.photos.length ? `<p class="alerte ecran">${S.photos.length > 1 ? S.photos.length + ' photos partiront' : 'Une photo partira'} dès que tu captes.</p>` : ''}${S.E.suspendu ? `<p class="alerte ecran"><strong>Compte suspendu :</strong> les nouvelles commandes sont fermées.${S.E.suspendu === true ? '' : ' ' + esc(S.E.suspendu)}</p>` : ''}${VUES[S.vue](S)}</main>`;
   for (const id of ouverts) if (id && $(id)) $(id).open = true;
   if (f && $(f)) $(f).focus({ preventScroll: true });
   if (S.vue === 'carte') monte(S, esc);
@@ -36,18 +38,19 @@ const occupe = () => dlg.open || (/INPUT|SELECT|TEXTAREA/.test(document.activeEl
 async function planning() {
   const d = S.E?.moi;
   if (!d || !(d.client || d.droits.commandes || d.droits.camions >= 2)) return;
-  const k = S.F.vol + S.F.sol;
-  try { S.K[k] = await appel('GET', `/api/calendrier?vol=${S.F.vol}&sol=${S.F.sol}`); } catch { /* le bandeau sans réseau suffit */ }
+  if (d.client && !offre(S)) return;
+  const k = cleK(S);
+  try { S.K[k] = await appel('GET', `/api/calendrier?vol=${S.F.vol}&sol=${S.F.sol}${d.client ? '&loueur=' + offre(S).id : ''}`); } catch { /* le bandeau sans réseau suffit */ }
 }
 async function recharge(discret) {
   try {
     if (S.file) { await S.file.vide(); for (const r of await Photos.envoie(S.E.moi.id)) dit('Une photo a été refusée : ' + r); }
     const E = await appel('GET', '/api/etat');
-    S.E = E; S.file = creeFile(E.moi.id, E.moi.chez); S.photos = await Photos.enAttente(E.moi.id); S.horsLigne = false; garde('uw-etat', JSON.stringify(E));
+    S.E = E; S.file = creeFile(E.moi.id); S.photos = await Photos.enAttente(E.moi.id); S.horsLigne = false; garde(CLE_ETAT, JSON.stringify(E));
     if (S.vue === 'commander' || !S.vue) await planning();
   } catch (e) {
     if (e instanceof SansReseau) { S.horsLigne = !!S.E; if (S.E) S.photos = await Photos.enAttente(S.E.moi.id); }
-    else if (e.code === 401) { S.E = null; S.file = null; garde('uw-etat', null); }
+    else if (e.code === 401) { S.E = null; S.file = null; garde(CLE_ETAT, null); }
     else { dit(e.message); if (!S.E) { dessine(); return; } }
   }
   if (discret && occupe()) attend = true; else dessine();
@@ -106,7 +109,7 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     if (dlg.open) dlg.close();
-    garde('uw-etat', null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -117,17 +120,21 @@ const A = {
     if (k === 'dechet' && v === 'gravats' && S.F.vol > 10) S.F.vol = 10;
     if (k === 'jour') S.F.creneau = -1;
     dessine();
-    if (['vol', 'sol', 'dechet'].includes(k)) { await planning(); dessine(); }
+    if (['vol', 'sol', 'dechet', 'loueur'].includes(k)) { await planning(); dessine(); }
   },
   async commander() {
-    const { F } = S, c = !S.E.moi.client, d = { dechet: F.dechet, vol: F.vol, sol: F.sol, jour: F.jour, creneau: F.creneau, prio: F.prio, adresse: val('adresse'), contactNom: val('contactNom'), contactTel: val('contactTel'), ...(c ? { client: val('client'), source: val('source') || 'Téléphone' } : {}) };
+    const { F } = S, c = !S.E.moi.client, d = { dechet: F.dechet, vol: F.vol, sol: F.sol, jour: F.jour, creneau: F.creneau, prio: F.prio, adresse: val('adresse'), contactNom: val('contactNom'), contactTel: val('contactTel'), ...(c ? { client: val('client'), source: val('source') || 'Téléphone' } : { loueur: offre(S).id }) };
     if (c && !d.client) { dit('Choisis le client, ou ajoute-le.'); return; }
     if (!d.adresse) { dit('Indique l’adresse du chantier.'); $('adresse').focus(); return; }
     const r = await agit('commander', d, 'Commande');
     if (r) { vide('adresse', 'contactNom', 'contactTel'); F.jour = ''; F.prio = false; va(c ? 'commandes' : 'mes'); dit(r.statut === 'acceptee' ? `Commande ${r.ref} acceptée.` : `Commande ${r.ref} envoyée. La date reste à confirmer.`); }
   },
-  recommander: v => { const c = par(v); Object.assign(S.F, { dechet: c.dechet, vol: c.vol, sol: c.sol, jour: '' }); Object.assign(S.V, { adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel }); va('commander'); },
+  recommander: v => { const c = par(v); Object.assign(S.F, { dechet: c.dechet, vol: c.vol, sol: c.sol, jour: '', loueur: c.loueur }); Object.assign(S.V, { adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel }); va('commander'); },
   async ajouterClient() { const nom = val('nouveauClient'); const r = await agit('ajouterClient', { nom }, 'Client', 'Client ajouté.'); if (r) { vide('nouveauClient'); S.V.client = r.id; dessine(); } },
+
+  async relierClient() { if (await agit('relierClient', { code: val('l-code'), client: val('l-client') || null }, 'Relier un client', 'Client relié.')) { vide('l-code', 'l-client'); dessine(); } },
+  reprendre: () => ouvre(dialogues.reprendre(S)),
+  async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
   // Commandes
   accepter: v => agit('accepter', { id: v }, 'Accepter', 'Commande acceptée.'),
@@ -137,7 +144,7 @@ const A = {
   repondre: (v, k) => agit('repondre', { id: v, ok: k === 'oui' }, 'Répondre', r => (k !== 'oui' ? 'Commande annulée.' : r.statut === 'acceptee' ? 'Date acceptée.' : 'Date notée. Le prestataire doit encore trouver une benne.')),
   async dates(v, k) {
     const c = par(v);
-    let K; try { K = await appel('GET', `/api/calendrier?vol=${c.vol}&sol=${k === 'enlevement' || c.statut === 'pleine' ? 'prive' : c.sol}`); } catch (e) { dit(e.message); return; }
+    let K; try { K = await appel('GET', `/api/calendrier?vol=${c.vol}&sol=${k === 'enlevement' || c.statut === 'pleine' ? 'prive' : c.sol}${c.loueur ? '&loueur=' + c.loueur : ''}`); } catch (e) { dit(e.message); return; }
     S.F.mode = 'enlever'; S.F.prioEnl = false; S.dates = { c, k, K }; ouvre(dialogues.dates(S));
   },
   datesChoix: (v, k) => { S.V['d-date'] = val('d-date'); S.F[k] = k === 'prioEnl' ? v === '1' : v; ouvre(dialogues.dates(S)); const s = $('d-date'); if ([...(s?.options ?? [])].some(o => o.value === S.V['d-date'])) s.value = S.V['d-date']; },
@@ -179,7 +186,6 @@ const A = {
   point: v => { S.F.point = v; dessine(); },
   zoom: v => { v === '0' ? recadre() : zoome(Number(v)); dessine(); },
   async placerDepot() { if (await agit('placerDepot', { adresse: val('depot') }, 'Dépôt', () => (S.E.depot.ou ? 'Dépôt placé à ' + S.E.depot.ou.ville + '.' : 'Adresse enregistrée, mais sa commune est introuvable. Vérifie le code postal.'))) { vide('depot'); recadre(); dessine(); } },
-  acces: (v, k) => agit('repondreAcces', { prestataire: v, ok: k === 'oui' }, 'Invitation', k === 'oui' ? 'Accepté. Choisis le prestataire à côté de ton nom.' : 'Invitation refusée.'),
   async ouvrirTicket() { if (await agit('ouvrirTicket', { sujet: val('tn-sujet'), commande: val('tn-commande') || null, texte: val('tn-texte') }, 'Demande', 'Demande envoyée. La réponse arrivera ici.')) { vide('tn-sujet', 'tn-commande', 'tn-texte'); dessine(); } },
   async repondreTicket(v) { if (await agit('repondreTicket', { id: v, texte: val('tk-' + v) }, 'Message', 'Message envoyé.')) { vide('tk-' + v); dessine(); } },
   fermerTicket: v => agit('fermerTicket', { id: v }, 'Demande', 'Demande terminée.'),
@@ -220,7 +226,7 @@ const A = {
     vide('do-d-' + v); await recharge(); dit('Document déposé. Il sera contrôlé par la plateforme.');
   },
   async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, vers: val('so-v') }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v'); dessine(); } },
-  copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.nomClient, c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), S.E.dechets[c.constate], c.net, ...(prix ? [c.total] : [])])]); },
+  copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), S.E.dechets[c.constate], c.net, ...(prix ? [c.total] : [])])]); },
   copier() {
     const L = S.commandes.filter(c => c.net), d = S.E.dechets, prix = 'total' in (L[0] ?? {});
     return copieTable([['Bon', 'Date', 'Adresse', 'Benne', 'Déchet', 'Plein kg', 'Vide kg', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), c.adresse, c.num, d[c.constate], c.plein, c.vide, c.net, ...(prix ? [c.total] : [])])]);
@@ -239,7 +245,7 @@ const A = {
     const cl = S.F.qui === 'client';
     if (cl && !val('i-client')) { dit('Choisis le client.'); return; }
     const r = await agit('inviter', { nom: val('i-nom'), email: val('i-email'), profils: S.F.profils, client: cl ? val('i-client') : null }, 'Invitation');
-    if (r) { vide('i-nom', 'i-email'); S.F.profils = []; dessine(); ouvre(r.dejaCompte ? dialogues.dejaCompte() : dialogues.lien(r.lien)); }
+    if (r) { vide('i-nom', 'i-email'); S.F.profils = []; dessine(); ouvre(dialogues.lien(r.lien)); }
   },
   personne: v => { S.personne = S.E.equipe.find(p => p.id === v); S.F.qui = S.personne.client ? 'client' : 'interne'; S.F.profils = [...S.personne.profils]; ouvre(dialogues.personne(S)); },
   changerProfils: () => agit('changerProfils', { id: S.personne.id, profils: S.F.profils }, 'Droits', 'Droits enregistrés.'),
@@ -269,11 +275,8 @@ document.addEventListener('change', async e => {
     t.blur(); await recharge(); dit(S.photos.length ? 'Photo gardée. Elle partira dès que tu captes.' : 'Photo envoyée.');
     return;
   }
-  if (t.id === 'chez') {
-    try { await appel('POST', '/api/chez', { prestataire: t.value }); } catch (x) { dit(x.message); dessine(); return; }
-    t.blur(); S.V = {}; S.K = {}; S.F.jour = ''; S.F.point = ''; recadre(); await recharge(); dit('Tu commandes maintenant chez ' + S.E.moi.entreprise + '.');
-    return;
-  } if (['re-mois', 're-client'].includes(e.target.id)) { S.V[e.target.id] = e.target.value; dessine(); } });
+  if (['re-mois', 're-client'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+});
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, b = f.querySelector('button[type=submit]'), d = Object.fromEntries(new FormData(f));
@@ -282,6 +285,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'f-connexion') await appel('POST', '/api/connexion', d);
     if (f.id === 'f-inscription') await appel('POST', '/api/inscription', d);
     if (f.id === 'f-lien') { await appel('POST', '/api/lien/utiliser', { jeton: S.lien.jeton, mdp: d.mdp }); history.replaceState(null, '', '/'); S.lien = null; }
+    if (f.id === 'f-reprise') { await appel('POST', '/api/reprise', d); dlg.close(); await recharge(); await A.creerCode(); return; }
     S.V = {}; S.vue = ''; await recharge();
   } catch (x) { b.disabled = false; dit(x.message); }
 });
@@ -299,13 +303,14 @@ addEventListener('offline', () => { if (S.E) { S.horsLigne = true; if (!occupe()
 addEventListener('hashchange', demarre);
 
 async function demarre() {
+  garde('uw-etat', null);
   const jeton = location.hash.match(/^#invitation\/([\w-]+)$/)?.[1];
   if (jeton) {
     try { S.lien = { jeton, ...(await appel('POST', '/api/lien', { jeton })) }; S.entree = 'lien'; } catch (e) { S.entree = 'connexion'; dit(e.message); }
-    S.E = null; S.file = null; garde('uw-etat', null); dessine(); return;
+    S.E = null; S.file = null; garde(CLE_ETAT, null); dessine(); return;
   }
-  const garde_ = localStorage.getItem('uw-etat');
-  if (garde_) { S.E = JSON.parse(garde_); S.file = creeFile(S.E.moi.id, S.E.moi.chez); S.photos = await Photos.enAttente(S.E.moi.id); dessine(); }
+  const garde_ = localStorage.getItem(CLE_ETAT);
+  if (garde_) { S.E = JSON.parse(garde_); S.file = creeFile(S.E.moi.id); S.photos = await Photos.enAttente(S.E.moi.id); dessine(); }
   await recharge();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

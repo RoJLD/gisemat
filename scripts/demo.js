@@ -13,7 +13,7 @@ for (const f of [base, base + '-wal', base + '-shm']) rmSync(f, { force: true })
 const CODE = local ? '' : randomUUID();
 const { serveur, db, comptes, agit } = creeServeur({ ...configEnv({ PRODUCTION: process.env.PRODUCTION, PROXY: process.env.PROXY }), base, codeInscription: CODE });
 
-const J = 864e5, t0 = Date.now() - 20 * J, compte = id => { const u = db.un('SELECT * FROM utilisateurs WHERE id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
+const J = 864e5, t0 = Date.now() - 20 * J, compte = id => { const u = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
 const parMail = email => compte(db.un('SELECT id FROM utilisateurs WHERE email=?', email).id);
 const fais = (u, type, donnees, t = Date.now()) => agit(u, { op: randomUUID(), type, donnees, faitLe: t }, t);
 // En ligne, le code est inventé à chaque lancement : personne d'autre ne peut créer d'entreprise dans la démo.
@@ -25,7 +25,7 @@ const client = fais(patron, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id;
 const gens = {};
 for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['chauffeur']], ['bascule', 'Lou, bascule', ['peseur']], ['chef', 'Sacha, chef de chantier', ['chef'], client], ['siege', 'Alix, siège du client', ['siege'], client]]) {
   const { lien } = fais(patron, 'inviter', { nom, email: cle + '@demo.test', profils, client: cl });
-  await comptes.utiliseLien({ jeton: lien.split('/').at(-1), mdp: MDP }, 'demo');
+  await comptes.utiliseLien({ jeton: lien.split('/').at(-1), mdp: cle === 'siege' ? MDP + '-1' : MDP }, 'demo');
   gens[cle] = parMail(cle + '@demo.test');
 }
 const commande = (t, o) => { const [jour] = joursReservables(t).slice(1); const { ref } = fais(gens.chef, 'commander', { dechet: 'bois', vol: 8, adresse: '12 rue des Essais, 69003 Lyon', contactNom: 'Sacha', contactTel: '', sol: 'prive', jour, creneau: 1, prio: false, ...o }, t); return db.un('SELECT id FROM commandes WHERE ref=?', ref).id; };
@@ -37,12 +37,21 @@ const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now()
 const d = commande(Date.now() - 6 * J, { dechet: 'cartons', vol: 30, adresse: '8 allée Modèle, 69100 Villeurbanne' }); pose(d, 'B-401', Date.now() - 5 * J); enl(d, Date.now() - 2 * J); fais(gens.chauffeur, 'enlever', { id: d, num: 'B-401' }, Date.now() - 36e5);
 commande(Date.now(), { prio: true }); commande(Date.now(), { dechet: 'platre', vol: 10, sol: 'rue', adresse: '4 quai du Test, 69007 Lyon' });
 
-// Un deuxième prestataire, qui propose au siège du client de commander aussi chez lui
-await comptes.inscrit({ code: CODE, entreprise: 'Isère Bennes (fictif)', nom: 'Charlie, patron', email: 'patron2@demo.test', mdp: MDP }, 'demo');
+// Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.
+// Le siège reprend d'abord ses accès, avec un nouveau mot de passe, puis réinvite son chef de chantier.
+const jetonSiege = await comptes.connecte({ email: 'siege@demo.test', mdp: MDP + '-1' }, 'demo');
+await comptes.reprend(jetonSiege, { mdp: MDP });
+const siege = parMail('siege@demo.test'), retour = fais(siege, 'inviter', { nom: 'Sacha, chef de chantier', email: 'chef@demo.test', profils: ['chef'] });
+await comptes.utiliseLien({ jeton: retour.lien.split('/').at(-1), mdp: MDP }, 'demo');
+const { codeLoueur } = fais(siege, 'creerCode', {});
+await comptes.inscrit({ code: CODE, entreprise: 'Bennes du Sud (fictif)', nom: 'Noa, patron', email: 'patron2@demo.test', mdp: MDP }, 'demo');
 const patron2 = parMail('patron2@demo.test');
-fais(patron2, 'ajouterBennes', { num: 'I-01', vol: 10, nb: 5 }, t0);
-fais(patron2, 'inviter', { nom: 'Alix', email: 'siege@demo.test', profils: ['siege'], client: fais(patron2, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id });
+fais(patron2, 'ajouterBennes', { num: 'S-01', vol: 8, nb: 3 });
+fais(patron2, 'relierClient', { code: codeLoueur });
+fais(parMail('siege@demo.test'), 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(Date.now())[1], creneau: 0, prio: false });
+await comptes.inscrit({ code: CODE, role: 'recyclerie', entreprise: 'Recyclerie Exemple (fictif)', nom: 'Charlie, recyclerie', email: 'recyclerie@demo.test', mdp: MDP }, 'demo');
+
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
 await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
-serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', 'patron2', ...Object.keys(gens), 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
+serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
