@@ -393,8 +393,8 @@ CREATE INDEX signalementsParCommande ON signalements(commande) WHERE etat='ouver
 `, `
 -- Un camion venu pour rien. photo : la preuve, choisie par le téléphone, qui peut arriver après. metres : distance au chantier, si le chauffeur partageait sa position.
 CREATE TABLE passagesVides (
-  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), type TEXT NOT NULL, note TEXT NOT NULL, photo TEXT NOT NULL, metres INTEGER,
-  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), par TEXT NOT NULL, le INTEGER NOT NULL,
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), type TEXT NOT NULL, note TEXT NOT NULL, photo TEXT NOT NULL UNIQUE, metres INTEGER,
+  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), par TEXT NOT NULL, le INTEGER NOT NULL, recu INTEGER NOT NULL,
   etat TEXT NOT NULL DEFAULT 'declare' CHECK (etat IN ('declare','facture','offert')), montant INTEGER, decidePar TEXT, decideLe INTEGER, CHECK ((etat='facture') = (montant IS NOT NULL))
 ) STRICT;
 CREATE INDEX passagesVidesParCommande ON passagesVides(commande);
