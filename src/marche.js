@@ -160,7 +160,7 @@ export function actionsMarche(db, { note, stock, plateforme }) {
       const kg = entier(d.kg, 1, 1e7, 'le poids parti, en kg');
       if (x.u.role === 'loueur' && kg > stock(db, x.u.organisation)[l.dechet].reste) throw new Refus('Ce poids dépasse ton stock.');
       db.change('lots', l.id, { statut: 'conclu', kgReel: kg, concluLe: x.t });
-      db.ajoute('sorties', { prestataire: x.u.organisation, dechet: l.dechet, kg, vers: l.organisation === x.u.organisation ? l.par : l.de, par: x.u.nom, le: x.t });
+      db.ajoute('sorties', { prestataire: x.u.organisation, dechet: l.dechet, kg, vers: l.organisation === x.u.organisation ? l.par : l.de, par: x.u.nom, le: x.t, lot: l.id });
       ecrit(x, l, 'Lot parti');
     }],
   };
