@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { creeServeur } from '../src/serveur.js';
 import { joursReservables } from '../src/metier.js';
 import { sirenValide } from '../src/cibles.js';
+import { siretValide } from '../src/clients.js';
 
 export const MDP = 'mot-de-passe-test';
 export async function lance(config = {}) {
@@ -42,7 +43,7 @@ export async function lance(config = {}) {
   /** La plateforme a appelé l'entreprise de cette personne : renvoie le code dicté. */
   const codeIdentite = async (v, siren = sirenTest()) => {
     await v.agit('demanderVerification', { siren });
-    return (await (await operateur()).agit('codeIdentite', { id: (await v.etat()).moi.id, contact: '01 00 00 00 00, site de l’entreprise' })).codeIdentite;
+    return (await (await operateur()).agit('codeIdentite', { id: (await v.etat()).moi.id, siren, contact: '01 00 00 00 00, site de l’entreprise' })).codeIdentite;
   };
   return { ...s, url, visiteur, entreprise, invite, operateur, codeIdentite, ferme: () => new Promise(o => { s.serveur.close(o); s.serveur.closeAllConnections(); }) };
 }
@@ -52,3 +53,5 @@ export const sirenTest = () => { for (;;) { const s = String(++nSiren).padStart(
 /** Un jour réservable qui n'est jamais aujourd'hui. */
 export const demain = (n = 1) => joursReservables(Date.now(), 12).slice(n)[0];
 export const demande = (o = {}) => ({ dechet: 'bois', vol: 8, adresse: '1 rue du Test, 69000 Lyon', contactNom: 'Sam', contactTel: '06 12 34 56 78', sol: 'prive', jour: demain(), creneau: 1, prio: false, ...o });
+/** Un SIRET inventé pour ce SIREN, avec une clé juste. */
+export const siretTest = siren => { for (let n = 1; ; n++) { const s = siren + String(n).padStart(5, '0'); if (siretValide(s)) return s; } };

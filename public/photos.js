@@ -32,7 +32,7 @@ export const enAttente = async utilisateur => { try { return (await fais('readon
 export const envoie = utilisateur => navigator.locks.request('uw-photos', async () => {
   const refus = [];
   for (const { id, commande, moment, le, image } of await enAttente(utilisateur)) {
-    try { await envoieFichier('/api/photo?' + new URLSearchParams({ id, commande, moment, le }), image); } catch (e) { if (passager(e)) return refus; refus.push(e.message); }
+    try { await envoieFichier('/api/photo?' + new URLSearchParams({ id, commande, moment, le, utilisateur }), image); } catch (e) { if (passager(e)) return refus; refus.push(e.message); }
     await fais('readwrite', s => s.delete(id));
   }
   return refus;
