@@ -83,6 +83,8 @@ const roule = () => {
   const i = Math.floor(pas / PAS) % tour.length, [a, b] = [tour[i], tour[(i + 1) % tour.length]], f = (pas++ % PAS) / PAS;
   conduit('simule', 1, Date.now()); fais(gens.simule, 'demarrerSuivi', {}); positions.camion(gens.simule, { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, precision: 12 });
 };
+// Le bureau a donné l'échange de demain à Dominique. Les autres arrêts restent à répartir.
+fais(patron, 'attribuer', { ids: [c], chauffeur: gens.chauffeur.id });
 roule(); setInterval(roule, 6000).unref();
 
 // Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.

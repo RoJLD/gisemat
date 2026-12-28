@@ -41,6 +41,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Identité d'un chantier :** un loueur pourrait ouvrir un faux compte « siège » au nom de son client. La personne donne donc le SIREN de son entreprise, la plateforme appelle celle-ci à un numéro public, et lui dicte un code. Seule la personne qui a demandé peut s'en servir. Un loueur ne peut relier une fiche qui a déjà des commandes qu'à une entreprise vérifiée.
 - **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est due par celui qui prend la commande.
 - **Commandes :** pas de passage le week-end ni les 11 jours fériés nationaux, dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
+- **Répartition :** le bureau ou le responsable camions donne chaque arrêt à un chauffeur et choisit l'ordre du jour. Un chauffeur voit ses arrêts et ceux que personne n'a. Une benne échangée compte pour un seul arrêt. Si le passage change de jour, il est de nouveau à attribuer.
 - **File d'attente :** sans benne libre, le client peut attendre la première qui se libère, entre deux dates qu'il choisit. Les commandes sont servies dans l'ordre d'arrivée et acceptées seules, au plus tard la veille du passage. Sur la rue, ou si l'acceptation automatique est coupée, le loueur confirme lui-même. Passé le délai, la commande redevient une demande à traiter.
 - **Reprise d'un tableur :** le patron colle son tableau ou ouvre un CSV, voit le bilan ligne par ligne, puis reprend d'un coup ses bennes, ses clients et les bennes déjà posées avec leur vraie date. Une seule erreur, et rien n'est écrit. Les jours de location déjà passés sont comptés ou non, au choix. Mille lignes au plus à la fois.
 - **Corrections :** adresse, contact, taille, déchet, prix, numéro de benne et date de pose se corrigent, et une pose confirmée par erreur s'annule. L'ancienne valeur, l'auteur et la date restent dans l'historique, et la base refuse de les modifier. C'est vrai aussi pour un bon de pesée. Le client voit les corrections de sa commande, le chef de chantier sans les prix.
@@ -127,6 +128,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
 | `src/facturation.js` | Abonnements, commissions et brouillons du mois |
 | `src/identite.js` | Vérification de l'identité d'un chantier |
+| `public/repartir.js` | Arrêts par chauffeur et ordre du jour |
 | `src/signatures.js`, `public/signature.js` | Signature sur place |
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |

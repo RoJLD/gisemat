@@ -7,6 +7,7 @@ import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
 import { dialoguesSignature } from './signature.js';
 import { vueClients, voitClients, grille } from './clients.js';
 import { corriger, dialoguesCorrections } from './corrections.js';
+import { nomChauffeur, peutRepartir, vueRepartir } from './repartir.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
 import { vueFacturation, dialoguesFacturation } from './facturation.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
@@ -62,7 +63,7 @@ const quand = (S, j, i) => `${Maj(jourDit(S, j))}, plutôt ${creneau(S, i)}`;
 const entre = (S, i) => 'entre ' + creneau(S, i).replace(' à ', ' et ');
 const demain = S => { const d = new Date(S.E.jour + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 const jourCourt = (S, j) => (j === demain(S) ? 'demain' : jourDit(S, j));
-const titreJour = (S, j) => (j < S.E.jour ? 'En retard, ' + dateLongue(j).toLowerCase() : j === S.E.jour ? 'Aujourd’hui, ' + dateLongue(j).toLowerCase() : j === demain(S) ? 'Demain, ' + dateLongue(j).toLowerCase() : dateLongue(j));
+export const titreJour = (S, j) => (j < S.E.jour ? 'En retard, ' + dateLongue(j).toLowerCase() : j === S.E.jour ? 'Aujourd’hui, ' + dateLongue(j).toLowerCase() : j === demain(S) ? 'Demain, ' + dateLongue(j).toLowerCase() : dateLongue(j));
 const de = (S, ...s) => S.commandes.filter(c => s.includes(c.statut));
 /** Ce que ce loueur fait lui-même : sans les commandes confiées à un confrère. */
 const ici = (S, ...s) => de(S, ...s).filter(c => !c.confie);
@@ -76,7 +77,9 @@ const supplements = c => [[c.location, 'de location'], [c.surpoids, 'de surpoids
 export const offre = (S, id = S.F.loueur) => (S.E.moi.client ? S.E.loueurs.find(l => l.id === id) ?? S.E.loueurs.find(l => !l.suspendu) ?? S.E.loueurs[0] : S.E);
 const plusieurs = S => S.E.loueurs?.length > 1;
 const chez = (S, c) => (plusieurs(S) ? ' · ' + esc(offre(S, c.loueur).nom) : '');
-const urgent = c => (c.statut === 'pleine' ? c.enlPrio : c.prio);
+export const urgent = c => (c.statut === 'pleine' ? c.enlPrio : c.prio);
+/** Un ordre choisi par le bureau passe avant la priorité. */
+const enPremier = c => (!urgent(c) ? '' : c.rang ? ', prioritaire' : ', en premier');
 
 export function onglets(S) {
   if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['facturation', 'Facturation'], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
@@ -86,15 +89,15 @@ export function onglets(S) {
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], voitClients(S) && ['clients', 'Clients'], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['facturation', 'Facturation'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
-export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : false; };
+export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : v === 'repartir' ? !client && peutRepartir(S) : false; };
 
 const POUR = { gravats: 'des gravats', melange: 'du mélange', bois: 'du bois', metaux: 'des métaux', platre: 'du plâtre', cartons: 'des cartons' };
-const jourArret = c => (c.statut === 'pleine' ? c.enlJour : c.jour), creneauArret = c => (c.statut === 'pleine' ? c.enlCreneau : c.creneau);
+export const jourArret = c => (c.statut === 'pleine' ? c.enlJour : c.jour), creneauArret = c => (c.statut === 'pleine' ? c.enlCreneau : c.creneau);
 /** La benne vide demandée en échange d'une pleine : { lie, ech }, ech si elle est accordée. */
 const echange = (S, c) => { const lie = c.statut === 'pleine' ? S.commandes.find(x => x.echangeDe === c.id && ['attente', 'acceptee'].includes(x.statut)) : null; return { lie, ech: lie?.statut === 'acceptee' }; };
-const verbe = (S, c) => (c.statut === 'acceptee' ? 'Poser' : echange(S, c).ech ? 'Échanger' : 'Enlever');
+export const verbe = (S, c) => (c.statut === 'acceptee' ? 'Poser' : echange(S, c).ech ? 'Échanger' : 'Enlever');
 /** Le numéro d'une benne. La plaque de couleur veut dire « pleine », et rien d'autre. */
-const plaque = c => (c.num ? `<span class="num ${['pleine', 'enlevee'].includes(c.statut) ? 'plaque' : ''}">${esc(c.num)}</span>` : '');
+export const plaque = c => (c.num ? `<span class="num ${['pleine', 'enlevee'].includes(c.statut) ? 'plaque' : ''}">${esc(c.num)}</span>` : '');
 const ligne = (S, c, debut, fin) => `<li><span>${debut}</span><span>${plaque(c)}</span><span>${c.vol}\u00a0m³, ${S.E.dechets[c.dechet].toLowerCase()}</span><span>${esc(c.adresse)}${nomClient(S, c) ? `<br><span class="discret">${esc(nomClient(S, c))}</span>` : ''}${c.confie ? `<br><strong>Confiée à ${esc(c.confie)}</strong>` : ''}</span><span>${fin}</span></li>`;
 /** Où en est la recherche d'un confrère, et le bouton qui la lance ou l'arrête. */
 const jourMois = j => new Date(j + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
@@ -109,9 +112,10 @@ const parJour = (S, L, f) => Object.entries(Object.groupBy(L, jourArret)).map(([
 
 /** L'arrêt affiché au chauffeur et sa place dans la journée. */
 export function arretEnCours(S) {
-  const L = arretsAFaire(S), c = L.find(x => x.id === S.arret) ?? L[0];
-  if (!c) return { L, titre: 'La tournée est terminée' };
-  const premier = jourArret(L[0]), jour = premier > S.E.jour ? premier : S.E.jour;
+  // Qui répartit les arrêts les voit tous : les siens viennent en premier.
+  const tous = arretsAFaire(S), aMoi = x => x.chauffeur === S.E.moi.id, L = peutRepartir(S) ? [...tous.filter(aMoi), ...tous.filter(x => !aMoi(x))] : tous, c = L.find(x => x.id === S.arret) ?? L[0];
+  if (!c) return { L, titre: S.E.arretsFaits ? 'La tournée est terminée' : 'Aucun arrêt pour l’instant' };
+  const premier = L.map(jourArret).sort()[0], jour = premier > S.E.jour ? premier : S.E.jour;
   if (jourArret(c) > jour) return { L, c, titre: 'Arrêt de ' + jourCourt(S, jourArret(c)) };
   const envoi = S.commandes.filter(x => x.attend && (x.statut === 'enlevee' || (x.statut === 'posee' && !S.commandes.some(y => y.id === x.echangeDe && y.attend)))).length;
   const faits = jour === S.E.jour ? (S.E.arretsFaits ?? 0) + envoi : 0, J = L.filter(x => jourArret(x) <= jour), n = faits + J.indexOf(c) + 1, total = faits + J.length;
@@ -153,6 +157,7 @@ export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + 
 export const VUES = {
   importer: vueImporter,
   clients: vueClients,
+  repartir: vueRepartir,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
   facturation: vueFacturation, pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
@@ -262,12 +267,12 @@ ${fin.length ? `<section class="pile"><h2>Terminées</h2><div class="defile"><ta
     const repond = (x, k) => (ok ? `<div class="rang">${x.fileMax && !x.place ? '' : bouton('accepter', x.id, 'Accepter', k)}${bouton('dates', x.id, 'Autre date ou refus', x.fileMax && !x.place ? k : 'lien', 'proposer')}${corriger(S, x)}${confier(S, x, 'lien')}</div>` : '');
     const modifier = x => (ok ? '<br>' + bouton('commande', x.id, 'Modifier', 'lien') : corriger(S, x) && '<br>' + corriger(S, x));
     return `${c ? `<section class="decision"><h1>${demande(c)}\u00a0?</h1><div><p>${esc(c.adresse)}<br>${esc(nomClient(S, c))}</p><p>${contact(c)}</p><p>${precisions(c)}</p></div>${'total' in c ? `<p class="gros">${eur(c.total)}</p>` : ''}${repond(c, 'go')}</section>` : '<h1>Aucune commande à traiter</h1>'}
-<div class="planning">${ok ? `<div class="outils">${bouton('va', 'commander', 'Saisir une commande', 'fort')}</div>` : ''}
+<div class="planning">${ok ? `<div class="outils">${bouton('va', 'commander', 'Saisir une commande', 'fort')}${arretsAFaire(S).length ? bouton('va', 'repartir', 'Répartir les arrêts') : ''}</div>` : ''}
 ${groupe(suite.length > 1 ? suite.length + ' autres demandes à traiter' : 'Une autre demande à traiter', suite.map(x => ligne(S, x, `${Maj(jourCourt(S, x.jour))}<br>${creneau(S, x.creneau)}`, `${'total' in x ? `<strong>${eur(x.total)}</strong><br>` : ''}${precisions(x)}${repond(x, 'fort')}`)))}
 ${groupe('File d’attente', de(S, 'attente').filter(x => !aTraiter(S, x)).sort((a, b) => a.cree - b.cree).map(x => ligne(S, x, `Du ${jourMois(x.jour)}<br>au ${jourMois(x.fileMax)}`, `${'total' in x ? `<strong>${eur(x.total)}</strong><br>` : ''}${precisionsFile(x)}${ok ? `<div class="rang">${bouton('dates', x.id, 'Proposer une date ou refuser', 'lien', 'proposer')}${corriger(S, x)}${confier(S, x, 'lien')}</div>` : ''}`)))}
 ${groupe('Problèmes à régler', pb.map(x => ligne(S, x, x.problemes.map(p => `<strong>${esc(p.type)}</strong>${p.note ? '<br>' + esc(p.note) : ''}`).join('<br>') + photos(x), `${contact(x)}${ok ? '<br>' + bouton('regler_pb', x.id, 'C’est réglé', 'lien') : ''}`)))}
 ${groupe('Réponse du client attendue', de(S, 'proposee').map(x => ligne(S, x, Maj(jourCourt(S, x.jour)) + ' proposé', ok ? bouton('repondre', x.id, 'Le client est d’accord', 'lien', 'oui') + corriger(S, x) + bouton('annuler', x.id, 'Annuler', 'lien') : '')))}
-${parJour(S, arretsAFaire(S), x => ligne(S, x, verbe(S, x), `${x.route ? 'En route depuis ' + heure(x.route) : creneau(S, creneauArret(x)) + (urgent(x) ? ', en premier' : '')}${propose(x) ? '<br>' + propose(x) : ''}${modifier(x)}`))}
+${parJour(S, arretsAFaire(S), x => ligne(S, x, verbe(S, x), `${x.route ? 'En route depuis ' + heure(x.route) : creneau(S, creneauArret(x)) + enPremier(x)}${x.chauffeur ? '<br>' + esc(nomChauffeur(S, x.chauffeur)) : ''}${propose(x) ? '<br>' + propose(x) : ''}${modifier(x)}`))}
 ${groupe('Chez un confrère', de(S, 'acceptee', 'pleine').filter(x => x.confie).map(x => ligne(S, x, verbe(S, x), `${Maj(jourCourt(S, jourArret(x)))}, ${creneau(S, creneauArret(x))}${ok && x.statut === 'acceptee' ? '<br>' + bouton('annuler', x.id, 'Annuler', 'lien') : ''}`)))}
 ${groupe('Sur chantier', de(S, 'posee').sort((a, b) => a.reste - b.reste).map(x => ligne(S, x, x.attend ? 'Pose en cours d’envoi' : x.reste <= S.E.rappel ? `<strong>${delai(x)}</strong>` : delai(x), ok && !x.attend && !x.recue ? bouton('dates', x.id, 'Programmer l’enlèvement', 'lien', 'enlevement') + '<br>' + corriger(S, x) : corriger(S, x))))}
 ${groupe('Au dépôt', de(S, 'enlevee').map(x => ligne(S, x, 'À peser', '')))}</div>
@@ -311,10 +316,10 @@ ${faites.length ? `<section class="pile"><h2>Travail fait pour des confrères</h
     return `<h1>${t}</h1><div class="tour"><article class="arret">${n ? `<div class="fait" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<i class="${i < n ? 'ok' : ''}"></i>`).join('')}</div>` : ''}
 ${pose ? `<div class="sujet"><strong>Poser une vide</strong><p class="num">${lu ? esc(lu) : c.vol + '\u00a0m³'}</p></div>${lu ? `<div class="contre"><span>${c.vol}\u00a0m³, ${S.E.dechets[c.dechet].toLowerCase()}</span>${relire(N)}</div>` : ''}`
     : `<div class="sujet pleine"><strong>Reprendre la pleine</strong><p class="num">${esc(c.num)}</p></div>${lu ? `<div class="contre"><span>${esc(c.num)} est lue</span>${relire(N)}</div>` : ''}${ech ? `<div class="contre"><span>${luVide ? 'Laisser la vide ' + num(luVide) : `Laisser une vide de ${lie.vol}\u00a0m³`}</span>${luVide ? relire(X) : icone('libre', 62)}</div>` : ''}`}
-<div class="ou"><h2>${esc(c.adresse).replace(/,\s*(?=\d{5}\b)/, '<br>')}</h2><p>${Maj(jourCourt(S, jourArret(c)))}, ${entre(S, creneauArret(c))}.${c.contactNom ? ` Sur place : ${esc(c.contactNom)}.` : ''}</p>${urgent(c) ? '<p><strong>Prioritaire : en premier ce jour-là.</strong></p>' : ''}${proches(S, c, L)}${lie && !ech ? '<p class="alerte">Le client demande un échange. La benne vide n’est pas encore accordée.</p>' : ''}${problemes(c)}${photos(c)}</div>
+<div class="ou"><h2>${esc(c.adresse).replace(/,\s*(?=\d{5}\b)/, '<br>')}</h2><p>${Maj(jourCourt(S, jourArret(c)))}, ${entre(S, creneauArret(c))}.${c.contactNom ? ` Sur place : ${esc(c.contactNom)}.` : ''}</p>${urgent(c) ? `<p><strong>${c.rang ? 'Prioritaire.' : 'Prioritaire : en premier ce jour-là.'}</strong></p>` : ''}${c.chauffeur && c.chauffeur !== S.E.moi.id ? `<p>Prévu pour ${esc(nomChauffeur(S, c.chauffeur))}.</p>` : ''}${proches(S, c, L)}${lie && !ech ? '<p class="alerte">Le client demande un échange. La benne vide n’est pas encore accordée.</p>' : ''}${problemes(c)}${photos(c)}</div>
 <div class="gestes"><a href="https://www.google.com/maps/dir/?api=1&amp;destination=${encodeURIComponent(c.adresse)}" target="_blank" rel="noopener">Itinéraire</a>${tel ? `<a href="tel:${esc(tel)}">Appeler ${esc(c.contactNom?.split(/[ ,]/)[0]) || 'le chantier'}</a>` : ''}${c.route ? `<span>En route depuis ${heure(c.route)}</span>` : agit ? bouton('partir', c.id, 'Je pars') : ''}${agit ? prendre(S, c, pose ? 'Pose' : 'Enlèvement') : ''}</div>
 ${agit ? `<div class="bas">${action}<div class="rang">${attendu && S.V['t-' + attendu] === undefined ? bouton('taper', attendu, 'Taper le numéro', 'lien') : ''}${bouton('signaler', c.id, pose ? 'Je ne peux pas la poser' : 'Je ne peux pas la prendre', 'lien')}</div></div>` : ''}</article>
-<div class="planning">${suivi(S)}${parJour(S, L.filter(x => x !== c), x => ligne(S, x, verbe(S, x), `${creneau(S, creneauArret(x))}${urgent(x) ? ', en premier' : ''}<br>${bouton('arret', x.id, 'Voir cet arrêt', 'lien')}`))}</div></div>`;
+<div class="planning">${suivi(S)}${peutRepartir(S) ? `<div>${bouton('va', 'repartir', 'Répartir les arrêts')}</div>` : ''}${parJour(S, L.filter(x => x !== c), x => ligne(S, x, verbe(S, x), `${creneau(S, creneauArret(x))}${enPremier(x)}${x.chauffeur && x.chauffeur !== S.E.moi.id ? '<br>' + esc(nomChauffeur(S, x.chauffeur)) : ''}<br>${bouton('arret', x.id, 'Voir cet arrêt', 'lien')}`))}</div></div>`;
   },
 
   bascule(S) {
@@ -347,7 +352,8 @@ ${bloc('Poids', [['incGravats', 'Tonnes de gravats incluses'], ['supGravats', 'T
 };
 
 export function arretsAFaire(S) {
-  const cle = c => (c.statut === 'pleine' ? c.enlJour : c.jour) + (urgent(c) ? 0 : 1) + (c.statut === 'pleine' ? c.enlCreneau : c.creneau);
+  // Le jour, puis les urgences et les retards pas encore classés, puis l'ordre choisi, puis l'heure. Un retard se fait aujourd'hui.
+  const cle = c => { const j = jourArret(c), retard = j < S.E.jour; return (retard ? S.E.jour : j) + (c.rang ? '1' + String(c.rang).padStart(3, '0') : urgent(c) || retard ? '0' + j : '2') + creneauArret(c); };
   // Une pose liée à un enlèvement encore à faire est le même arrêt
   return S.commandes.filter(c => !c.confie).filter(c => c.statut === 'pleine' || (c.statut === 'acceptee' && !S.commandes.some(x => x.id === c.echangeDe && x.statut === 'pleine'))).sort((a, b) => cle(a).localeCompare(cle(b)));
 }

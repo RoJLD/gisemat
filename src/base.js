@@ -313,6 +313,11 @@ CREATE TRIGGER correctionsGardees BEFORE DELETE ON corrections BEGIN SELECT rais
 -- tarifs : seulement les prix négociés, le reste suit la grille du loueur. Ni le chef de chantier ni un confrère ne les lisent.
 ALTER TABLE clients ADD COLUMN facturation TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE clients ADD COLUMN tarifs TEXT NOT NULL DEFAULT '{}';
+`, `
+`, `
+-- Le chauffeur prévu pour le prochain arrêt de la commande, la pose puis l'enlèvement, et sa place dans la journée.
+ALTER TABLE commandes ADD COLUMN chauffeur TEXT REFERENCES utilisateurs(id);
+ALTER TABLE commandes ADD COLUMN rang INTEGER;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
