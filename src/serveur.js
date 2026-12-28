@@ -52,14 +52,16 @@ function fichiers() {
   return F;
 }
 
+// Un parc entier peut arriver d'un coup depuis un tableur.
+const ACTION_MAX = 1048576;
 async function octets(req, max) {
   let s = 0; const L = [];
   for await (const m of req) { if ((s += m.length) > max) throw new Refus(max > 65536 ? `Ce fichier dépasse ${max / 1048576} Mo.` : 'Requête trop longue.', 413); L.push(m); }
   return Buffer.concat(L);
 }
-async function corps(req) {
+async function corps(req, max = 65536) {
   if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Refus('Requête illisible.', 415);
-  try { const o = JSON.parse(await octets(req, 65536)); if (o && typeof o === 'object') return o; } catch { /* refus ci-dessous */ }
+  try { const o = JSON.parse(await octets(req, max)); if (o && typeof o === 'object') return o; } catch { /* refus ci-dessous */ }
   throw new Refus('Requête illisible.');
 }
 
@@ -92,7 +94,7 @@ export function creeServeur(config) {
     'POST /api/action': async req => {
       connecte(req);
       // Le compte est relu après l'envoi : il a pu être fermé pendant ce temps.
-      const o = await corps(req), r = agit(connecte(req), o);
+      const o = await corps(req, ACTION_MAX), r = agit(connecte(req), o);
       situeAdresses(); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
     'GET /api/bascule': req => { const u = connecte(req); return { corps: B.montre(u) }; },
     // Appelée par le boîtier de la bascule, avec sa clé et sans compte

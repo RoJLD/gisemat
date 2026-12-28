@@ -8,6 +8,7 @@ import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
 // Ce module se charge avant fiche.js : appli.js passe toujours par ici.
+import { vueImporter, peutImporter } from './importe.js';
 export { aTracer } from './fiche.js';
 import qrcode from '/vendor/qrcode.mjs';
 
@@ -22,7 +23,7 @@ const PLEIN = { libre: ['', 0], acceptee: ['', 0], posee: ['M42.3 27.37H129.7L12
 const icone = (e, l = 72) => `<svg viewBox="0 0 172 78" width="${l}" height="${Math.round(l * 0.4535)}" aria-hidden="true"><path d="${CADRE}" fill="${e === 'controle' ? 'none' : 'var(--encre)'}" ${e === 'controle' ? 'stroke="var(--discret)" stroke-width="4" stroke-dasharray="10 7"' : ''}/>${PLEIN[e]?.[0] ? `<path d="${PLEIN[e][0]}" fill="${PLEIN[e][1]}"/>` : ''}</svg>`;
 const ETATS = { libre: 'Libre', posee: 'Posée', pleine: 'À enlever', enlevee: 'À peser', controle: 'À contrôler' };
 export const num = n => `<span class="num">${esc(n)}</span>`;
-const val = (S, id, d = '') => esc(S.V[id] ?? d);
+export const val = (S, id, d = '') => esc(S.V[id] ?? d);
 export const champ = (S, id, nom, plus = '', d = '') => `<label>${nom}<input id="${id}" value="${val(S, id, d)}" ${plus}></label>`;
 export const choisir = (S, id, nom, L, d = '') => `<label>${nom}<select id="${id}">${L.map(([v, n]) => `<option value="${esc(v)}" ${String(S.V[id] ?? d) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
 export const bouton = (a, v, n, c = '', k = '') => `<button class="${c}" data-a="${a}" data-v="${esc(v)}" ${k ? `data-k="${esc(k)}"` : ''}>${n}</button>`;
@@ -83,7 +84,7 @@ export function onglets(S) {
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], marche, d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], marche, S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
-export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'trajets' ? d.camions >= 2 : false; };
+export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : false; };
 
 const POUR = { gravats: 'des gravats', melange: 'du mélange', bois: 'du bois', metaux: 'des métaux', platre: 'du plâtre', cartons: 'des cartons' };
 const jourArret = c => (c.statut === 'pleine' ? c.enlJour : c.jour), creneauArret = c => (c.statut === 'pleine' ? c.enlCreneau : c.creneau);
@@ -148,6 +149,7 @@ const proches = (S, c, L) => {
 export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + S.F.sol;
 
 export const VUES = {
+  importer: vueImporter,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
   pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, marche: vueMarche, annonces: vueAnnonces, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
@@ -286,8 +288,8 @@ ${faites.length ? `<section class="pile"><h2>Travail fait pour des confrères</h
     const B = S.E.bennes, regle = S.E.moi.droits.parc >= 3, n = k => B.filter(b => b.etat === k).length, L = B.filter(b => !S.F.filtre || b.etat === S.F.filtre).sort((a, b) => a.num.localeCompare(b.num, 'fr', { numeric: true }));
     const chantiers = Object.entries(Object.groupBy(ici(S, 'posee', 'pleine'), c => c.adresse)).sort((a, b) => b[1].length - a[1].length);
     const ajout = regle ? `<section class="carte"><h2>Ajouter des bennes</h2><div class="champs">${champ(S, 'b-num', 'Premier numéro', 'placeholder="B-101" autocapitalize="characters"')}${choisir(S, 'b-vol', 'Taille', S.E.volumes.map(v => [v, v + '\u00a0m³']), 8)}${champ(S, 'b-nb', 'Combien ?', 'inputmode="numeric"', '1')}</div>${bouton('ajouterBennes', '', 'Ajouter au parc', B.length ? 'fort' : 'go')}</section>` : '';
-    if (!B.length) return `<h1>Ton parc est vide</h1><p>Entre tes bennes une fois. Leur état suit ensuite chaque pose, enlèvement et pesée.</p>${ajout}`;
-    return `<div class="rang bords"><h1>${n('libre')} ${n('libre') > 1 ? 'bennes libres' : 'benne libre'} sur ${B.length}</h1>${bouton('va', 'etiquettes', 'Imprimer les étiquettes')}</div>
+    if (!B.length) return `<h1>Ton parc est vide</h1><p>Entre tes bennes une fois. Leur état suit ensuite chaque pose, enlèvement et pesée.</p>${peutImporter(S) ? `<section class="carte"><h2>Tu as déjà une liste ?</h2><p>Reprends d’un coup tes bennes, tes clients et les bennes déjà posées.</p>${bouton('va', 'importer', 'Reprendre depuis un tableur', 'go')}</section>` : ''}${ajout}`;
+    return `<div class="rang bords"><h1>${n('libre')} ${n('libre') > 1 ? 'bennes libres' : 'benne libre'} sur ${B.length}</h1><div class="rang">${peutImporter(S) ? bouton('va', 'importer', 'Reprendre depuis un tableur') : ''}${bouton('va', 'etiquettes', 'Imprimer les étiquettes')}</div></div>
 <div class="choix">${Object.entries(ETATS).map(([k, x]) => `<button id="fi-${k}" data-a="filtre" data-v="${k}" aria-pressed="${S.F.filtre === k}"><span style="font-size:26px">${n(k)}</span><small>${x}</small></button>`).join('')}</div>
 <div class="deux"><div class="bennes">${L.map(b => `<button data-a="benne" data-v="${esc(b.num)}" aria-label="${esc(b.num)}, ${b.vol}\u00a0m³, ${ETATS[b.etat]}">${icone(b.etat)}${num(b.num)}${b.vol}\u00a0m³</button>`).join('') || '<p class="discret">Aucune benne dans cet état.</p>'}</div>
 <section class="pile"><h2>Par chantier</h2>${chantiers.length ? `<table><thead><tr><th>Chantier</th><th>Bennes</th><th>Pleines</th></tr></thead><tbody>${chantiers.map(([a, c]) => `<tr><td>${esc(a)}</td><td>${c.length}</td><td>${c.filter(x => x.statut === 'pleine').length}</td></tr>`).join('')}</tbody></table>` : '<p class="discret">Aucune benne posée.</p>'}</section></div>${ajout}${regle ? `<section class="carte"><h2>Traceurs</h2><p>${B.filter(b => b.traceur).length} ${B.filter(b => b.traceur).length > 1 ? 'bennes ont' : 'benne a'} un traceur. Pour en poser un, touche la benne et tape son numéro de série.</p><p>${S.E.traceursBranches ? 'La réception des positions est ouverte.' : 'Pour recevoir les positions, crée une clé et donne-la au fabricant.'}</p>${bouton('cleTraceurs', '', S.E.traceursBranches ? 'Changer la clé' : 'Créer la clé')}</section>` : ''}`;
