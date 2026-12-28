@@ -1,6 +1,6 @@
 import { droitsDe } from './droits.js';
 import { MOMENTS } from './metier.js';
-import { voitCommande } from './visible.js';
+import { voitCommande, executant } from './visible.js';
 import { Refus } from './refus.js';
 
 const MAX = 20;
@@ -12,8 +12,8 @@ export const creePhotos = db => ({
     if (!/^[0-9a-f-]{36}$/.test(id) || !MOMENTS.includes(moment)) throw new Refus('Photo illisible.');
     if (contenu.length < 4 || contenu[0] !== 0xff || contenu[1] !== 0xd8 || contenu[2] !== 0xff) throw new Refus('Envoie une photo JPEG.');
     return db.transaction(() => {
-      const c = db.un('SELECT id FROM commandes WHERE id=? AND prestataire=?', p.get('commande') ?? '', u.organisation);
-      if (!c) throw new Refus('Cette commande est introuvable.', 404);
+      const c = db.un('SELECT id, prestataire, confieA FROM commandes WHERE id=?', p.get('commande') ?? '');
+      if (!c || executant(c) !== u.organisation) throw new Refus('Cette commande est introuvable.', 404);
       if (db.un('SELECT 1 FROM photos WHERE id=?', id)) return {};
       if (db.un('SELECT count(*) AS n FROM photos WHERE commande=?', c.id).n >= MAX) throw new Refus(`Cette commande a déjà ${MAX} photos.`);
       db.ajoute('photos', { id, commande: c.id, moment, contenu, par: u.nom, le: Number.isFinite(le) && le > t - 7 * 864e5 && le < t ? Math.round(le) : t });

@@ -29,6 +29,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
 - **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Avant de donner un code à un autre loueur, le client reprend cette gestion : il choisit un nouveau mot de passe, tous les autres accès de son entreprise sont fermés, et il réinvite son équipe.
+- **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est calculée, pas encore facturée.
 - **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
@@ -40,7 +41,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Aide et support :** les demandes ne sont lues que par leur auteur et la plateforme.
 - **Carte :** un point au centre de chaque commune, sans service extérieur. Ce n’est pas une position GPS. Communes : geo.api.gouv.fr. Contours : Natural Earth.
 
-Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, réseau de confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Mettre en ligne
 

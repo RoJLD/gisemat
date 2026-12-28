@@ -4,8 +4,8 @@ let fond, C = null;
 const contours = () => (fond ??= fetch('/departements.json').then(r => r.json()).then(D => D.map(([, P]) => P.map(p => 'M' + p.map(([lon, lat]) => (lon * KX).toFixed(1) + ' ' + (-lat * KY).toFixed(1)).join('L') + 'Z').join('')).join('')).catch(() => { fond = null; return ''; }));
 
 export const ACTIVES = ['attente', 'proposee', 'acceptee', 'posee', 'pleine'];
-/** Un point par commune : [{ ville, ou, commandes }] */
-export const points = S => Object.values(Object.groupBy(S.commandes.filter(c => c.ou && ACTIVES.includes(c.statut)), c => c.ou.ville)).map(L => ({ ville: L[0].ou.ville, ou: L[0].ou, commandes: L }));
+/** Un point par commune, sans les commandes confiées à un confrère : [{ ville, ou, commandes }] */
+export const points = S => Object.values(Object.groupBy(S.commandes.filter(c => c.ou && !c.confie && ACTIVES.includes(c.statut)), c => c.ou.ville)).map(L => ({ ville: L[0].ou.ville, ou: L[0].ou, commandes: L }));
 export const distance = (a, b) => { const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return Math.round(12742 * Math.asin(Math.sqrt(h)) * 1.3); };
 
 function cadre(S, svg) {

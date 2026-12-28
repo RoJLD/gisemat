@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
 const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '' }, K: {}, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
-const CLE_ETAT = 'uw-etat-2';
+const CLE_ETAT = 'uw-etat-3';
 let minuteur, eteint = null, attend = false;
 
 const dit = t => { const m = dlg.open && dlg.querySelector('#avis') || $('message'); m.textContent = t; clearTimeout(minuteur); minuteur = setTimeout(() => { m.textContent = ''; }, 5000); };
@@ -136,6 +136,16 @@ const A = {
   reprendre: () => ouvre(dialogues.reprendre(S)),
   async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
+  // Confrères
+  confier: v => { vide('c-prix'); ouvre(dialogues.confier(par(v))); },
+  confierOk(v) { const p = val('c-prix'); if (!/^\d+$/.test(p)) { dit('Tape le prix pour le confrère, en euros.'); return; } return agit('confier', { id: v, zone: val('c-zone'), prix: Number(p) }, 'Confier', 'Proposée à tes confrères.'); },
+  reprendre_besoin: v => agit('reprendre', { id: v }, 'Ne plus proposer', 'Elle n’est plus proposée.'),
+  prendre: v => agit('prendre', { id: v }, 'Prendre', r => `La commande ${r.ref} est à toi.`),
+  rendre: v => agit('rendre', { id: v }, 'Rendre', 'Rendue au confrère.'),
+  retirerConfrere: v => agit('retirerConfrere', { id: v }, 'Retirer', 'Confrère retiré.'),
+  async relierConfrere() { if (await agit('relierConfrere', { code: val('k-code') }, 'Confrère', 'Confrère ajouté.')) { vide('k-code'); dessine(); } },
+  async codeConfrere() { const r = await agit('codeConfrere', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
+
   // Commandes
   accepter: v => agit('accepter', { id: v }, 'Accepter', 'Commande acceptée.'),
   annuler: v => ouvre(dialogues.annuler(par(v))),
@@ -144,7 +154,7 @@ const A = {
   repondre: (v, k) => agit('repondre', { id: v, ok: k === 'oui' }, 'Répondre', r => (k !== 'oui' ? 'Commande annulée.' : r.statut === 'acceptee' ? 'Date acceptée.' : 'Date notée. Le prestataire doit encore trouver une benne.')),
   async dates(v, k) {
     const c = par(v);
-    let K; try { K = await appel('GET', `/api/calendrier?vol=${c.vol}&sol=${k === 'enlevement' || c.statut === 'pleine' ? 'prive' : c.sol}${c.loueur ? '&loueur=' + c.loueur : ''}`); } catch (e) { dit(e.message); return; }
+    let K; try { K = await appel('GET', `/api/calendrier?vol=${c.vol}&sol=${k === 'enlevement' || c.statut === 'pleine' ? 'prive' : c.sol}&commande=${c.id}`); } catch (e) { dit(e.message); return; }
     S.F.mode = 'enlever'; S.F.prioEnl = false; S.dates = { c, k, K }; ouvre(dialogues.dates(S));
   },
   datesChoix: (v, k) => { S.V['d-date'] = val('d-date'); S.F[k] = k === 'prioEnl' ? v === '1' : v; ouvre(dialogues.dates(S)); const s = $('d-date'); if ([...(s?.options ?? [])].some(o => o.value === S.V['d-date'])) s.value = S.V['d-date']; },
@@ -216,6 +226,7 @@ const A = {
   docNon: v => ouvre(dialogues.refusDoc(v)),
   docNonOk: v => agit('traiterDocument', { id: v, ok: false, motif: val('rd-motif') }, 'Document', 'Document refusé.'),
   async taux() { const t = val('taux').replace(',', '.'), n = Number(t); if (!t || !Number.isFinite(n)) { dit('Entre un pourcentage.'); return; } if (await agit('fixerCommission', { taux: n }, 'Commission', 'Taux enregistré.')) { vide('taux'); dessine(); } },
+  async tauxConfreres() { const t = val('taux-c').replace(',', '.'), n = Number(t); if (!t || !Number.isFinite(n)) { dit('Entre un pourcentage.'); return; } if (await agit('fixerCommissionConfreres', { taux: n }, 'Commission', 'Taux enregistré.')) { vide('taux-c'); dessine(); } },
   async deposer(v) {
     const f = $('do-f-' + v).files[0], expire = val('do-d-' + v);
     if (!f) { dit('Choisis le fichier.'); return; }
@@ -228,8 +239,8 @@ const A = {
   async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, vers: val('so-v') }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v'); dessine(); } },
   copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), S.E.dechets[c.constate], c.net, ...(prix ? [c.total] : [])])]); },
   copier() {
-    const L = S.commandes.filter(c => c.net), d = S.E.dechets, prix = 'total' in (L[0] ?? {});
-    return copieTable([['Bon', 'Date', 'Adresse', 'Benne', 'Déchet', 'Plein kg', 'Vide kg', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), c.adresse, c.num, d[c.constate], c.plein, c.vide, c.net, ...(prix ? [c.total] : [])])]);
+    const L = S.commandes.filter(c => c.net), d = S.E.dechets, prix = L.some(c => 'total' in c);
+    return copieTable([['Bon', 'Date', 'Adresse', 'Benne', 'Déchet', 'Plein kg', 'Vide kg', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), c.adresse, c.num, d[c.constate], c.plein, c.vide, c.net, ...(prix ? [c.total ?? ''] : [])])]);
   },
 
   // Parc, équipe, réglages
@@ -303,7 +314,7 @@ addEventListener('offline', () => { if (S.E) { S.horsLigne = true; if (!occupe()
 addEventListener('hashchange', demarre);
 
 async function demarre() {
-  garde('uw-etat', null);
+  for (const k of ['uw-etat', 'uw-etat-2']) garde(k, null);
   const jeton = location.hash.match(/^#invitation\/([\w-]+)$/)?.[1];
   if (jeton) {
     try { S.lien = { jeton, ...(await appel('POST', '/api/lien', { jeton })) }; S.entree = 'lien'; } catch (e) { S.entree = 'connexion'; dit(e.message); }

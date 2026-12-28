@@ -63,7 +63,7 @@ export function creeServeur(config) {
 
   const ROUTES = {
     'GET /api/etat': req => ({ corps: etat(db, connecte(req)) }),
-    'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '' }) }),
+    'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
     'POST /api/action': async req => {
       connecte(req);
       // Le compte est relu après l'envoi : il a pu être fermé pendant ce temps.

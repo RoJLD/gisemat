@@ -19,7 +19,7 @@ label{font-weight:700;display:grid;gap:6px;align-content:start}
 .barre img{width:150px;height:auto;flex:none}.barre button{background:none;color:#fff;min-height:44px;font-size:15px}
 .menu{display:flex;flex:1;align-items:center;justify-content:space-between;gap:16px}nav{display:flex;flex-wrap:wrap}
 nav button{font-weight:400;padding:0 8px;gap:4px;border-radius:0;border-block:3px solid transparent}nav button[aria-current]{font-weight:700;border-bottom-color:#fff}nav sup{font-size:12px}
-#qui{display:flex;align-items:center;gap:6px;font-size:14px;line-height:1.25}#qui button{text-decoration:underline;padding:0 0 0 8px}
+#qui{display:flex;flex:none;align-items:center;gap:6px;font-size:14px;line-height:1.25}#qui button{text-decoration:underline;padding:0 0 0 8px}
 #qui small{display:none;font-size:14px}#b-menu,.ici{display:none}.v-commandes{max-width:none}
 main{padding:32px clamp(16px,3vw,44px) 60px;display:grid;gap:26px;align-content:start;max-width:1240px}
 .rang{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.bords{justify-content:space-between}.pile{display:grid;gap:12px}.large{gap:28px}
