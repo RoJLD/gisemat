@@ -134,7 +134,6 @@ const proches = (S, c, L) => {
 export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + S.F.sol;
 
 export const VUES = {
-  pistes: vuePistes, historique: vueHistorique, trajets: vueTrajets,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
   pistes: vuePistes, prospects: vueProspects, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
