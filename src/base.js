@@ -181,6 +181,23 @@ CREATE INDEX suivisOuverts ON suivis(loueur) WHERE fin IS NULL;
 -- Endroit où la benne doit rester. Vide : l'adresse du chantier, ou du dépôt.
 ALTER TABLE bennes ADD COLUMN ancre TEXT;
 ALTER TABLE commandes ADD COLUMN routePar TEXT;
+`, `
+-- Chantiers à démarcher, tirés des permis publics. La même liste pour tous les loueurs.
+CREATE TABLE chantiers (
+  ref TEXT PRIMARY KEY, type TEXT NOT NULL CHECK (type IN ('demolition','locaux','logements')), siren TEXT NOT NULL, nom TEXT NOT NULL,
+  adresse TEXT NOT NULL, cp TEXT NOT NULL, ville TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
+  accorde TEXT NOT NULL, commence TEXT, taille REAL, maj INTEGER NOT NULL
+) STRICT;
+CREATE INDEX chantiersParLieu ON chantiers(lat, lon);
+-- Ce qui suit appartient à un seul loueur.
+CREATE TABLE zones (loueur TEXT PRIMARY KEY REFERENCES organisations(id), rayon INTEGER NOT NULL, types TEXT NOT NULL) STRICT;
+CREATE TABLE pistes (
+  loueur TEXT NOT NULL REFERENCES organisations(id), chantier TEXT NOT NULL REFERENCES chantiers(ref),
+  statut TEXT NOT NULL CHECK (statut IN ('contactee','sans_interet')), note TEXT NOT NULL DEFAULT '', le INTEGER NOT NULL, PRIMARY KEY (loueur, chantier)
+) STRICT;
+CREATE INDEX pistesParChantier ON pistes(chantier);
+-- Liste d'opposition : une entreprise qui refuse n'est plus proposée à ce loueur, quel que soit le chantier.
+CREATE TABLE refus (loueur TEXT NOT NULL REFERENCES organisations(id), siren TEXT NOT NULL, nom TEXT NOT NULL, le INTEGER NOT NULL, PRIMARY KEY (loueur, siren)) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

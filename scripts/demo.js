@@ -1,9 +1,10 @@
 // Remplit une base à part avec une entreprise fictive, puis lance l'appli. La base est recréée à chaque lancement.
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { creeServeur, configEnv } from '../src/serveur.js';
-import { joursReservables } from '../src/metier.js';
+import { joursReservables, jourDe } from '../src/metier.js';
+import { chargeChantiers } from '../src/pistes.js';
 
 const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
 // Sur cet ordinateur, le mot de passe est connu de tous. En ligne, il faut en choisir un.
@@ -69,6 +70,15 @@ fais(parMail('siege@demo.test'), 'commander', { loueur: patron2.organisation, de
 fais(patron2, 'relierConfrere', { code: fais(patron, 'codeConfrere', {}).codeLoueur });
 fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240 });
 await comptes.inscrit({ code: CODE, role: 'recyclerie', entreprise: 'Recyclerie Exemple (fictif)', nom: 'Charlie, recyclerie', email: 'recyclerie@demo.test', mdp: MDP }, 'demo');
+
+// Des chantiers inventés en Auvergne-Rhône-Alpes. CHANTIERS=chemin/chantiers.json charge la vraie liste à la place.
+const il_y_a = n => jourDe(Date.now() - n * J), permis = (kind, owner, postcode, town, granted, begun = null, size = null) => ({ kind, owner, postcode, town, granted, begun, size, address: 'RUE FICTIVE' });
+chargeChantiers(db, process.env.CHANTIERS ? JSON.parse(readFileSync(process.env.CHANTIERS, 'utf8')).records : [
+  permis('demolition', 'PROMOTEUR EXEMPLE (FICTIF)', '69200', 'VENISSIEUX', il_y_a(40)), permis('housing', 'PROMOTEUR EXEMPLE (FICTIF)', '69100', 'VILLEURBANNE', il_y_a(220), il_y_a(30), 64),
+  permis('premises', 'LOGISTIQUE MODELE (FICTIF)', '69800', 'SAINT-PRIEST', il_y_a(150), null, 7200), permis('demolition', 'FONCIERE TEST (FICTIF)', '38200', 'VIENNE', il_y_a(120)),
+  permis('housing', 'HABITAT ESSAI (FICTIF)', '69700', 'GIVORS', il_y_a(200), null, 18), permis('premises', 'ATELIERS DEMO (FICTIF)', '42000', 'SAINT-ETIENNE', il_y_a(60), null, 1500),
+  permis('demolition', 'USINE MODELE (FICTIF)', '38000', 'GRENOBLE', il_y_a(20)), permis('housing', 'RESIDENCE EXEMPLE (FICTIF)', '63000', 'CLERMONT-FERRAND', il_y_a(90), null, 40),
+].map((x, i, L) => ({ ...x, entity_id: 'demo:' + i, siren: String(L.findIndex(y => y.owner === x.owner) + 1).padStart(9, '0') })));
 
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });

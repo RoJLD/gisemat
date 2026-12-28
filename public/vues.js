@@ -1,4 +1,5 @@
 import { chantiers, parties, distance } from './carte.js';
+import { vuePistes, dialoguesPistes } from './pistes.js';
 import qrcode from '/vendor/qrcode.mjs';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -13,10 +14,10 @@ const icone = (e, l = 72) => `<svg viewBox="0 0 172 78" width="${l}" height="${M
 const ETATS = { libre: 'Libre', posee: 'Posée', pleine: 'À enlever', enlevee: 'À peser', controle: 'À contrôler' };
 const num = n => `<span class="num">${esc(n)}</span>`;
 const val = (S, id, d = '') => esc(S.V[id] ?? d);
-const champ = (S, id, nom, plus = '', d = '') => `<label>${nom}<input id="${id}" value="${val(S, id, d)}" ${plus}></label>`;
+export const champ = (S, id, nom, plus = '', d = '') => `<label>${nom}<input id="${id}" value="${val(S, id, d)}" ${plus}></label>`;
 const choisir = (S, id, nom, L, d = '') => `<label>${nom}<select id="${id}">${L.map(([v, n]) => `<option value="${esc(v)}" ${String(S.V[id] ?? d) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
-const bouton = (a, v, n, c = '', k = '') => `<button class="${c}" data-a="${a}" data-v="${esc(v)}" ${k ? `data-k="${k}"` : ''}>${n}</button>`;
-const option = (k, v, titre, petit, actif, bloque = false, a = 'choix') => `<button id="o-${k}-${esc(v)}" data-a="${a}" data-k="${k}" data-v="${esc(v)}" aria-pressed="${actif}" ${bloque ? 'disabled' : ''}>${titre}${petit ? `<small>${petit}</small>` : ''}</button>`;
+export const bouton = (a, v, n, c = '', k = '') => `<button class="${c}" data-a="${a}" data-v="${esc(v)}" ${k ? `data-k="${k}"` : ''}>${n}</button>`;
+export const option = (k, v, titre, petit, actif, bloque = false, a = 'choix') => `<button id="o-${k}-${esc(v)}" data-a="${a}" data-k="${k}" data-v="${esc(v)}" aria-pressed="${actif}" ${bloque ? 'disabled' : ''}>${titre}${petit ? `<small>${petit}</small>` : ''}</button>`;
 const problemes = c => (c.problemes ?? []).map(p => `<p class="alerte"><strong>Problème signalé : ${esc(p.type)}</strong>${p.note ? '<br>' + esc(p.note) : ''}</p>`).join('');
 const metres = m => (m < 1000 ? m + '\u00a0m' : (m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + '\u00a0km');
 const ilya = le => { const s = Math.max(0, (Date.now() - le) / 1000); return s < 90 ? 'à l’instant' : s < 5400 ? `il y a ${Math.round(s / 60)}\u00a0min` : s < 129600 ? `il y a ${Math.round(s / 3600)}\u00a0h` : `il y a ${Math.round(s / 86400)} jours`; };
@@ -63,7 +64,7 @@ export function onglets(S) {
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
   if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
-  return [d.commandes && ['commandes', 'Commandes', n('attente')], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], d.finances && ['releve', 'Relevé du mois'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
+  return [d.commandes && ['commandes', 'Commandes', n('attente')], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], d.finances && ['releve', 'Relevé du mois'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
 export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : false; };
 
@@ -125,6 +126,7 @@ const proches = (S, c, L) => {
 export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + S.F.sol;
 
 export const VUES = {
+  pistes: vuePistes,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
     const fil = t => `<article class="carte"><div class="rang bords"><div><h2>${esc(t.sujet)}</h2><p class="discret">${[t.entreprise, t.loueur && 'chez ' + t.loueur, t.ref].filter(Boolean).map(esc).join(' · ')}</p></div><strong>${t.ferme ? 'Terminée' : attendNous(t) ? (nous ? 'À répondre' : 'Réponse attendue') : nous ? 'Réponse envoyée' : 'Le support a répondu'}</strong></div>
@@ -318,8 +320,9 @@ export function arretsAFaire(S) {
   return S.commandes.filter(c => !c.confie).filter(c => c.statut === 'pleine' || (c.statut === 'acceptee' && !S.commandes.some(x => x.id === c.echangeDe && x.statut === 'pleine'))).sort((a, b) => cle(a).localeCompare(cle(b)));
 }
 
-const fermer = '<button data-a="ferme">Fermer</button>', boite = (t, c) => `<div class="pile" style="gap:18px"><h2>${t}</h2>${c}</div>`;
+export const fermer = '<button data-a="ferme">Fermer</button>', boite = (t, c) => `<div class="pile" style="gap:18px"><h2>${t}</h2>${c}</div>`;
 export const dialogues = {
+  ...dialoguesPistes,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),
   commande(S, c) {
