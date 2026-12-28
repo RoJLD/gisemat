@@ -4,6 +4,7 @@ import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
 import { identites } from './identite.js';
 import { exutoiresDe, TRAITEMENTS } from './exutoires.js';
+import { typesDe } from './registre.js';
 import { lieu } from './lieux.js';
 import { ouEst, suitBenne, camions, voitCamions, suiviDe, camionDe } from './positions.js';
 import * as m from './metier.js';
@@ -24,6 +25,8 @@ export function etat(db, u, t = Date.now()) {
     sujets: m.SUJETS, tickets: tickets(db, u), commandes: [],
   };
   if (d.equipe) { r.equipe = equipe(db, u); r.profils = ROLES[u.role].profils; }
+  const registres = typesDe(u);
+  if (Object.keys(registres).length) r.registre = registres;
   if (u.role === 'chantier') return Object.assign(r, vueChantier(db, u, d, t), { gereParLoueur: !!u.gerant, ...(d.prix ? { identite: identites(db).etat(u, t) } : {}) });
   if (u.role === 'loueur') return Object.assign(r, vueLoueur(db, u, d, t));
   return r;

@@ -39,6 +39,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
 - **Vidage à l'exutoire :** le chauffeur choisit le site et recopie les poids et le numéro du bon, même sans réseau. Le bon du client se crée seul, et la matière n'entre pas dans le stock du dépôt. Chaque site a son SIRET, son adresse et ses codes de traitement par déchet.
+- **Registre des déchets :** transport, entrées et sorties du dépôt, déchets d'un client. Les colonnes suivent l'arrêté du 31 mai 2021, se remplissent avec les passages et les pesées, et disent ce qui manque. Téléchargement en CSV. À faire relire par un avocat avant de s'en servir devant l'administration.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
 - **Matière :** stock par matière et registre des sorties.
 - **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
@@ -107,6 +108,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/actions.js` | Toutes les actions, avec le droit demandé pour chacune |
 | `src/importe.js` | Reprise d'un tableur : lecture, contrôle, écriture |
 | `src/clients.js`, `public/clients.js` | Fiche client et prix négociés |
+| `src/registre.js`, `public/registre.js` | Registre des déchets, codes et colonnes |
 | `src/exutoires.js`, `public/exutoires.js` | Sites de vidage et codes de traitement |
 | `src/corrections.js` | Trace des corrections : ancienne valeur, auteur, date |
 | `src/etat.js` | Ce que chaque personne a le droit de recevoir |

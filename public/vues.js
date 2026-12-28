@@ -6,6 +6,7 @@ import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
 import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
 import { vueClients, voitClients, grille } from './clients.js';
 import { aVider, vider, vidage, sectionExutoires, dialoguesExutoires } from './exutoires.js';
+import { vueRegistre, voitRegistre } from './registre.js';
 import { corriger, dialoguesCorrections } from './corrections.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
@@ -80,9 +81,9 @@ export function onglets(S) {
   if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
-  if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
+  if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], voitRegistre(S) && ['registre', 'Registre des déchets'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
-  return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], voitClients(S) && ['clients', 'Clients'], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
+  return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], voitClients(S) && ['clients', 'Clients'], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], voitRegistre(S) && ['registre', 'Registre des déchets'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
 export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : false; };
 
@@ -151,6 +152,7 @@ export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + 
 export const VUES = {
   importer: vueImporter,
   clients: vueClients,
+  registre: vueRegistre,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
   pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {

@@ -309,6 +309,9 @@ ALTER TABLE sorties ADD COLUMN ticket TEXT;
 ALTER TABLE sorties ADD COLUMN traitement TEXT;
 ALTER TABLE sorties ADD COLUMN traitementFinal TEXT;
 ALTER TABLE sorties ADD COLUMN camion TEXT REFERENCES camions(id);
+`, `
+-- Ce que le registre des déchets dit du loueur, en JSON : raison, siret, adresse, recepisse, traitement au dépôt.
+ALTER TABLE organisations ADD COLUMN registre TEXT NOT NULL DEFAULT '{}';
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

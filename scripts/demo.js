@@ -57,6 +57,7 @@ const t1 = Date.now() - 20 * J; conduit('chauffeur', 0, t1 + J); conduit('chauff
 const a = commande(t1, { dechet: 'gravats' }); pose(a, 'B-101', t1 + J); enl(a, t1 + 5 * J); fais(gens.chauffeur, 'enlever', { id: a, num: 'B-101' }, t1 + 6 * J); fais(gens.bascule, 'peserPlein', { id: a, kg: 23400 }, t1 + 6 * J); fais(gens.bascule, 'peserVide', { id: a, kg: 12100, constate: 'gravats', bonEtat: true }, t1 + 6 * J);
 const b = commande(Date.now() - 9 * J, { dechet: 'melange', vol: 10, adresse: '4 quai du Test, 69007 Lyon' }); pose(b, 'B-201', Date.now() - 8 * J);
 const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now() - 5 * J); enl(c, Date.now(), { remplacer: true });
+fais(patron, 'reglerRegistre', { raison: 'BENNES DU RHONE (FICTIF)', siret: '00000003400009', adresse: '1 chemin du Dépôt, 69200 Vénissieux', recepisse: 'FICTIF-0001', traitement: 'R13' }, t0);
 // Deux exutoires inventés. Une benne a été vidée dans l'un d'eux, sans repasser par le dépôt.
 const exutoire = fais(patron, 'enregistrerExutoire', { nom: 'Centre de tri Exemple (fictif)', siret: '00000002600005', adresse: '3 rue Fictive, 69800 Saint-Priest', traitements: { bois: { code: 'R3' }, cartons: { code: 'R3' }, metaux: { code: 'R4' }, melange: { code: 'R12', final: 'valorisation' } } }, t0).id;
 fais(patron, 'enregistrerExutoire', { nom: 'Carrière Modèle (fictif)', adresse: '9 chemin Fictif, 69360 Ternay', traitements: { gravats: { code: 'R5' } } }, t0);

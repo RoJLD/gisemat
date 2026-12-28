@@ -10,6 +10,7 @@ import * as V from './ventes.js';
 import { suitCibles, litPrive } from './cibles.js';
 import { importe } from './importe.js';
 import { tientClients, litFacturation, litTarifs, differences } from './clients.js';
+import { litIdentite, identiteDe } from './registre.js';
 import { litExutoire, traitementDe, changementsExutoire } from './exutoires.js';
 import { trace, jourDePose } from './corrections.js';
 import * as m from './metier.js';
@@ -480,6 +481,11 @@ export function actions(db, comptes, bascule, positions, identite) {
       if (!quoi) throw new Refus('Rien n’a changé.');
       db.change('exutoires', avant.id, o); note(x, null, 'Exutoire changé', quoi, avant.id);
       return { id: avant.id };
+    }],
+    reglerRegistre: [ou(interne('finances', 3), interne('bascule', 3)), (x, d) => {
+      const { o, quoi } = litIdentite(identiteDe(db, x.u.organisation), d);
+      if (!quoi) throw new Refus('Rien n’a changé.');
+      db.change('organisations', x.u.organisation, { registre: JSON.stringify(o) }); note(x, null, 'Registre des déchets réglé', quoi);
     }],
     retirerExutoire: [interne('bascule', 3), (x, d) => { const e = exutoire(x, d.id); db.change('exutoires', e.id, { etat: 'retire' }); note(x, null, 'Exutoire retiré', e.nom, e.id); }],
     corrigerPesee: [interne('bascule', 3), (x, d) => {
