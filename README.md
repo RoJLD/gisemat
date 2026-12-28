@@ -17,6 +17,15 @@ Ouvre l'adresse affichée. La démo utilise une entreprise fictive avec un compt
 
 [Lancer la démo sur Render](https://render.com/deploy?repo=https://github.com/RoJLD/uberwaste). C'est gratuit : `render.yaml` décrit le service, et Render demande un mot de passe pour les comptes de démo. La démo s'endort après 15 minutes sans visite, se réveille en une minute environ et repart alors de zéro. N'y mets aucune vraie donnée.
 
+Une fois en ligne, sur le téléphone :
+
+1. Ouvre l'adresse en `.onrender.com`, connecte-toi avec `chauffeur@demo.test` et le mot de passe choisi, puis ajoute l'appli à l'écran d'accueil.
+2. Sur un ordinateur, connecte-toi avec `patron@demo.test` et ouvre Parc, puis « Imprimer les étiquettes » : le téléphone peut scanner l'écran.
+3. Dans Tournée, partage ta position, scanne la benne demandée, prends une photo et confirme la pose. Le patron voit le camion et la benne sur sa carte.
+4. Coupe le réseau, fais l'arrêt suivant, puis remets-le : l'action part toute seule.
+
+L'adresse est publique, mais protégée par le mot de passe et invisible pour les moteurs de recherche. Le mot de passe est le même pour tous les comptes de démo, y compris celui de la plateforme : ne le donne qu'à des personnes de confiance.
+
 Le scan demande `localhost` ou une adresse en `https` : sur un téléphone, il faut donc une version en ligne.
 
 ## Changer la marque
