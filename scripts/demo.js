@@ -35,6 +35,12 @@ for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['c
 const commande = (t, o) => { const [jour] = joursReservables(t).slice(1); const { ref } = fais(gens.chef, 'commander', { dechet: 'bois', vol: 8, adresse: '12 rue des Essais, 69003 Lyon', contactNom: 'Sacha', contactTel: '', sol: 'prive', jour, creneau: 1, prio: false, ...o }, t); return db.un('SELECT id FROM commandes WHERE ref=?', ref).id; };
 const pose = (id, num, t) => fais(gens.chauffeur, 'poser', { id, num, receptionne: 'Sacha' }, t);
 const enl = (id, t, o = {}) => fais(gens.chef, 'demanderEnlevement', { id, jour: joursReservables(t)[1], creneau: 1, ...o }, t);
+// Des rotations terminées depuis trois mois, pour que « Acheter » ait de quoi calculer. Deux commandes refusées faute de bennes.
+for (const [num, vol, dechet, plein] of [['B-104', 8, 'gravats', 21900], ['B-103', 8, 'bois', 13600], ['B-203', 10, 'melange', 14300]]) for (let j = 85; j > 24; j -= 15) {
+  const t = Date.now() - j * J, id = commande(t, { dechet, vol }); pose(id, num, t + J); enl(id, t + 9 * J);
+  fais(gens.chauffeur, 'enlever', { id, num }, t + 10 * J); fais(gens.bascule, 'peserPlein', { id, kg: plein }, t + 10 * J); fais(gens.bascule, 'peserVide', { id, kg: 12000, constate: dechet, bonEtat: true }, t + 10 * J);
+}
+for (const j of [40, 12]) { const id = commande(Date.now() - j * J, { sol: 'rue' }); fais(patron, 'refuser', { id, motif: 'Plus de benne libre' }, Date.now() - j * J); }
 const a = commande(t0, { dechet: 'gravats' }); pose(a, 'B-101', t0 + J); enl(a, t0 + 5 * J); fais(gens.chauffeur, 'enlever', { id: a, num: 'B-101' }, t0 + 6 * J); fais(gens.bascule, 'peserPlein', { id: a, kg: 23400 }, t0 + 6 * J); fais(gens.bascule, 'peserVide', { id: a, kg: 12100, constate: 'gravats', bonEtat: true }, t0 + 6 * J);
 const b = commande(Date.now() - 9 * J, { dechet: 'melange', vol: 10, adresse: '4 quai du Test, 69007 Lyon' }); pose(b, 'B-201', Date.now() - 8 * J);
 const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now() - 5 * J); enl(c, Date.now(), { remplacer: true });
