@@ -101,7 +101,7 @@ db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Platefor
 await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
 const plateforme = parMail('plateforme@demo.test');
 fais(gens.siege, 'demanderVerification', { siren: '000000018' });
-await comptes.reprend(jetonSiege, { mdp: MDP, code: fais(plateforme, 'codeIdentite', { id: gens.siege.id, contact: '04 00 00 00 10, site de l’entreprise (fictif)' }).codeIdentite });
+await comptes.reprend(jetonSiege, { mdp: MDP, code: fais(plateforme, 'codeIdentite', { id: gens.siege.id, siren: db.un('SELECT siren FROM verifications WHERE utilisateur=?', gens.siege.id).siren, contact: '04 00 00 00 10, site de l’entreprise (fictif)' }).codeIdentite });
 const siege = parMail('siege@demo.test'), retour = fais(siege, 'inviter', { nom: 'Sacha, chef de chantier', email: 'chef@demo.test', profils: ['chef'] });
 await comptes.utiliseLien({ jeton: retour.lien.split('/').at(-1), mdp: MDP }, 'demo');
 const { codeLoueur } = fais(siege, 'creerCode', {});

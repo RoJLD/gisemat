@@ -28,9 +28,11 @@ export function identites(db) {
       db.fait('DELETE FROM verifications WHERE utilisateur=?', u.id);
       db.ajoute('verifications', { utilisateur: u.id, organisation: u.organisation, siren: s, le: t });
     },
-    /** contact : le numéro public appelé et où il a été trouvé. Remplace le code précédent. */
-    code(id, contact, t) {
-      const d = demandeDe(id), joint = texte(contact, 'le numéro public appelé, et où tu l’as trouvé');
+    /** siren : celui que la plateforme avait sous les yeux en appelant. contact : le numéro public appelé et où il a été trouvé. Remplace le code précédent. */
+    code(id, siren, contact, t) {
+      const d = demandeDe(id);
+      if (d.siren !== String(siren ?? '')) throw new Refus('Le SIREN de cette demande a changé. Ferme cette fenêtre, regarde la nouvelle demande, puis appelle l’entreprise qu’elle indique.', 409);
+      const joint = texte(contact, 'le numéro public appelé, et où tu l’as trouvé');
       libre(d.siren);
       const code = creeCodeSecret();
       db.fait("UPDATE verifications SET statut='code', hash=?, expire=?, contact=?, motif=NULL WHERE utilisateur=?", empreinteCode(code), t + VALIDE, joint, d.utilisateur);
@@ -56,7 +58,8 @@ export function identites(db) {
       db.fait('DELETE FROM verifications WHERE organisation=?', u.organisation);
       db.ajoute('journal', { organisation: u.organisation, par: u.nom, quoi: 'Identité vérifiée', detail: d.siren, le: t, recu: t });
     },
-    verifiee: id => !!org(id).verifieLe,
+    /** Le SIREN vérifié de cette organisation, ou null. */
+    sirenVerifie: id => { const o = org(id); return o.verifieLe ? o.siren : null; },
     /** Ce que voit la personne qui demande. */
     etat(u, t) {
       const o = org(u.organisation);
