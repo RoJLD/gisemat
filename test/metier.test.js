@@ -10,6 +10,14 @@ test('les jours réservables sautent le week-end et la fin de journée', () => {
   assert.deepEqual(J, ['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04', '2026-06-05', '2026-06-08']);
   assert.equal(m.joursReservables(Date.parse('2026-06-01T14:00:00Z'), 1)[0], '2026-06-02');
 });
+test('les jours fériés nationaux ne se réservent pas', () => {
+  const de = a => { const L = []; for (let t = Date.UTC(a, 0, 1); t < Date.UTC(a + 1, 0, 1); t += 864e5) { const j = new Date(t).toISOString().slice(0, 10); if (m.ferie(j)) L.push(j.slice(5)); } return L; };
+  assert.deepEqual(de(2026), ['01-01', '04-06', '05-01', '05-08', '05-14', '05-25', '07-14', '08-15', '11-01', '11-11', '12-25']);
+  assert.deepEqual(de(2027), ['01-01', '03-29', '05-01', '05-06', '05-08', '05-17', '07-14', '08-15', '11-01', '11-11', '12-25']);
+  assert.deepEqual(m.joursReservables(Date.parse('2026-12-31T06:00:00Z'), 2), ['2026-12-31', '2027-01-04']);
+  assert.equal(m.empechement({ commandes: [], reglages: m.REGLAGES }, { jour: '2027-01-01', creneau: 1, sol: 'prive' }, Date.parse('2026-12-30T06:00:00Z')), 'Cette date n’est pas réservable.');
+  assert.equal(m.ouvreSuivant('2027-03-26'), '2027-03-30', 'une benne enlevée le vendredi avant Pâques revient le mardi');
+});
 test('le jour suit l’heure de Paris', () => assert.equal(m.jourDe(Date.parse('2026-06-01T22:30:00Z')), '2026-06-02'));
 test('une benne sortie sans enlèvement demandé n’est jamais promise', () => {
   const p = { bennes: [benne('a')], commandes: [cmd({ statut: 'posee', benne: 'a', jour: '2026-05-20' })] };
