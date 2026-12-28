@@ -8,6 +8,7 @@ import { comptes as creeComptes } from './comptes.js';
 import { actions } from './actions.js';
 import { etat, calendrier } from './etat.js';
 import { facteur } from './sms.js';
+import { identites } from './identite.js';
 import { creeBascule } from './bascule.js';
 import { creeDocuments } from './documents.js';
 import { creeHistorique, onglets } from './historique.js';
@@ -18,6 +19,7 @@ import { pistes } from './pistes.js';
 import { ventes } from './ventes.js';
 import { mesures } from './achat.js';
 import { cibles, creeCibles } from './cibles.js';
+import { facturation } from './facturation.js';
 import { prospects } from './prospects.js';
 import { sauvegarde } from './sauvegarde.js';
 import { Refus } from './refus.js';
@@ -50,19 +52,21 @@ function fichiers() {
   return F;
 }
 
+// Un parc entier peut arriver d'un coup depuis un tableur.
+const ACTION_MAX = 1048576;
 async function octets(req, max) {
   let s = 0; const L = [];
   for await (const m of req) { if ((s += m.length) > max) throw new Refus(max > 65536 ? `Ce fichier dépasse ${max / 1048576} Mo.` : 'Requête trop longue.', 413); L.push(m); }
   return Buffer.concat(L);
 }
-async function corps(req) {
+async function corps(req, max = 65536) {
   if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Refus('Requête illisible.', 415);
-  try { const o = JSON.parse(await octets(req, 65536)); if (o && typeof o === 'object') return o; } catch { /* refus ci-dessous */ }
+  try { const o = JSON.parse(await octets(req, max)); if (o && typeof o === 'object') return o; } catch { /* refus ci-dessous */ }
   throw new Refus('Requête illisible.');
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), I = identites(db), C = creeComptes(db, config, I), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T, I), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
@@ -79,6 +83,7 @@ export function creeServeur(config) {
     'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
     'GET /api/pistes': (req, url) => ({ corps: pistes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n') }) }),
     'GET /api/achat': req => ({ corps: mesures(db, connecte(req)) }),
+    'GET /api/facturation': (req, url) => ({ corps: facturation(db, connecte(req), { mois: url.searchParams.get('mois') }) }),
     'GET /api/ventes': (req, url) => ({ corps: ventes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n'), rayon: url.searchParams.get('rayon') }) }),
     'GET /api/cibles': req => ({ corps: cibles(db, connecte(req)) }),
     // Le compte est relu après la recherche : il a pu être fermé pendant ce temps.
@@ -87,7 +92,7 @@ export function creeServeur(config) {
     'POST /api/action': async req => {
       connecte(req);
       // Le compte est relu après l'envoi : il a pu être fermé pendant ce temps.
-      const o = await corps(req), r = agit(connecte(req), o);
+      const o = await corps(req, ACTION_MAX), r = agit(connecte(req), o);
       situeAdresses(); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
     'GET /api/bascule': req => { const u = connecte(req); return { corps: B.montre(u) }; },
     // Appelée par le boîtier de la bascule, avec sa clé et sans compte
@@ -135,6 +140,7 @@ export function creeServeur(config) {
   const minuteur = setInterval(() => {
     garde();
     T.purge(); situeAdresses();
+    try { agit.sertFiles(); } catch (e) { console.error('File d’attente', e); }
     envoie().catch(e => console.error('SMS', e));
     db.fait('DELETE FROM operations WHERE le<?', Date.now() - 60 * 864e5);
   }, 60e3).unref();

@@ -264,6 +264,34 @@ CREATE TABLE suiviVentes (
 CREATE INDEX suiviParAnnonce ON suiviVentes(annonce);
 -- Prix publiés de ventes passées du même métier, sans le nom de l'entreprise.
 CREATE TABLE cessions (ref TEXT PRIMARY KEY, publie TEXT NOT NULL, activite TEXT NOT NULL, ville TEXT NOT NULL, departement TEXT NOT NULL, prix REAL NOT NULL, url TEXT) STRICT;
+`, `
+-- SIREN d'une entreprise dont la plateforme a vérifié l'identité. Un seul compte vérifié par entreprise.
+ALTER TABLE organisations ADD COLUMN siren TEXT;
+ALTER TABLE organisations ADD COLUMN verifieLe INTEGER;
+CREATE UNIQUE INDEX uneEntrepriseVerifiee ON organisations(siren) WHERE verifieLe IS NOT NULL;
+-- Demandes en cours, une par personne. hash : empreinte du code dicté à l'entreprise. contact : comment la plateforme l'a jointe.
+CREATE TABLE verifications (
+  utilisateur TEXT PRIMARY KEY REFERENCES utilisateurs(id), organisation TEXT NOT NULL REFERENCES organisations(id), siren TEXT NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'attente' CHECK (statut IN ('attente','code','refuse')), hash TEXT, expire INTEGER, contact TEXT, motif TEXT, le INTEGER NOT NULL
+) STRICT;
+`, `
+-- File d'attente : la commande attend une benne entre jour et fileMax, le dernier jour accepté par le client. Vide : elle a une date précise.
+ALTER TABLE commandes ADD COLUMN fileMax TEXT;
+CREATE INDEX commandesEnFile ON commandes(prestataire) WHERE fileMax IS NOT NULL;
+`, `
+-- Ce que la plateforme facturerait à un loueur. Des brouillons sans numéro : aucune facture n'est émise ici.
+-- facturation : nom légal, SIREN, adresse du siège et numéro de TVA, tapés par ce loueur.
+ALTER TABLE organisations ADD COLUMN facturation TEXT;
+-- depuis et fin : des mois entiers, « 2026-12 ». Sans abonnement, rien n'est compté.
+CREATE TABLE abonnements (id INTEGER PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), depuis TEXT NOT NULL, fin TEXT) STRICT;
+CREATE INDEX abonnementsParLoueur ON abonnements(loueur);
+CREATE TABLE moisPrepares (mois TEXT PRIMARY KEY, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
+-- Une commission n'est comptée qu'une fois, quel que soit le mois.
+CREATE TABLE lignes (
+  id INTEGER PRIMARY KEY, mois TEXT NOT NULL REFERENCES moisPrepares(mois), loueur TEXT NOT NULL REFERENCES organisations(id),
+  besoin TEXT UNIQUE REFERENCES besoins(id), quoi TEXT NOT NULL, centimes INTEGER NOT NULL
+) STRICT;
+CREATE INDEX lignesParLoueur ON lignes(loueur, mois);
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

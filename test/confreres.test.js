@@ -28,7 +28,9 @@ test('avant d’accepter, un confrère ne voit ni le client, ni l’adresse, ni 
   const { deux, id, ref, confie } = await reseau(), inconnu = await A.entreprise('Inconnu');
   assert.equal((await confie()).code, 200);
   const e = await deux.etat(), brut = JSON.stringify(e);
-  for (const x of ['Client Secret', 'rue Cachée', 'Contact Caché', '06 12', id, ref, '310']) assert.ok(!brut.includes(x), x);
+  for (const x of ['Client Secret', 'rue Cachée', 'Contact Caché', '06 12', id, ref]) assert.ok(!brut.includes(x), x);
+  // Le prix, en nombre entier : un identifiant tiré au hasard peut contenir ces trois chiffres.
+  assert.doesNotMatch(brut, /\b310\b/);
   assert.deepEqual([e.besoins[0].zone, e.besoins[0].prix, e.besoins[0].commission], ['69003 Lyon', 200, 15]);
   assert.equal((await inconnu.etat()).besoins.length, 0);
   assert.equal((await inconnu.agit('prendre', { id: e.besoins[0].id })).code, 404);
@@ -128,7 +130,7 @@ test('un confrère retiré ne voit plus rien, un code de client ne fait pas un c
   const { id: b } = await besoin(deux), k = (await un.etat()).confreres.find(x => x.nom === 'Loueur Deux');
   await un.agit('retirerConfrere', { id: k.id });
   assert.equal(await besoin(deux), undefined); assert.equal((await deux.etat()).confreres.length, 0); assert.equal((await deux.agit('prendre', { id: b })).code, 404);
-  assert.equal((await siege.post('/api/reprise', { mdp: MDP + '-neuf' })).code, 200);
+  assert.equal((await siege.post('/api/reprise', { mdp: MDP + '-neuf', code: await A.codeIdentite(siege) })).code, 200);
   const codeClient = (await siege.agit('creerCode')).codeLoueur; assert.ok(codeClient);
   assert.equal((await deux.agit('relierConfrere', { code: codeClient })).code, 400);
   assert.equal((await deux.agit('relierClient', { code: (await un.agit('codeConfrere')).codeLoueur })).code, 400);
