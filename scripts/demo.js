@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { creeServeur, configEnv } from '../src/serveur.js';
 import { joursReservables, jourDe } from '../src/metier.js';
 import { chargeChantiers } from '../src/pistes.js';
+import { garde } from '../src/cibles.js';
 import { chargeProspects } from '../src/prospects.js';
 import { noteOpposition } from '../src/oppositions.js';
 
@@ -100,6 +101,14 @@ chargeChantiers(db, process.env.CHANTIERS ? JSON.parse(readFileSync(process.env.
   permis('demolition', 'USINE MODELE (FICTIF)', '38000', 'GRENOBLE', il_y_a(20)), permis('housing', 'RESIDENCE EXEMPLE (FICTIF)', '63000', 'CLERMONT-FERRAND', il_y_a(90), null, 40),
 ].map((x, i, L) => ({ ...x, entity_id: 'demo:' + i, siren: String(L.findIndex(y => y.owner === x.owner) + 1).padStart(9, '0') })));
 
+// Une exploitation inventée, à étudier dans « Acheter ». Avec du réseau, un vrai SIREN marche aussi.
+const comptesDemo = [['2025-12-31', 1240000, 690000, 118000], ['2024-12-31', 1310000, 742000, 171000], ['2023-12-31', 1185000, 655000, 62000]].map(([cloture, ca, marge, ebe]) => ({ cloture, ca, marge, ebe, resultat: Math.round(ebe * .4), cache: false }));
+const { id: cibleDemo } = garde(db, patron, {
+  le: Date.now(), siren: '000000000', nom: 'Tri Exemple (fictif)', active: true, activite: '38.21Z', creation: '1998-04-01', effectif: '10 à 19', petite: true, etablissements: 1,
+  siege: { adresse: '1 RUE FICTIVE 38200 VIENNE', lat: 45.52, lon: 4.87 }, comptes: comptesDemo, manques: [], parcelle: { ref: 'AB 0012', m2: 8400 }, zones: [{ libelle: 'UX', long: 'Zone d’activités (fictif)', type: 'U' }],
+  sites: [{ nom: 'Tri Exemple', commune: 'Vienne', regime: 'Enregistrement', etat: 'En exploitation avec titre', seveso: 'Non Seveso', inspections: 2, derniere: { le: '2026-03-12', url: null, leRapport: null }, rubriques: [{ numero: '2716', alinea: '1', nature: 'Tri et transit de déchets non dangereux', regime: 'Enregistrement', quantite: 1200, unite: 'm3' }, { numero: '2713', alinea: '2', nature: 'Métaux et déchets de métaux', regime: 'Déclaration', quantite: 400, unite: 'm2' }] }],
+});
+fais(patron, 'noterCible', { id: cibleDemo, hypotheses: { prix: 450000, rotations: 60, economie: 40, autres: 20000, fusion: 60000 }, exercices: [], note: 'Exemple inventé : le gérant partirait à la retraite.' });
 // Des loueurs inventés, à qui la plateforme proposerait l'appli. PROSPECTS=liste.csv,sites.csv charge de vraies listes à la place.
 for (const texte of process.env.PROSPECTS ? process.env.PROSPECTS.split(',').map(f => readFileSync(f, 'utf8')) : [`siren,nom,cp,ville,camions_max,categorie_insee,dirigeant_societe,installations_ademe,lecture,loue_des_bennes,nombre_de_bennes,outil_en_ligne,telephone,email_generique
 000000101,BENNES EXEMPLE (FICTIF),69400,VILLEFRANCHE-SUR-SAONE,14,PME,,Tri,site lu,oui,120,non mentionné,04 00 00 00 01,contact@exemple.test

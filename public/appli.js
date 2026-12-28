@@ -5,11 +5,13 @@ import { traceFiche, zoomeFiche } from './carte.js';
 import * as Suivi from './suivi.js';
 import { scanne } from './scan.js';
 import { resultatAchat, champsAchat } from './achat.js';
+import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
+import { lisFec, decode, nomFec } from './fec.js';
 import { VUES, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
-const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, prospects: 'contacter', prospectsN: 30, region: 'ara', histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, R: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
+const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, prospects: 'contacter', prospectsN: 30, region: 'ara', histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, X: null, R: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
 const CLE_ETAT = 'uw-etat-5';
 let minuteur, eteint = null, attend = false;
@@ -54,7 +56,7 @@ async function chargePistes() {
 }
 /** L'activité mesurée pour l'écran « Acheter ». Elle n'est pas gardée sur le téléphone. */
 async function chargeAchat() {
-  try { S.A = await appel('GET', '/api/achat'); } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
+  try { S.A = await appel('GET', '/api/achat'); if (voitRachat(S)) S.X = await appel('GET', '/api/cibles'); } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
 }
 async function chargeProspects() {
   const lit = () => new URLSearchParams({ vue: S.F.prospects, region: S.F.region, n: S.F.prospectsN }).toString(), q = lit();
@@ -152,7 +154,7 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     Suivi.arrete(); if (dlg.open) dlg.close();
-    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.R = S.H = S.M = S.fiche = S.trajet = null; S.F.pile = []; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.X = S.R = S.H = S.M = S.fiche = S.trajet = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -343,6 +345,23 @@ const A = {
   achatVol: v => { S.F.achatVol = Number(v); vide(...champsAchat(false)); dessine(); },
   achatRemettre: () => { vide(...champsAchat(true)); dessine(); },
 
+  // Racheter une exploitation
+  achatVue: v => { S.F.achatVue = v; S.F.cible = ''; dessine(); },
+  cible: v => { S.F.cible = v; vide(...champsRachat); dessine(); scrollTo(0, 0); },
+  async cibleRelire(v) {
+    dit('Lecture des registres…');
+    try { const { id } = await appel('POST', '/api/cible', { siren: v }); await chargeAchat(); S.F.cible = id; dessine(); dit('Registres lus.'); return id; } catch (e) { dit(e.message); return null; }
+  },
+  async cibleChercher() { const n = val('ra-siren').replace(/\D/g, ''); if (n.length !== 9) { dit('Le SIREN a 9 chiffres.'); return; } vide(...champsRachat); if (await A.cibleRelire(n)) { vide('ra-siren'); scrollTo(0, 0); } },
+  cibleGarder(v, exercices) {
+    const c = S.X.cibles.find(x => x.id === v), h = hypotheses(S);
+    if (!h) { dit('Un chiffre de la simulation est illisible.'); return null; }
+    return agit('noterCible', { id: v, hypotheses: h, exercices: exercices ?? c.prive.exercices ?? [], note: val('ra-note') || (S.V['ra-note'] === undefined ? c.prive.note ?? '' : '') }, 'Simulation', 'Enregistré.');
+  },
+  cibleSansFec: () => majExercices([]),
+  cibleEffacer: v => ouvre(dialogues.effacerCible(S.X.cibles.find(x => x.id === v))),
+  async cibleEffacerOui(v) { if (await agit('effacerCible', { id: v }, 'Effacer', 'Exploitation effacée.')) { S.F.cible = ''; vide(...champsRachat); dessine(); } },
+
   // Parc, équipe, réglages
   filtre: v => { S.F.filtre = S.F.filtre === v ? '' : v; dessine(); },
   async ajouterBennes() { const n = val('b-num'), nb = Number(val('b-nb') || 1); if (await agit('ajouterBennes', { num: n, vol: Number(val('b-vol') || 8), nb }, 'Bennes', nb > 1 ? nb + ' bennes ajoutées.' : 'Benne ajoutée.')) { vide('b-num', 'b-nb'); dessine(); } },
@@ -370,6 +389,26 @@ const A = {
   },
 };
 
+/** L'EBE et la marge repartent des nouveaux chiffres, le reste de la simulation ne bouge pas. */
+async function majExercices(L) {
+  const c = S.X.cibles.find(x => x.id === S.F.cible), h = hypotheses(S);
+  if (!h) { dit('Un chiffre de la simulation est illisible.'); return; }
+  if (await agit('noterCible', { id: c.id, hypotheses: { ...h, ebe: null, marge: null }, exercices: L, note: S.V['ra-note'] ?? c.prive.note ?? '' }, 'Chiffres du vendeur')) { vide('ra-ebe', 'ra-marge'); dessine(); }
+}
+async function importeFec(fichiers) {
+  const c = S.X.cibles.find(x => x.id === S.F.cible), M = new Map((c.prive.exercices ?? []).map(x => [x.cloture, x]));
+  for (const f of fichiers) {
+    if (f.size > 200 * 1024 * 1024) throw new Error(`${f.name} dépasse 200 Mo.`);
+    const n = nomFec(f.name);
+    if (n && n.siren !== c.siren) throw new Error(`${f.name} est celui d’une autre entreprise, SIREN ${n.siren}.`);
+    const x = lisFec(decode(await f.arrayBuffer()), f.name);
+    if (!x.cloture) throw new Error(`Date de clôture introuvable dans ${f.name}.`);
+    M.set(x.cloture, x);
+  }
+  await majExercices([...M.values()]); dit(fichiers.length > 1 ? fichiers.length + ' années importées.' : 'Année importée.');
+}
+for (const t of ['pointermove', 'pointerdown', 'keydown']) document.addEventListener(t, litMois);
+
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]');
   if (!b || b.disabled) return;
@@ -378,12 +417,17 @@ document.addEventListener('click', async e => {
   b.dataset.occupe = '1';
   try { await A[b.dataset.a](b.dataset.v, b.dataset.k); } finally { delete b.dataset.occupe; }
 });
-document.addEventListener('input', e => { if (e.target.id && e.target.type !== 'password') S.V[e.target.id] = e.target.value; if (e.target.id.startsWith('ac-') && S.A) $('ac-resultat').innerHTML = resultatAchat(S); });
+document.addEventListener('input', e => { if (e.target.id && !['password', 'file'].includes(e.target.type)) S.V[e.target.id] = e.target.value; if (e.target.id.startsWith('ac-') && S.A) $('ac-resultat').innerHTML = resultatAchat(S); if (e.target.id.startsWith('ra-') && $('ra-resultat') && !['ra-note', 'ra-fec'].includes(e.target.id)) $('ra-resultat').innerHTML = resultatRachat(S); });
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.photo && t.files[0]) {
     try { await Photos.garde(S.E.moi.id, t.dataset.photo, t.dataset.moment, t.files[0]); } catch (x) { dit(x.message); return; }
     t.blur(); await recharge(); dit(S.photos.length ? 'Photo gardée. Elle partira dès que tu captes.' : 'Photo envoyée.');
+    return;
+  }
+  if (t.id === 'ra-fec' && t.files.length) {
+    dit('Lecture du fichier…');
+    try { await importeFec([...t.files]); } catch (x) { dit(x.message); } finally { t.value = ''; t.blur(); }
     return;
   }
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
@@ -399,7 +443,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'f-inscription') await appel('POST', '/api/inscription', d);
     if (f.id === 'f-lien') { await appel('POST', '/api/lien/utiliser', { jeton: S.lien.jeton, mdp: d.mdp }); history.replaceState(null, '', '/'); S.lien = null; }
     if (f.id === 'f-reprise') { await appel('POST', '/api/reprise', d); dlg.close(); await recharge(); await A.creerCode(); return; }
-    S.V = {}; S.P = null; S.R = null; S.A = null; S.vue = ''; await recharge();
+    S.V = {}; S.P = null; S.R = null; S.A = S.X = null; S.F.cible = ''; S.vue = ''; await recharge();
   } catch (x) { b.disabled = false; dit(x.message); }
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (attend && !occupe()) dessine(); }, 200));

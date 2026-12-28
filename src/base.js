@@ -244,6 +244,12 @@ CREATE TABLE prospects (
 CREATE TABLE prospectsRefus (siren TEXT PRIMARY KEY, nom TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
 -- Ce que dit la base officielle : 1, l'entreprise refuse d'être démarchée. NULL : pas de réponse.
 CREATE TABLE oppositions (siren TEXT PRIMARY KEY, oppose INTEGER CHECK (oppose IN (0,1)), verifie INTEGER NOT NULL) STRICT;
+`, `
+-- Exploitations que ce loueur songe à racheter. fiche : registres publics. prive : chiffres du vendeur et hypothèses, jamais montrés à un autre.
+CREATE TABLE cibles (
+  id TEXT PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), siren TEXT NOT NULL, nom TEXT NOT NULL,
+  fiche TEXT NOT NULL, prive TEXT NOT NULL DEFAULT '{}', cree INTEGER NOT NULL, UNIQUE (loueur, siren)
+) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
