@@ -1,0 +1,12 @@
+{
+  "fusion": "a-blanc",
+  "auteurs": ["RoJLD"],
+  "tests": ["tests (22)", "tests (24)"],
+  "accord": ["acces", "argent", "donnees", "ligne"],
+  "zones": {
+    "acces": { "nom": "accès et vie privée", "fichiers": ["src/actions.js", "src/comptes.js", "src/droits.js", "src/etat.js", "src/identite.js", "src/photos.js", "src/positions.js", "src/serveur.js", "src/visible.js", "scripts/lien.js", "scripts/operateur.js"] },
+    "argent": { "nom": "argent", "fichiers": ["src/actions.js", "src/clients.js", "src/facturation.js", "src/marche.js", "src/metier.js", "public/facturation.js"] },
+    "donnees": { "nom": "données existantes", "fichiers": ["src/base.js", "src/corrections.js", "src/importe.js", "src/registre.js", "src/sauvegarde.js"] },
+    "ligne": { "nom": "mise en ligne", "fichiers": [".github/", ".dockerignore", ".env.example", "Dockerfile", "package.json", "package-lock.json", "render.yaml"] }
+  }
+}
