@@ -131,12 +131,12 @@ export function importe(db, u, { texte, location, essai }, reglages, t, note) {
     else if (b.etat === 'retiree') db.change('bennes', b.id, { etat: 'ok', vol: l.vol, num: l.num });
     if (!l.adresse) continue;
     // Midi à Paris environ : on connaît le jour, pas l'heure.
-    const poseLe = Math.min(t, Date.parse(l.jour + 'T11:00:00Z')), termes = m.termes(reglages, l.dechet), passes = m.ecart(l.jour, auj);
+    const poseLe = Math.min(t, Date.parse(l.jour + 'T11:00:00Z')), client = clients.get(l.client.toLowerCase()), r = { ...reglages, ...JSON.parse(db.un('SELECT tarifs FROM clients WHERE id=?', client).tarifs) }, termes = m.termes(r, l.dechet), passes = m.ecart(l.jour, auj);
     if (location === 'reprise') termes.joursInclus = Math.max(termes.joursInclus, passes);
     const c = {
-      id: randomUUID(), ref: 'UW-' + randomInt(36 ** 5, 36 ** 6).toString(36).toUpperCase(), prestataire: org, client: clients.get(l.client.toLowerCase()), auteur: u.id, source: 'Import',
+      id: randomUUID(), ref: 'UW-' + randomInt(36 ** 5, 36 ** 6).toString(36).toUpperCase(), prestataire: org, client, auteur: u.id, source: 'Import',
       statut: 'posee', dechet: l.dechet, vol: l.vol, adresse: l.adresse, contactNom: l.contactNom, contactTel: l.contactTel, sol: 'prive', jour: l.jour, creneau: 0,
-      prix: l.prix ?? m.prixCommande(reglages, { dechet: l.dechet, vol: l.vol, prio: false }), ...termes, benne: b.id, poseLe, cree: poseLe,
+      prix: l.prix ?? m.prixCommande(r, { dechet: l.dechet, vol: l.vol, prio: false }), ...termes, benne: b.id, poseLe, cree: poseLe,
     };
     db.ajoute('commandes', c); db.change('bennes', b.id, { ancre: null });
     note(c, 'Reprise du tableur', b.num);

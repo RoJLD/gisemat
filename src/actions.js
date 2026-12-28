@@ -11,6 +11,7 @@ import * as F from './facturation.js';
 import { suitCibles, litPrive } from './cibles.js';
 import { litSignature } from './signatures.js';
 import { importe } from './importe.js';
+import { tientClients, litFacturation, litTarifs, differences } from './clients.js';
 import { trace, jourDePose } from './corrections.js';
 import * as m from './metier.js';
 
@@ -23,6 +24,8 @@ const jourValable = j => /^\d{4}-\d\d-\d\d$/.test(j) && !Number.isNaN(Date.parse
 const jourTexte = j => new Date(j + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
 export const reglagesDe = (db, prestataire) => ({ ...m.REGLAGES, ...JSON.parse(db.un('SELECT reglages FROM organisations WHERE id=?', prestataire).reglages) });
+/** La grille de ce client : celle de son loueur, avec ses prix négociés. */
+export const grilleDe = (db, client) => { const k = db.un('SELECT prestataire, tarifs FROM clients WHERE id=?', client); return { ...reglagesDe(db, k.prestataire), ...JSON.parse(k.tarifs) }; };
 const ACTIVES = "('attente','proposee','acceptee','posee','pleine','enlevee')";
 /** Ce qu'il faut pour savoir ce qui est encore promettable : le travail de ce loueur, y compris celui qu'un confrère lui confie. */
 export const planning = (db, prestataire) => ({
@@ -141,9 +144,9 @@ export function actions(db, comptes, bascule, positions, identite) {
   };
   const cree = (x, o, p) => {
     const auto = !o.fileMax && o.sol === 'prive' && m.disponibles(p, o.vol, o.jour, x.t) > 0 && (!client(x) || (p.reglages.auto && o.jour !== m.jourDe(x.t)));
-    const c = {
+    const r = grilleDe(db, o.client), c = {
       id: randomUUID(), ref: 'UW-' + randomInt(36 ** 5, 36 ** 6).toString(36).toUpperCase(), auteur: x.u.id,
-      statut: auto ? 'acceptee' : 'attente', prix: m.prixCommande(p.reglages, o), ...m.termes(p.reglages, o.dechet), cree: x.t, ...o, prio: o.prio ? 1 : 0,
+      statut: auto ? 'acceptee' : 'attente', prix: m.prixCommande(r, o), ...m.termes(r, o.dechet), cree: x.t, ...o, prio: o.prio ? 1 : 0,
     };
     db.ajoute('commandes', c);
     note(x, c, auto ? 'Commande acceptée automatiquement' : o.fileMax ? 'Mise en file d’attente' : 'Commande');
@@ -271,7 +274,7 @@ export function actions(db, comptes, bascule, positions, identite) {
       if (d.remplacer && c.confieA) throw new Refus('L’échange n’est pas possible pour cette benne. Demande l’enlèvement, puis une nouvelle benne.');
       const p = planning(db, executant(c));
       possible(p, o, x.t);
-      change(c, { statut: 'pleine', enlJour: o.jour, enlCreneau: o.creneau, enlPrio: o.prio ? 1 : 0, prixPrioEnl: o.prio ? reglagesDe(db, c.prestataire).prio : 0, location: m.locationDue(c, x.t), route: null });
+      change(c, { statut: 'pleine', enlJour: o.jour, enlCreneau: o.creneau, enlPrio: o.prio ? 1 : 0, prixPrioEnl: o.prio ? grilleDe(db, c.client).prio : 0, location: m.locationDue(c, x.t), route: null });
       note(x, c, 'Enlèvement demandé', o.jour);
       if (!d.remplacer) return;
       // La priorité est déjà payée sur l'enlèvement : c'est le même arrêt.
@@ -310,7 +313,7 @@ export function actions(db, comptes, bascule, positions, identite) {
         if (dechet === 'gravats' && vol > 10) throw new Refus('Des gravats dans plus de 10 m³ seraient trop lourds à lever.');
         if (c.fileMax && !db.un("SELECT 1 FROM bennes WHERE prestataire=? AND vol=? AND etat<>'retiree'", c.prestataire, vol)) throw new Refus(`Cette commande attend une benne, et ton parc n’en a aucune de ${vol} m³.`, 409);
         if (vol !== c.vol && c.statut !== 'attente' && m.disponibles(planning(db, c.prestataire), vol, c.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${vol} m³ libre ce jour-là.`, 409);
-        const r = reglagesDe(db, c.prestataire), prix = k => m.prixCommande(r, { ...k, prio: false }), t = m.termes(r, dechet);
+        const r = grilleDe(db, c.client), prix = k => m.prixCommande(r, { ...k, prio: false }), t = m.termes(r, dechet);
         // Seul l'écart de la grille s'ajoute : un prix convenu ou un ancien tarif reste la base.
         Object.assign(o, { vol, dechet, prix: Math.max(0, c.prix + prix({ vol, dechet }) - prix(c)) });
         if ((dechet === 'gravats') !== (c.dechet === 'gravats')) Object.assign(o, { tonnesIncluses: t.tonnesIncluses, prixSup: t.prixSup });
@@ -453,7 +456,7 @@ export function actions(db, comptes, bascule, positions, identite) {
       if (!c.plein) throw new Refus('Enregistre d’abord le poids plein.', 409);
       const p = poids(x, d), vide = p.kg;
       if (vide >= c.plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
-      const r = m.pesee(c, reglagesDe(db, c.prestataire), c.plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté'));
+      const r = m.pesee(c, grilleDe(db, c.client), c.plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté'));
       change(c, { ...r, videPar: p.par, statut: 'terminee', peseLe: x.le, pesePar: x.u.nom });
       if (d.bonEtat !== true) { db.change('bennes', c.benne, { etat: 'controle' }); note(x, null, 'Benne à contrôler', '', c.benne); }
       note(x, c, 'Pesée vide', `${vide} kg, ${p.par}`); previens(x, c, `ta benne est pesée, ${r.net} kg net. Le bon est dans l’appli.`);
@@ -466,7 +469,7 @@ export function actions(db, comptes, bascule, positions, identite) {
       const constate = parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté');
       trace(db, x, c, { plein: [c.plein, plein], vide: [c.vide, vide], constate: [c.constate, constate] });
       note(x, c, 'Bon corrigé', `Avant : ${c.plein} kg plein, ${c.vide} kg vide, ${m.DECHETS[c.constate].toLowerCase()}`);
-      change(c, { ...m.pesee(c, reglagesDe(db, c.prestataire), plein, vide, constate), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) });
+      change(c, { ...m.pesee(c, grilleDe(db, c.client), plein, vide, constate), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) });
     }],
     brancherBascule: [interne('bascule', 3), x => { const cle = bascule.cree(x.u.organisation); note(x, null, 'Clé de bascule créée'); return { secret: cle }; }],
 
@@ -575,8 +578,7 @@ export function actions(db, comptes, bascule, positions, identite) {
     regler: [interne('finances', 3), (x, d) => {
       const r = {};
       for (const k of Object.keys(m.REGLAGES)) if (d[k] !== undefined) {
-        const negatif = Object.hasOwn(m.DECHETS, k);
-        if (typeof d[k] !== 'number' || !Number.isFinite(d[k]) || d[k] < (negatif ? -5000 : 0) || d[k] > 5000 || (!k.startsWith('inc') && !Number.isInteger(d[k]))) throw new Refus('Un des réglages n’est pas un nombre valable.');
+        if (!m.reglageValide(k, d[k])) throw new Refus('Un des réglages n’est pas un nombre valable.');
         r[k] = d[k];
       }
       db.change('organisations', x.u.organisation, { reglages: JSON.stringify({ ...reglagesDe(db, x.u.organisation), ...r }) }); note(x, null, 'Réglages changés', JSON.stringify(r));
@@ -590,6 +592,23 @@ export function actions(db, comptes, bascule, positions, identite) {
       db.ajoute('organisations', { id: organisation, nom, gerant: x.u.organisation, cree: x.t }); db.ajoute('roles', { organisation, role: 'chantier' });
       db.ajoute('clients', { id, prestataire: x.u.organisation, organisation, nom, cree: x.t }); note(x, null, 'Client ajouté', nom);
       return { id };
+    }],
+    /** La fiche d'un client. Seul ce qui est envoyé change, et l'ancienne valeur reste notée. */
+    modifierClient: [x => tientClients(x.u), (x, d) => {
+      const f = clientDe(x, d.id), objet = v => v !== null && typeof v === 'object' && !Array.isArray(v), o = {};
+      if (d.nom !== undefined) { const nom = texte(d.nom, 'le nom du client'); if (nom !== f.nom) { if (nom.toLowerCase() !== f.nom.toLowerCase()) nomLibre(x, nom); o.nom = nom; note(x, null, 'Client renommé', `${nom}, avant ${f.nom}`, f.id); } }
+      if (objet(d.facturation)) {
+        const avant = JSON.parse(f.facturation), v = db.un('SELECT siren, verifieLe FROM organisations WHERE id=?', f.organisation), apres = litFacturation(avant, d.facturation, v.verifieLe ? v.siren : null), quoi = differences(avant, apres, 'vide');
+        const double = apres.siret && db.un("SELECT nom FROM clients WHERE prestataire=? AND id<>? AND json_extract(facturation, '$.siret')=?", x.u.organisation, f.id, apres.siret);
+        if (double) throw new Refus(`Ce SIRET est déjà celui de ${double.nom}.`, 409);
+        if (quoi) { o.facturation = JSON.stringify(apres); note(x, null, 'Fiche client changée', quoi, f.id); }
+      }
+      if (objet(d.tarifs)) {
+        const avant = JSON.parse(f.tarifs), apres = litTarifs(avant, d.tarifs, reglagesDe(db, x.u.organisation)), quoi = differences(avant, apres, 'prix de la grille');
+        if (quoi) { o.tarifs = JSON.stringify(apres); note(x, null, 'Prix négociés changés', quoi, f.id); }
+      }
+      if (!Object.keys(o).length) throw new Refus('Rien n’a changé.');
+      db.change('clients', f.id, o);
     }],
     // Le code vient du client : un loueur ne peut ni chercher ni deviner les clients des autres.
     relierClient: [interne('commandes', 3), (x, d) => {

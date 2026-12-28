@@ -31,6 +31,8 @@ for (const [adresse, [lat, lon]] of Object.entries(LIEUX)) db.ajoute('adresses',
 fais(patron, 'regler', { camions: 2, suivi: 1 }, t0); fais(patron, 'placerDepot', { adresse: '1 chemin du Dépôt, 69200 Vénissieux' }, t0);
 for (const [num, vol, nb] of [['B-101', 8, 4], ['B-201', 10, 3], ['B-301', 15, 3], ['B-401', 30, 2]]) fais(patron, 'ajouterBennes', { num, vol, nb }, t0);
 const client = fais(patron, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id;
+// Une fiche client complète, avec un prix négocié. SIRET et TVA inventés, avec une clé juste.
+fais(patron, 'modifierClient', { id: client, facturation: { raison: 'BTP EXEMPLE (FICTIF)', siret: '00000001800002', adresse: '2 rue Fictive, 69002 Lyon', email: 'compta@demo.test', delai: 30 }, tarifs: { v8: 270 } }, t0);
 const gens = {};
 for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['chauffeur']], ['simule', 'Maxime, chauffeur simulé', ['chauffeur']], ['bascule', 'Lou, bascule', ['peseur']], ['chef', 'Sacha, chef de chantier', ['chef'], client], ['siege', 'Alix, siège du client', ['siege'], client]]) {
   const { lien } = fais(patron, 'inviter', { nom, email: cle + '@demo.test', profils, client: cl });
