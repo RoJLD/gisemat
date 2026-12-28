@@ -136,7 +136,6 @@ export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + 
 export const VUES = {
   pistes: vuePistes, historique: vueHistorique, trajets: vueTrajets,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
-  achat: S => (S.F.achatVue === 'rachat' && voitRachat(S) ? vueRachat(S) : vueAchat(S)),
   pistes: vuePistes, prospects: vueProspects, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
