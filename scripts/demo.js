@@ -8,6 +8,7 @@ import { chargeChantiers } from '../src/pistes.js';
 import { garde } from '../src/cibles.js';
 import { chargeVentes } from '../src/ventes.js';
 import { chargeProspects } from '../src/prospects.js';
+import { EXEMPLES } from '../src/facturation.js';
 import { noteOpposition } from '../src/oppositions.js';
 
 const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
@@ -37,7 +38,9 @@ for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['c
   gens[cle] = parMail(cle + '@demo.test');
 }
 const commande = (t, o) => { const [jour] = joursReservables(t).slice(1); const { ref } = fais(gens.chef, 'commander', { dechet: 'bois', vol: 8, adresse: '12 rue des Essais, 69003 Lyon', contactNom: 'Sacha', contactTel: '', sol: 'prive', jour, creneau: 1, prio: false, ...o }, t); return db.un('SELECT id FROM commandes WHERE ref=?', ref).id; };
-const pose = (id, num, t) => fais(gens.chauffeur, 'poser', { id, num, receptionne: 'Sacha' }, t);
+// Une signature inventée : une vague et un trait.
+const SIGNATURE = [Array.from({ length: 60 }, (_, i) => [60 + i * 7, Math.round(130 + Math.sin(i / 2.6) * (70 - i))]).flat(), [90, 205, 300, 196, 500, 200, 502, 201, 505, 202]];
+const pose = (id, num, t) => fais(gens.chauffeur, 'poser', { id, num, signature: { nom: 'Sacha', traits: SIGNATURE } }, t);
 const enl = (id, t, o = {}) => fais(gens.chef, 'demanderEnlevement', { id, jour: joursReservables(t)[1], creneau: 1, ...o }, t);
 // Deux camions, et une commande assez ancienne pour être archivée.
 const camions = ['Camion 1', 'Camion 2'].map((nom, i) => fais(patron, 'ajouterCamion', { nom, plaque: `ZZ-00${i + 1}-ZZ` }, t0).id);
@@ -138,4 +141,17 @@ const annonce = (n, sorte, nom, activite, ville, lat, lon, age, o = {}) => ({ re
 chargeVentes(db, { annonces: [annonce(1, 'redressement', 'Bennes Exemple (fictif)', '38.11Z', 'Givors', 45.59, 4.77, 12), annonce(2, 'liquidation', 'Ferrailles Exemple (fictif)', '46.77Z', 'Bourgoin-Jallieu', 45.59, 5.27, 60), annonce(3, 'liquidation', 'Tri du Test (fictif)', '38.21Z', 'Valence', 44.93, 4.89, 140)],
   cessions: [['a', 60, 'Collecte de déchets et location de bennes (fictif)', 'Grenoble', 'Isère', 310000], ['b', 200, 'Négoce de ferrailles (fictif)', 'Dijon', 'Côte-d’Or', 180000]].map(([ref, age, activite, ville, departement, prix]) => ({ ref: 'demo:' + ref, publie: jourDe(Date.now() - age * J), activite, ville, departement, prix, url: null })) });
 fais(patron, 'ajouterVente', { nom: 'Plateforme de tri, vue chez un notaire (fictif)', lieu: '38200 Vienne', prix: 450000 });
+
+// Des prix d'exemple, pour montrer la facturation. Aucun n'est décidé.
+const mois = jourDe(Date.now()).slice(0, 7);
+fais(plateforme, 'fixerAbonnement', EXEMPLES); fais(plateforme, 'fixerCommissionConfreres', { taux: EXEMPLES.taux }); fais(plateforme, 'abonner', { id: patron.organisation, depuis: mois });
+fais(patron, 'noterFacturation', { raison: 'Bennes du Rhône (fictif)', siren: '000000000', adresse: '1 chemin du Dépôt, 69200 Vénissieux', tva: '' });
+// Deux commandes confiées et pesées : l'une le mois dernier, l'autre cette semaine.
+for (const [t, prix] of [[Date.parse(mois + '-01T10:00:00Z') - 6 * J, 260], [Date.now() - 4 * J, 310]]) {
+  const alix = parMail('siege@demo.test');
+  const { ref } = fais(alix, 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(t)[1], creneau: 1, prio: false }, t), { id } = db.un('SELECT id FROM commandes WHERE ref=?', ref);
+  fais(patron2, 'confier', { id, zone: '13001 Marseille', prix }, t); fais(patron, 'prendre', { id: db.un("SELECT id FROM besoins WHERE commande=? AND statut='ouvert'", id).id }, t);
+  pose(id, 'B-104', t + J); fais(alix, 'demanderEnlevement', { id, jour: joursReservables(t + J)[1], creneau: 1 }, t + J);
+  fais(gens.chauffeur, 'enlever', { id, num: 'B-104' }, t + 2 * J); fais(gens.bascule, 'peserPlein', { id, kg: 13900 }, t + 2 * J); fais(gens.bascule, 'peserVide', { id, kg: 11200, constate: 'bois', bonEtat: true }, t + 2 * J);
+}
 serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'siege2', 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
