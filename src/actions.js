@@ -19,9 +19,17 @@ export const planning = (db, prestataire) => ({
   commandes: db.tous(`SELECT * FROM commandes WHERE prestataire=? AND statut IN ${ACTIVES}`, prestataire),
 });
 
-export function actions(db, comptes) {
+/** Entré moins sorti, par matière. */
+export const stock = (db, prestataire) => Object.fromEntries(Object.keys(m.DECHETS).map(d => {
+  const entre = db.un("SELECT coalesce(sum(net),0) AS kg FROM commandes WHERE prestataire=? AND statut='terminee' AND constate=?", prestataire, d).kg;
+  const sorti = db.un('SELECT coalesce(sum(kg),0) AS kg FROM sorties WHERE prestataire=? AND dechet=?', prestataire, d).kg;
+  return [d, { entre, sorti, reste: entre - sorti }];
+}));
+
+export function actions(db, comptes, bascule) {
   const interne = (d, n) => x => !x.u.client && x.droits[d] >= n;
   const client = x => !!x.u.client;
+  const plateforme = x => !!x.u.plateforme;
   const ou = (...f) => x => f.some(g => g(x));
 
   /** Une commande hors de portée répond comme une commande qui n'existe pas. */
@@ -32,7 +40,7 @@ export function actions(db, comptes) {
     return c;
   };
   const change = (c, o) => { db.change('commandes', c.id, o); Object.assign(c, o); };
-  const note = (x, c, quoi, detail = '') => db.ajoute('journal', { prestataire: x.u.prestataire, commande: c?.id ?? null, par: x.u.nom, quoi, detail, le: x.le, recu: x.t });
+  const note = (x, c, quoi, detail = '') => db.ajoute('journal', { prestataire: x.u.prestataire ?? x.cible, commande: c?.id ?? null, par: x.u.nom, quoi, detail, le: x.le, recu: x.t });
   const previens = (x, c, message) => {
     const vers = m.mobile(c.contactTel);
     // Un message arrivé longtemps après, à cause d'une coupure réseau, tromperait le chantier.
@@ -89,6 +97,15 @@ export function actions(db, comptes) {
     return c;
   };
 
+  const entreprise = (x, id) => {
+    const p = db.un('SELECT * FROM prestataires WHERE id=?', String(id));
+    if (!p) throw new Refus('Cette entreprise est introuvable.', 404);
+    x.cible = p.id;
+    return p;
+  };
+  /** Le poids de la bascule est relu ici : l'écran ne peut pas en inventer un et le dire automatique. */
+  const poids = (x, d) => (d.bascule === true ? { kg: entier(bascule.lit(x.u.prestataire), 1, 60000, 'le poids de la bascule'), par: 'bascule' } : { kg: entier(d.kg, 1, 60000, 'le poids, en kg'), par: 'main' });
+
   const LISTE = {
     // ---- Commandes
     commander: [ou(client, interne('commandes', 2)), (x, d) => {
@@ -99,6 +116,7 @@ export function actions(db, comptes) {
         sol: parmi(d.sol, ['prive', 'rue'], 'où poser la benne'), ...passage(d),
       };
       if (o.dechet === 'gravats' && o.vol > 10) throw new Refus('Des gravats dans plus de 10 m³ seraient trop lourds à lever.');
+      if (db.un('SELECT suspendu FROM prestataires WHERE id=?', x.u.prestataire).suspendu) throw new Refus('Cette entreprise ne prend plus de nouvelle commande pour l’instant.', 409);
       const p = planning(db, x.u.prestataire);
       possible(p, o, x.t);
       const c = cree(x, o, p);
@@ -191,25 +209,52 @@ export function actions(db, comptes) {
 
     // ---- Bascule
     peserPlein: [interne('bascule', 2), (x, d) => {
-      const c = commande(x, d.id, 'enlevee');
-      change(c, { plein: entier(d.kg, 1, 60000, 'le poids, en kg') }); note(x, c, 'Pesée pleine', d.kg + ' kg');
+      const c = commande(x, d.id, 'enlevee'), p = poids(x, d);
+      change(c, { plein: p.kg, pleinPar: p.par }); note(x, c, 'Pesée pleine', `${p.kg} kg, ${p.par}`);
     }],
     peserVide: [interne('bascule', 2), (x, d) => {
       const c = commande(x, d.id, 'enlevee');
       if (!c.plein) throw new Refus('Enregistre d’abord le poids plein.', 409);
-      const vide = entier(d.kg, 1, 60000, 'le poids, en kg');
+      const p = poids(x, d), vide = p.kg;
       if (vide >= c.plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
       const r = m.pesee(c, reglagesDe(db, x.u.prestataire), c.plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté'));
-      change(c, { ...r, statut: 'terminee', peseLe: x.le, pesePar: x.u.nom });
+      change(c, { ...r, videPar: p.par, statut: 'terminee', peseLe: x.le, pesePar: x.u.nom });
       if (d.bonEtat !== true) db.change('bennes', c.benne, { etat: 'controle' });
-      note(x, c, 'Pesée vide', vide + ' kg'); previens(x, c, `ta benne est pesée, ${r.net} kg net. Le bon est dans l’appli.`);
+      note(x, c, 'Pesée vide', `${vide} kg, ${p.par}`); previens(x, c, `ta benne est pesée, ${r.net} kg net. Le bon est dans l’appli.`);
       return { net: r.net };
     }],
     corrigerPesee: [interne('bascule', 3), (x, d) => {
       const c = commande(x, d.id, 'terminee'), plein = entier(d.plein, 1, 60000, 'le poids plein'), vide = entier(d.vide, 1, 60000, 'le poids vide');
       if (vide >= plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
       note(x, c, 'Bon corrigé', `Avant : ${c.plein} kg plein, ${c.vide} kg vide, ${m.DECHETS[c.constate].toLowerCase()}`);
-      change(c, m.pesee(c, reglagesDe(db, x.u.prestataire), plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté')));
+      change(c, { ...m.pesee(c, reglagesDe(db, x.u.prestataire), plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté')), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) });
+    }],
+    brancherBascule: [interne('bascule', 3), x => { const cle = bascule.cree(x.u.prestataire); note(x, null, 'Clé de bascule créée'); return { secret: cle }; }],
+
+    // ---- Matière
+    sortirMatiere: [interne('matiere', 2), (x, d) => {
+      const dechet = parmi(d.dechet, Object.keys(m.DECHETS), 'la matière'), kg = entier(d.kg, 1, 1e7, 'la quantité, en kg'), vers = texte(d.vers, 'la destination'), reste = stock(db, x.u.prestataire)[dechet].reste;
+      if (kg > reste) throw new Refus(`Il ne reste que ${Math.max(0, reste).toLocaleString('fr-FR')} kg en stock.`);
+      db.ajoute('sorties', { prestataire: x.u.prestataire, dechet, kg, vers, par: x.u.nom, le: x.t }); note(x, null, 'Sortie de matière', `${kg} kg, ${dechet}, vers ${vers}`);
+    }],
+
+    // ---- Plateforme : nous, au-dessus des entreprises
+    suspendre: [plateforme, (x, d) => {
+      const p = entreprise(x, d.id), motif = texte(d.motif, 'le motif, que l’entreprise verra', 500);
+      db.change('prestataires', p.id, { suspendu: motif }); note(x, null, 'Entreprise suspendue', motif);
+    }],
+    reactiver: [plateforme, (x, d) => { const p = entreprise(x, d.id); db.change('prestataires', p.id, { suspendu: null }); note(x, null, 'Suspension levée'); }],
+    traiterDocument: [plateforme, (x, d) => {
+      const f = db.un('SELECT id, prestataire, type, statut FROM documents WHERE id=?', String(d.id));
+      if (!f) throw new Refus('Ce document est introuvable.', 404);
+      if (f.statut !== 'attente') throw new Refus('Ce document est déjà traité.', 409);
+      x.cible = f.prestataire;
+      const motif = d.ok === true ? null : texte(d.motif, 'le motif du refus', 500);
+      db.change('documents', f.id, { statut: d.ok === true ? 'valide' : 'refuse', motif }); note(x, null, d.ok === true ? 'Document validé' : 'Document refusé', m.DOCUMENTS[f.type]);
+    }],
+    fixerCommission: [plateforme, (x, d) => {
+      if (typeof d.taux !== 'number' || !(d.taux >= 0 && d.taux <= 50)) throw new Refus('Entre un pourcentage entre 0 et 50.');
+      db.fait("INSERT INTO plateforme VALUES ('commission', ?) ON CONFLICT (cle) DO UPDATE SET valeur=excluded.valeur", String(d.taux));
     }],
 
     // ---- Parc
@@ -283,8 +328,8 @@ export function actions(db, comptes) {
       const x = { u, droits: droitsDe(u), t, le };
       if (!permis(x)) throw new Refus('Tu n’as pas le droit de faire ça.', 403);
       const r = fait(x, donnees) ?? {};
-      // Un lien d'accès vaut un mot de passe : on ne le garde pas en clair.
-      db.ajoute('operations', { id: op, utilisateur: u.id, reponse: JSON.stringify(r.lien ? {} : r), le: t });
+      // Un lien d'accès ou une clé vaut un mot de passe : on ne les garde pas en clair.
+      db.ajoute('operations', { id: op, utilisateur: u.id, reponse: JSON.stringify(r.lien || r.secret ? {} : r), le: t });
       return r;
     });
   };

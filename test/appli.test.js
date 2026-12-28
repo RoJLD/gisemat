@@ -2,6 +2,11 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { lance, demande, demain, MDP } from './outils.js';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ouvreBase } from '../src/base.js';
+import { sauvegarde } from '../src/sauvegarde.js';
 import { facteur } from '../src/sms.js';
 
 let A;
@@ -142,11 +147,77 @@ test('connexion : essais limités, autre site refusé, inscription fermée en pr
   await B.ferme();
 });
 
-test('l’opérateur de la plateforme n’entre pas dans les écrans d’une entreprise', async () => {
-  A.db.ajoute('utilisateurs', { id: 'op', plateforme: 1, nom: 'Opérateur', email: 'op@exemple.fr', profils: '[]', cree: Date.now() });
-  const v = A.visiteur();
-  await v.post('/api/lien/utiliser', { jeton: A.comptes.creeLien('op').split('/').at(-1), mdp: MDP });
-  assert.equal((await v.etat()).code, 403); assert.equal((await v.agit('regler', { v8: 1 })).code, 403);
+let nOp = 0;
+const operateur = async () => {
+  const id = 'op' + ++nOp, v = A.visiteur();
+  A.db.ajoute('utilisateurs', { id, plateforme: 1, nom: 'Opérateur', email: id + '@exemple.fr', profils: '[]', cree: Date.now() });
+  await v.post('/api/lien/utiliser', { jeton: A.comptes.creeLien(id).split('/').at(-1), mdp: MDP });
+  return v;
+};
+const fichier = (v, contenu, q) => v.brut('POST', '/api/document?' + new URLSearchParams({ type: 'kbis', nom: 'kbis.pdf', expire: '2099-01-01', ...q }), contenu);
+
+test('la plateforme suit et suspend, sans agir dans une entreprise', async () => {
+  const { patron, chef } = await monte(), op = await operateur();
+  await chef.agit('commander', demande());
+  const { entreprise } = (await patron.etat()).moi, id = A.db.un("SELECT prestataire FROM utilisateurs WHERE id=?", (await patron.etat()).moi.id).prestataire;
+  const e = await op.etat(), p = e.prestataires.find(x => x.id === id);
+  assert.equal(p.nom, entreprise); assert.equal(p.commandes, 1); assert.ok(!JSON.stringify(e).includes('rue du Test'));
+  assert.equal((await op.agit('regler', { v8: 1 })).code, 403); assert.equal((await op.agit('commander', demande())).code, 403);
+  assert.equal((await op.appel('GET', '/api/calendrier?vol=8')).code, 403);
+  assert.equal((await patron.agit('suspendre', { id, motif: 'x' })).code, 403);
+  assert.equal((await op.agit('suspendre', { id })).code, 400);
+  assert.equal((await op.agit('suspendre', { id, motif: 'Assurance expirée' })).code, 200);
+  assert.equal((await patron.etat()).suspendu, 'Assurance expirée'); assert.equal((await chef.etat()).suspendu, true);
+  assert.equal((await chef.agit('commander', demande())).code, 409);
+  await op.agit('reactiver', { id });
+  assert.equal((await chef.agit('commander', demande())).code, 200);
+});
+
+test('documents : dépôt, contrôle, et accès réservé', async () => {
+  const { patron, chauffeur, chef } = await monte(), autre = await A.entreprise(), op = await operateur(), pdf = Buffer.from('%PDF-1.7 test');
+  assert.equal((await fichier(chauffeur, pdf)).code, 403); assert.equal((await fichier(chef, pdf)).code, 403);
+  assert.equal((await fichier(patron, Buffer.from('<html>'))).code, 400);
+  assert.equal((await fichier(patron, pdf, { expire: '2020-01-01' })).code, 400);
+  assert.equal((await fichier(patron, Buffer.alloc(10 * 1024 * 1024 + 1))).code, 413);
+  assert.equal((await fichier(patron, pdf)).code, 200);
+  const { id } = (await patron.etat()).documents.kbis.dernier;
+  assert.equal((await autre.brut('GET', '/api/document?id=' + id)).code, 404); assert.equal((await chauffeur.brut('GET', '/api/document?id=' + id)).code, 403);
+  assert.deepEqual((await op.brut('GET', '/api/document?id=' + id)).octets, pdf);
+  assert.equal((await patron.etat()).documents.kbis.jusque, null);
+  assert.equal((await op.agit('traiterDocument', { id, ok: true })).code, 200);
+  assert.equal((await op.agit('traiterDocument', { id, ok: false, motif: 'x' })).code, 409);
+  await fichier(patron, pdf, { expire: '2100-01-01' });
+  const k = (await patron.etat()).documents.kbis; assert.equal(k.jusque, '2099-01-01'); assert.equal(k.dernier.statut, 'attente');
+});
+
+test('bascule connectée : poids relu par le serveur, frais et stable', async () => {
+  const { patron, chef, chauffeur, peseur } = await monte();
+  await chef.agit('commander', demande()); const { id } = await seule(chauffeur);
+  await chauffeur.agit('poser', { id, num: 'B-101' }); await chef.agit('demanderEnlevement', { id, jour: demain(), creneau: 1 }); await chauffeur.agit('enlever', { id, num: 'B-101' });
+  assert.equal((await peseur.agit('brancherBascule')).code, 403);
+  const { secret } = await patron.agit('brancherBascule'), envoie = (kg, stable, cle = secret) => A.visiteur().post('/api/bascule', { kg, stable }, { authorization: 'Bearer ' + cle });
+  assert.equal((await envoie(1, true, 'faux')).code, 401); assert.equal((await envoie(-5, true)).code, 400);
+  assert.equal((await peseur.agit('peserPlein', { id, bascule: true })).code, 409);
+  await envoie(13900, false); assert.match((await peseur.agit('peserPlein', { id, bascule: true })).erreur, /bouge/);
+  await envoie(14000, true); assert.equal((await peseur.appel('GET', '/api/bascule')).kg, 14000);
+  assert.equal((await peseur.agit('peserPlein', { id, bascule: true, kg: 99 })).code, 200);
+  A.db.fait('UPDATE bascules SET recu=recu-20000');
+  assert.equal((await peseur.agit('peserVide', { id, bascule: true, constate: 'bois', bonEtat: true })).code, 409);
+  await peseur.agit('peserVide', { id, kg: 11000, constate: 'bois', bonEtat: true });
+  const c = await seule(patron); assert.deepEqual([c.net, c.pleinPar, c.videPar], [3000, 'bascule', 'main']);
+  // Matière
+  assert.equal((await peseur.agit('sortirMatiere', { dechet: 'bois', kg: 1, vers: 'X' })).code, 403);
+  assert.equal((await patron.agit('sortirMatiere', { dechet: 'bois', kg: 3001, vers: 'Négoce' })).code, 400);
+  assert.equal((await patron.agit('sortirMatiere', { dechet: 'bois', kg: 2000, vers: 'Négoce' })).code, 200);
+  assert.deepEqual((await patron.etat()).stock.bois, { entre: 3000, sorti: 2000, reste: 1000 });
+});
+
+test('sauvegarde : une copie lisible par jour, sept gardées', () => {
+  const d = mkdtempSync(join(tmpdir(), 'uw-')), base = join(d, 'x.db'), db = ouvreBase(base);
+  db.ajoute('prestataires', { id: 'a', nom: 'A', cree: 1 });
+  let c; for (let i = 0; i < 9; i++) c = sauvegarde(db, base, Date.UTC(2026, 0, 1 + i, 12));
+  assert.equal(readdirSync(join(d, 'sauvegardes')).length, 7);
+  const copie = ouvreBase(c); assert.equal(copie.un('SELECT nom FROM prestataires').nom, 'A'); copie.ferme(); db.ferme(); rmSync(d, { recursive: true });
 });
 
 test('SMS : envoi, nouvel essai après une panne, arrêt sur un refus', async () => {

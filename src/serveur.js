@@ -8,6 +8,9 @@ import { comptes as creeComptes } from './comptes.js';
 import { actions } from './actions.js';
 import { etat, calendrier } from './etat.js';
 import { facteur } from './sms.js';
+import { creeBascule } from './bascule.js';
+import { creeDocuments } from './documents.js';
+import { sauvegarde } from './sauvegarde.js';
 import { Refus } from './refus.js';
 import { NOM } from './marque.js';
 
@@ -37,26 +40,34 @@ function fichiers() {
   return F;
 }
 
+async function octets(req, max) {
+  let s = 0; const L = [];
+  for await (const m of req) { if ((s += m.length) > max) throw new Refus(max > 65536 ? 'Ce fichier dépasse 10 Mo.' : 'Requête trop longue.', 413); L.push(m); }
+  return Buffer.concat(L);
+}
 async function corps(req) {
   if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Refus('Requête illisible.', 415);
-  let s = 0; const L = [];
-  for await (const m of req) { if ((s += m.length) > 65536) throw new Refus('Requête trop longue.', 413); L.push(m); }
-  try { const o = JSON.parse(Buffer.concat(L)); if (o && typeof o === 'object') return o; } catch { /* refus ci-dessous */ }
+  try { const o = JSON.parse(await octets(req, 65536)); if (o && typeof o === 'object') return o; } catch { /* refus ci-dessous */ }
   throw new Refus('Requête illisible.');
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), C = creeComptes(db, config), agit = actions(db, C), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), agit = actions(db, C, B), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
   const ouvre = jeton => ({ corps: {}, cookie: cookie(jeton, 30 * 86400) });
-  const connecte = req => { const u = C.utilisateur(jetonDe(req)); if (!u) throw new Refus('Reconnecte-toi.', 401); if (u.plateforme) throw new Refus('La vue de la plateforme n’est pas encore disponible.', 403); return u; };
+  const connecte = req => { const u = C.utilisateur(jetonDe(req)); if (!u) throw new Refus('Reconnecte-toi.', 401); return u; };
 
   const ROUTES = {
     'GET /api/etat': req => ({ corps: etat(db, connecte(req)) }),
     'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive' }) }),
     'POST /api/action': async req => { const u = connecte(req), r = agit(u, await corps(req)); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
+    'GET /api/bascule': req => { const u = connecte(req); return { corps: B.montre(u) }; },
+    // Appelée par le boîtier de la bascule, avec sa clé et sans compte
+    'POST /api/bascule': async req => ({ corps: B.recoit(req.headers.authorization, await corps(req)) }),
+    'POST /api/document': async (req, url) => { const u = connecte(req); D.droit(u); return { corps: D.depose(u, url.searchParams, await octets(req, 10 * 1024 * 1024)) }; },
+    'GET /api/document': (req, url) => ({ fichier: D.lit(connecte(req), url.searchParams.get('id')) }),
     'POST /api/inscription': async (req, _, ip) => ouvre(await C.inscrit(await corps(req), ip)),
     'POST /api/connexion': async (req, _, ip) => ouvre(await C.connecte(await corps(req), ip)),
     'POST /api/lien': async (req, _, ip) => ({ corps: C.litLien(await corps(req), ip) }),
@@ -79,6 +90,7 @@ export function creeServeur(config) {
       if (req.method === 'POST' && req.headers.origin && URL.parse(req.headers.origin)?.host !== req.headers.host) throw new Refus('Requête refusée.', 403);
       const ip = (config.proxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress;
       const r = await route(req, url, ip);
+      if (r.fichier) return rend(200, r.fichier.contenu, { 'content-type': r.fichier.mime, 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(r.fichier.nom)}`, 'cache-control': 'no-store', 'content-security-policy': "sandbox; default-src 'none'" });
       rend(200, JSON.stringify(r.corps), { 'content-type': TYPES_JSON, 'cache-control': 'no-store', ...(r.cookie !== undefined ? { 'set-cookie': r.cookie } : {}) });
     } catch (e) {
       if (!(e instanceof Refus)) console.error(e);
@@ -86,7 +98,10 @@ export function creeServeur(config) {
       rend(e instanceof Refus ? e.code : 500, JSON.stringify({ erreur: e instanceof Refus ? e.message : 'L’appli a eu un problème. Recommence dans un instant.' }), { 'content-type': TYPES_JSON, 'cache-control': 'no-store' });
     }
   });
+  const garde = () => { try { sauvegarde(db, config.base); } catch (e) { console.error('Sauvegarde', e); } };
+  garde();
   const minuteur = setInterval(() => {
+    garde();
     envoie().catch(e => console.error('SMS', e));
     db.fait('DELETE FROM operations WHERE le<?', Date.now() - 60 * 864e5);
   }, 60e3).unref();

@@ -56,6 +56,25 @@ CREATE TABLE sms (
   statut TEXT NOT NULL DEFAULT 'attente', essais INTEGER NOT NULL DEFAULT 0, prochain INTEGER NOT NULL DEFAULT 0, erreur TEXT, cree INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX smsAEnvoyer ON sms(statut, prochain);
+`, `
+ALTER TABLE prestataires ADD COLUMN suspendu TEXT;
+ALTER TABLE commandes ADD COLUMN pleinPar TEXT NOT NULL DEFAULT 'main';
+ALTER TABLE commandes ADD COLUMN videPar TEXT NOT NULL DEFAULT 'main';
+CREATE TABLE plateforme (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL) STRICT;
+-- Dernier poids envoyé par le boîtier de la bascule. On ne garde que l'empreinte de sa clé.
+CREATE TABLE bascules (
+  prestataire TEXT PRIMARY KEY REFERENCES prestataires(id), hash TEXT NOT NULL UNIQUE, kg INTEGER, stable INTEGER NOT NULL DEFAULT 0, recu INTEGER
+) STRICT;
+CREATE TABLE documents (
+  id TEXT PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES prestataires(id), type TEXT NOT NULL, nom TEXT NOT NULL, mime TEXT NOT NULL,
+  contenu BLOB NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'attente' CHECK (statut IN ('attente','valide','refuse')),
+  motif TEXT, par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX documentsParPrestataire ON documents(prestataire, type);
+CREATE TABLE sorties (
+  id INTEGER PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES prestataires(id), dechet TEXT NOT NULL, kg INTEGER NOT NULL,
+  vers TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
 `];
 
 export function ouvreBase(chemin) {
@@ -80,6 +99,8 @@ export function ouvreBase(chemin) {
       db.exec('BEGIN IMMEDIATE');
       try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
     },
+    /** Copie complète et cohérente, même pendant que l'appli tourne. */
+    copie: chemin => db.prepare('VACUUM INTO ?').run(chemin),
     ferme: () => db.close(),
   };
   for (let v = db.prepare('PRAGMA user_version').get().user_version; v < MIGRATIONS.length; v++)
