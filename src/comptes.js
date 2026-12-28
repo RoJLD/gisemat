@@ -64,6 +64,7 @@ export function comptes(db, { codeInscription, production, coutMdp }, identite) 
   };
 
   return {
+    limite,
     /** À appeler avec un compte existant. Remplace les liens précédents. */
     creeLien(id) {
       const jeton = nouveauJeton();

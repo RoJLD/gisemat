@@ -26,6 +26,7 @@ import { facturation } from './facturation.js';
 import { prospects } from './prospects.js';
 import { sauvegarde } from './sauvegarde.js';
 import { registre } from './registre.js';
+import { creeSignalements } from './signalements.js';
 import { Refus } from './refus.js';
 import { NOM, DOSSIER, habille } from './marque.js';
 
@@ -51,6 +52,7 @@ function fichiers() {
   for (const f of readdirSync(DOSSIER).sort()) if (f !== 'marque.json') ajoute('/' + f, fileURLToPath(new URL(f, DOSSIER)));
   for (const [url, chemin] of Object.entries(VENDEURS)) ajoute(url, chemin);
   F.set('/', F.get('/index.html')); F.delete('/index.html');
+  F.set('/benne', F.get('/benne.html')); F.delete('/benne.html');
   const sw = F.get('/sw.js'), coquille = [...F.keys()].filter(k => k !== '/sw.js');
   sw.corps = Buffer.from(String(sw.corps).replace('__VERSION__', h.digest('hex').slice(0, 16)).replace('__COQUILLE__', JSON.stringify(coquille)));
   return F;
@@ -70,7 +72,7 @@ async function corps(req, max = 65536) {
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), I = identites(db), C = creeComptes(db, config, I), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), G = creeSignatures(db), L = creePhotosLots(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T, I), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), I = identites(db), C = creeComptes(db, config, I), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), G = creeSignatures(db), L = creePhotosLots(db), S = creeSignalements(db, C.limite), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T, I), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
@@ -123,6 +125,8 @@ export function creeServeur(config) {
     'POST /api/reprise': async req => { connecte(req); const o = await corps(req); return ouvre(await C.reprend(jetonDe(req), o)); },
     'POST /api/mot-de-passe': async req => { connecte(req); const o = await corps(req); return ouvre(await C.changeMdp(jetonDe(req), o)); },
     'POST /api/deconnexion': req => { const u = C.utilisateur(jetonDe(req)); if (u) arrete(db, u.id, Date.now()); C.deconnecte(jetonDe(req) ?? ''); return { corps: {}, cookie: cookie('', 0) }; },
+    // Ouvert à tous : c'est l'étiquette de la benne qui y mène.
+    'POST /api/benne': async (req, _, ip) => ({ corps: S.recoit(await corps(req, 2048), ip) }),
     'GET /api/sante': () => ({ corps: { ok: true } }),
   };
 
@@ -151,7 +155,7 @@ export function creeServeur(config) {
   garde(); T.purge(); situeAdresses();
   const minuteur = setInterval(() => {
     garde();
-    T.purge(); situeAdresses();
+    T.purge(); S.purge(); situeAdresses();
     try { agit.sertFiles(); } catch (e) { console.error('File d’attente', e); }
     envoie().catch(e => console.error('SMS', e));
     db.fait('DELETE FROM operations WHERE le<?', Date.now() - 60 * 864e5);

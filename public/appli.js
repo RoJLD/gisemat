@@ -20,7 +20,7 @@ const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
 const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, prospects: 'contacter', prospectsN: 30, region: 'ara', histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, X: null, W: null, R: null, Q: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
-const CLE_ETAT = 'uw-etat-6';
+const CLE_ETAT = 'uw-etat-7';
 let minuteur, eteint = null, attend = false;
 
 const dit = t => { const m = dlg.open && dlg.querySelector('#avis') || $('message'); m.textContent = t; clearTimeout(minuteur); minuteur = setTimeout(() => { m.textContent = ''; }, 5000); };
@@ -275,6 +275,8 @@ const A = {
     if (k === 'decaler') return agit('decaler', { id: c.id, ...p }, 'Changer la date', 'Date changée.');
     return agit('demanderEnlevement', { id: c.id, ...p, prio: S.F.prioEnl, remplacer: S.F.mode === 'remplacer' }, 'Enlèvement', r => (r.ref ? `Échange demandé. Nouvelle commande ${r.ref}.` : 'Enlèvement demandé.'));
   },
+  ecarterSignalement: v => agit('ecarterSignalement', { id: v }, 'Signalement écarté', 'Signalement écarté.'),
+  ecarterBenne: v => agit('ecarterSignalement', { signalement: Number(v) }, 'Signalement réglé', 'Signalement réglé.'),
   regler_pb: v => agit('reglerProblemes', { id: v }, 'Problème réglé', 'Problème réglé.'),
 
   commande: v => ouvre(dialogues.commande(S, par(v))),
@@ -542,6 +544,8 @@ const A = {
   filtre: v => { S.F.filtre = S.F.filtre === v ? '' : v; dessine(); },
   async ajouterBennes() { const n = val('b-num'), nb = Number(val('b-nb') || 1); if (await agit('ajouterBennes', { num: n, vol: Number(val('b-vol') || 8), nb }, 'Bennes', nb > 1 ? nb + ' bennes ajoutées.' : 'Benne ajoutée.')) { vide('b-num', 'b-nb'); dessine(); } },
   benne: v => ouvre(dialogues.benne(S, v)),
+  etiquetteNeuve: v => ouvre(dialogues.etiquetteNeuve(S, v)),
+  renouvelerEtiquette: v => agit('renouvelerEtiquette', { num: v }, 'Étiquette', 'Nouvelle étiquette prête à imprimer.'),
   retirerBenne: v => agit('retirerBenne', { num: v }, 'Retirer', 'Benne retirée du parc.'),
   remettreBenne: v => agit('remettreBenne', { num: v }, 'Contrôle', 'Benne remise au parc.'),
   imprimer: () => print(),
