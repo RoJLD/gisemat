@@ -3,6 +3,7 @@ import { COMMANDE, vueDe, executant } from './visible.js';
 import { distance, lieu, norme } from './lieux.js';
 import { montre } from './etat.js';
 import { Refus } from './refus.js';
+import { SIGNATURES } from './signatures.js';
 import * as m from './metier.js';
 
 const JOUR = 864e5;
@@ -30,7 +31,7 @@ function montree(db, u, d, c, t) {
   const v = vueDe(u, c, d);
   if (!v) return null;
   const recue = u.role === 'loueur' && c.confieA === u.organisation, un = x => new Map([[c.id, x]]);
-  const details = { db, problemes: un(db.tous('SELECT * FROM problemes WHERE commande=? AND regle=0 ORDER BY id', c.id)), signatures: un(db.tous('SELECT moment, nom, le FROM signatures WHERE commande=? ORDER BY le', c.id)), photos: un(db.tous('SELECT id, moment, le FROM photos WHERE commande=? ORDER BY le', c.id)) };
+  const details = { db, problemes: un(db.tous('SELECT * FROM problemes WHERE commande=? AND regle=0 ORDER BY id', c.id)), signatures: un(db.tous(`SELECT s.moment, s.nom, s.le ${SIGNATURES} AND s.commande=? ORDER BY s.le`, c.id)), photos: un(db.tous('SELECT id, moment, le FROM photos WHERE commande=? ORDER BY le', c.id)) };
   const { client, ...o } = montre(c, v, details, recue ? { ...d, prix: 0 } : d, t);
   if (v.suivi && !recue && acces(u, d).clients) o.nomClient = db.un('SELECT nom FROM clients WHERE id=?', c.client).nom;
   if (recue) o.recue = db.un('SELECT nom FROM organisations WHERE id=?', c.prestataire).nom;

@@ -3,6 +3,7 @@ import { planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actio
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
 import { identites } from './identite.js';
+import { SIGNATURES } from './signatures.js';
 import { lieu } from './lieux.js';
 import { ouEst, suitBenne, camions, voitCamions, suiviDe, camionDe } from './positions.js';
 import * as m from './metier.js';
@@ -39,7 +40,7 @@ function lit(db, ou, id, t) {
   const problemes = Map.groupBy(db.tous(`SELECT p.* FROM problemes p JOIN commandes c ON c.id=p.commande WHERE ${ou} AND p.regle=0 ORDER BY p.id`, id), x => x.commande);
   const commandes = [...tout("NOT IN ('terminee','refusee','annulee')"), ...db.tous(`${COMMANDE} WHERE ${ou} AND c.closLe>=? ORDER BY c.cree DESC`, id, m.archivesAvant(t))];
   const photos = Map.groupBy(db.tous(`SELECT f.id, f.commande, f.moment, f.le FROM photos f JOIN commandes c ON c.id=f.commande WHERE ${ou} ORDER BY f.le`, id), x => x.commande);
-  const signatures = Map.groupBy(db.tous(`SELECT s.commande, s.moment, s.nom, s.le FROM signatures s JOIN commandes c ON c.id=s.commande WHERE ${ou} ORDER BY s.le`, id), x => x.commande);
+  const signatures = Map.groupBy(db.tous(`SELECT s.commande, s.moment, s.nom, s.le ${SIGNATURES} AND ${ou} ORDER BY s.le`, id), x => x.commande);
   return { commandes, details: { db, problemes, photos, signatures } };
 }
 export function montre(c, v, { db, problemes, photos, signatures }, d, t) {

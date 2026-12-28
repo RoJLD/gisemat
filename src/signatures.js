@@ -17,10 +17,13 @@ export function litSignature(s) {
   if (points > POINTS) throw new Refus('Cette signature est trop longue. Recommence.');
   return { nom, traits: JSON.stringify(T) };
 }
+/** Celles à montrer : la plus récente de chaque étape faite, pour la benne en place. À compléter avec AND, sur la table commandes nommée c. */
+export const SIGNATURES = `FROM signatures s JOIN commandes c ON c.id=s.commande WHERE s.benne=c.benne AND CASE s.moment WHEN 'Pose' THEN c.poseLe ELSE c.enleveLe END IS NOT NULL
+  AND s.id=(SELECT max(z.id) FROM signatures z WHERE z.commande=s.commande AND z.moment=s.moment AND z.benne=s.benne)`;
 export const creeSignatures = db => ({
   /** Ceux qui suivent la commande : le client, son loueur, et le confrère qui fait le travail. */
   lit(u, commande, moment) {
-    const c = voitCommande(db, u, commande), s = c && vueDe(u, c).suivi && db.un('SELECT nom, moment, le, traits FROM signatures WHERE commande=? AND moment=?', c.id, String(moment));
+    const c = voitCommande(db, u, commande), s = c && vueDe(u, c).suivi && db.un(`SELECT s.nom, s.moment, s.le, s.traits ${SIGNATURES} AND s.commande=? AND s.moment=?`, c.id, String(moment));
     if (!s) throw new Refus('Cette signature est introuvable.', 404);
     return { ...s, traits: JSON.parse(s.traits), cadre: CADRE, ref: c.ref, adresse: c.adresse };
   },

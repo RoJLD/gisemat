@@ -102,7 +102,7 @@ export function actions(db, comptes, bascule, positions, identite) {
   };
   /** Une signature, ou la trace que personne n'était là pour signer. Un ancien téléphone n'envoie ni l'une ni l'autre. */
   const signe = (x, c, moment, s, sans) => {
-    if (s) db.ajoute('signatures', { commande: c.id, moment, ...s, par: x.u.nom, le: x.le });
+    if (s) db.ajoute('signatures', { commande: c.id, benne: c.benne, moment, ...s, par: x.u.nom, le: x.le });
     else if (sans === true) note(x, c, moment + ' sans signature');
   };
   const pose = (x, c, num, d, s) => {

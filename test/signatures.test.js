@@ -45,6 +45,18 @@ test('un échange se signe une fois pour les deux bennes', async () => {
   assert.deepEqual(C.find(c => c.id === id).signatures.map(s => s.moment), ['Enlèvement']); assert.deepEqual(neuve.signatures.map(s => s.moment), ['Pose']); assert.equal(neuve.receptionne, 'Sam Test');
 });
 
+test('une pose annulée puis refaite garde les deux signatures, et montre la dernière', async () => {
+  const { patron, chauffeur, id } = await monte(), noms = async () => (await patron.etat()).commandes[0].signatures.map(s => s.nom);
+  const annule = () => A.db.fait("UPDATE commandes SET statut='acceptee', benne=NULL, poseLe=NULL WHERE id=?", id);
+  await chauffeur.agit('poser', { id, num: 'B-1', signature }); annule();
+  assert.deepEqual(await noms(), []); assert.equal((await lit(patron, id)).code, 404);
+  assert.equal((await chauffeur.agit('poser', { id, num: 'B-1', signature: { ...signature, nom: 'Autre Test' } })).code, 200);
+  assert.deepEqual(await noms(), ['Autre Test']); assert.equal((await lit(patron, id)).nom, 'Autre Test');
+  annule(); await chauffeur.agit('poser', { id, num: 'B-2', sansSignature: true });
+  assert.deepEqual(await noms(), [], 'la signature d’une autre benne ne se montre pas');
+  assert.equal(A.db.tous('SELECT 1 FROM signatures WHERE commande=?', id).length, 2);
+});
+
 test('une signature est effacée un an après la fin, sauf si un problème reste ouvert', async () => {
   const un = await monte(), deux = await monte();
   for (const x of [un, deux]) await x.chauffeur.agit('poser', { id: x.id, num: 'B-1', signature });
