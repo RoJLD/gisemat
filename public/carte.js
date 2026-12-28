@@ -20,7 +20,7 @@ function cadre(S, svg) {
 export const recadre = () => { C = null; };
 export const zoome = f => { if (C) C.k = Math.min(K(19), Math.max(K(5), C.k * f)); };
 
-function tuiles(g, l, h) {
+function tuiles(g, l, h, C) {
   const z = Math.min(19, Math.max(5, Math.round(Math.log2(C.k * N / 256)))), t = N / 2 ** z, vues = new Set();
   for (let x = Math.floor((C.x - l / 2 / C.k) / t); x <= (C.x + l / 2 / C.k) / t; x++) for (let y = Math.floor((C.y - h / 2 / C.k) / t); y <= (C.y + h / 2 / C.k) / t; y++) {
     if (x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) continue;
@@ -51,6 +51,34 @@ function objets(S, esc, l, h) {
   for (const [[x, y], t] of bruts) { const w = t.length * 4 + 4; for (const dy of [33, -23]) { const b = [x - w, y + dy - 13, x + w, y + dy + 3]; if (!B.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) { B.push(b); noms.push(`<text x="${x}" y="${y + dy}" text-anchor="middle">${esc(t)}</text>`); break; } } }
   const km = C.k * N / (40075 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * C.y / N))))), pas = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200].find(p => p * km >= 60) ?? 200;
   return bruts.map(b => b[2]).join('') + noms.join('') + `<path d="M14 ${h - 16}v5h${pas * km}v-5" fill="none" stroke="var(--encre)" stroke-width="2"/><text x="${22 + pas * km}" y="${h - 10}">${pas < 1 ? pas * 1000 + ' m' : pas + ' km'}</text>`;
+}
+
+// La petite carte d'une fiche : un chemin, ou les endroits où une benne a été.
+let F = null;
+export const zoomeFiche = f => { if (F) { F.V.k = Math.min(K(19), Math.max(K(5), F.V.k * f)); F.trace(); } };
+export function traceFiche(d) {
+  const svg = document.getElementById('trace');
+  if (!svg || !d) { F = null; return; }
+  const cle = JSON.stringify([d.chemin.length, d.chemin.at(-1)?.le, d.points]);
+  if (F?.cle === cle) { svg.replaceWith(F.svg); F.trace(); return; }
+  svg.innerHTML = '<g></g><g></g>';
+  const P = (d.chemin.length ? d.chemin : d.points).map(xy), X = P.map(p => p[0]), Y = P.map(p => p[1]), w = Math.max(20, (Math.max(...X) - Math.min(...X)) * 1.3), v = Math.max(20, (Math.max(...Y) - Math.min(...Y)) * 1.3);
+  const V = { x: (Math.min(...X) + Math.max(...X)) / 2, y: (Math.min(...Y) + Math.max(...Y)) / 2, k: Math.min(svg.clientWidth / w, svg.clientHeight / v, K(16)) };
+  const trace = () => {
+    const l = svg.clientWidth, h = svg.clientHeight, Q = P.map(([x, y]) => [(x - V.x) * V.k + l / 2, (y - V.y) * V.k + h / 2]);
+    if (!l) return;
+    tuiles(svg.children[0], l, h, V);
+    const rond = ([x, y], t, c = 'encre') => `<g transform="translate(${x} ${y})"><circle r="13" class="rond" fill="var(--${c})"/><text class="nb" y="5" text-anchor="middle">${t}</text></g>`;
+    // Des endroits confondus à cette échelle ne font qu'un point, avec leur nombre
+    const G = []; if (!d.chemin.length) for (const q of Q) { const g = G.find(g => Math.hypot(g.q[0] - q[0], g.q[1] - q[1]) < 24); g ? g.n++ : G.push({ q, n: 1, i: Q.indexOf(q) + 1 }); }
+    svg.children[1].innerHTML = d.chemin.length ? `<path d="M${Q.map(q => q.map(n => n.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="var(--fond)" stroke-width="8" stroke-linejoin="round"/><path d="M${Q.map(q => q.map(n => n.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="var(--bleu)" stroke-width="4" stroke-linejoin="round"/>${rond(Q[0], 'D')}${rond(Q.at(-1), 'F', 'bleu')}` : G.map(g => rond(g.q, d.cumul ? g.n : g.i)).join('');
+  };
+  let a = null;
+  svg.onpointerdown = e => { a = [e.clientX, e.clientY]; svg.setPointerCapture(e.pointerId); };
+  svg.onpointermove = e => { if (!a) return; V.x -= (e.clientX - a[0]) / V.k; V.y -= (e.clientY - a[1]) / V.k; a = [e.clientX, e.clientY]; trace(); };
+  svg.onpointerup = svg.onpointercancel = () => { a = null; };
+  new ResizeObserver(trace).observe(svg);
+  F = { cle, svg, V, trace }; trace();
 }
 
 export async function monte(S, esc) {
@@ -84,7 +112,7 @@ export async function monte(S, esc) {
     if (!C) cadre(S, elt);
     const l = elt.clientWidth, h = elt.clientHeight;
     dessous.setAttribute('transform', `translate(${l / 2 - C.x * C.k} ${h / 2 - C.y * C.k}) scale(${C.k})`);
-    tuiles(g, l, h); o.innerHTML = objets(S, esc, l, h);
+    tuiles(g, l, h, C); o.innerHTML = objets(S, esc, l, h);
   };
   trace();
 }

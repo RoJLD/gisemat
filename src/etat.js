@@ -3,7 +3,7 @@ import { planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actio
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
 import { lieu } from './lieux.js';
-import { ouEst, suitBenne, camions, voitCamions, suiviDe } from './positions.js';
+import { ouEst, suitBenne, camions, voitCamions, suiviDe, camionDe } from './positions.js';
 import * as m from './metier.js';
 
 const PRIX = ['prix', 'locJour', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
@@ -32,15 +32,15 @@ const equipe = (db, u) => db.tous(`SELECT u.id, u.nom, u.email, u.role, k.id AS 
   FROM utilisateurs u JOIN organisations o ON o.id=u.organisation LEFT JOIN clients k ON k.organisation=o.id AND k.prestataire=o.gerant
   WHERE u.actif=1 AND (o.id=? OR o.gerant=?) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.organisation).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
 
-/** ou : la condition qui choisit les commandes, sur la table commandes nommée c. */
-function lit(db, ou, id) {
+/** ou : la condition qui choisit les commandes, sur la table commandes nommée c. Les archives se lisent dans l'historique. */
+function lit(db, ou, id, t) {
   const tout = suite => db.tous(`${COMMANDE} WHERE ${ou} AND c.statut ${suite}`, id);
   const problemes = Map.groupBy(db.tous(`SELECT p.* FROM problemes p JOIN commandes c ON c.id=p.commande WHERE ${ou} AND p.regle=0 ORDER BY p.id`, id), x => x.commande);
-  const commandes = [...tout("NOT IN ('terminee','refusee','annulee')"), ...tout("IN ('terminee','refusee','annulee') ORDER BY c.cree DESC LIMIT 1000")];
+  const commandes = [...tout("NOT IN ('terminee','refusee','annulee')"), ...db.tous(`${COMMANDE} WHERE ${ou} AND c.closLe>=? ORDER BY c.cree DESC`, id, m.archivesAvant(t))];
   const photos = Map.groupBy(db.tous(`SELECT f.id, f.commande, f.moment, f.le FROM photos f JOIN commandes c ON c.id=f.commande WHERE ${ou} ORDER BY f.le`, id), x => x.commande);
   return { commandes, details: { db, problemes, photos } };
 }
-function montre(c, v, { db, problemes, photos }, d, t) {
+export function montre(c, v, { db, problemes, photos }, d, t) {
   const o = garde(c, ['num'], BASE, v.suivi ? SUIVI : [], v.pesee ? PESEE : [], d.prix ? PRIX : []);
   o.photos = photos.get(c.id) ?? [];
   if (v.suivi && !['terminee', 'refusee', 'annulee'].includes(c.statut)) o.ou = ouEst(db, c).ou;
@@ -51,7 +51,7 @@ function montre(c, v, { db, problemes, photos }, d, t) {
 }
 
 function vueChantier(db, u, d, t) {
-  const { commandes, details } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation);
+  const { commandes, details } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation, t);
   const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, ...o }) => {
     const g = reglagesDe(db, o.id);
     return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g } : {}) };
@@ -62,7 +62,7 @@ function vueChantier(db, u, d, t) {
 }
 
 function vueLoueur(db, u, d, t) {
-  const org = u.organisation, p = planning(db, org), { commandes, details } = lit(db, '(c.prestataire=?1 OR c.confieA=?1)', org);
+  const org = u.organisation, p = planning(db, org), { commandes, details } = lit(db, '(c.prestataire=?1 OR c.confieA=?1)', org, t);
   const nomDe = new Map(db.tous('SELECT DISTINCT o.id, o.nom FROM commandes c JOIN organisations o ON o.id IN (c.prestataire, c.confieA) WHERE c.confieA IS NOT NULL AND (c.prestataire=?1 OR c.confieA=?1)', org).map(o => [o.id, o.nom]));
   const besoins = new Map(db.tous("SELECT b.* FROM besoins b JOIN commandes c ON c.id=b.commande WHERE b.statut IN ('ouvert','pris') AND (c.prestataire=?1 OR c.confieA=?1)", org).map(b => [b.commande, b]));
   const r = { rappel: p.reglages.rappel, joursInclus: p.reglages.jours };
@@ -81,6 +81,7 @@ function vueLoueur(db, u, d, t) {
   const { suspendu, depot } = db.un('SELECT suspendu, depot FROM organisations WHERE id=?', org), enRoute = p.commandes.filter(c => c.statut === 'acceptee' && c.route);
   if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre'), ...(d.parc || d.commandes ? suitBenne(db, b, !occupees.has(b.id), depot, enRoute, t) : {}) }));
   if (voitCamions(d)) r.camions = camions(db, org, t);
+  if (d.camions >= 2) { r.flotte = db.tous("SELECT id, nom FROM camions WHERE loueur=? AND etat='ok' ORDER BY nom COLLATE NOCASE", org); r.monCamion = camionDe(db, u.id, t) ?? null; }
   if (d.camions >= 2) r.suivi = { permis: !!p.reglages.suivi, depuis: suiviDe(db, u, t) };
   if (d.parc >= 3) r.traceursBranches = !!db.un('SELECT 1 FROM clesTraceurs WHERE loueur=?', org);
   // Un échange, une pose et un enlèvement au même endroit, compte pour un seul arrêt.

@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { norme } from './lieux.js';
 
 // Chaque entrée fait passer la base à la version suivante. On ajoute, on ne modifie jamais une entrée publiée.
 const MIGRATIONS = [`
@@ -198,6 +199,41 @@ CREATE TABLE pistes (
 CREATE INDEX pistesParChantier ON pistes(chantier);
 -- Liste d'opposition : une entreprise qui refuse n'est plus proposée à ce loueur, quel que soit le chantier.
 CREATE TABLE refus (loueur TEXT NOT NULL REFERENCES organisations(id), siren TEXT NOT NULL, nom TEXT NOT NULL, le INTEGER NOT NULL, PRIMARY KEY (loueur, siren)) STRICT;
+`, `
+-- Les camions d'un loueur, et celui que chaque chauffeur conduit un jour donné.
+CREATE TABLE camions (
+  id TEXT PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), nom TEXT NOT NULL, plaque TEXT NOT NULL DEFAULT '',
+  etat TEXT NOT NULL DEFAULT 'ok' CHECK (etat IN ('ok','retire')), cree INTEGER NOT NULL, UNIQUE (loueur, nom)
+) STRICT;
+CREATE TABLE conduites (
+  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), jour TEXT NOT NULL, camion TEXT NOT NULL REFERENCES camions(id), PRIMARY KEY (utilisateur, jour)
+) STRICT;
+ALTER TABLE suivis ADD COLUMN camion TEXT REFERENCES camions(id);
+-- Les arrêts faits. Ils restent quand le trajet détaillé est effacé. utilisateur est vide pour les arrêts d'avant cette table.
+CREATE TABLE passages (
+  id INTEGER PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), commande TEXT NOT NULL REFERENCES commandes(id), benne TEXT NOT NULL REFERENCES bennes(id),
+  type TEXT NOT NULL CHECK (type IN ('pose','enlevement')), camion TEXT REFERENCES camions(id), utilisateur TEXT REFERENCES utilisateurs(id), par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+INSERT INTO passages (loueur, commande, benne, type, par, le) SELECT coalesce(confieA, prestataire), id, benne, 'pose', coalesce(posePar, ''), poseLe FROM commandes WHERE benne IS NOT NULL AND poseLe IS NOT NULL;
+INSERT INTO passages (loueur, commande, benne, type, par, le) SELECT coalesce(confieA, prestataire), id, benne, 'enlevement', coalesce(enlevePar, ''), enleveLe FROM commandes WHERE benne IS NOT NULL AND enleveLe IS NOT NULL;
+CREATE INDEX passagesParCamion ON passages(camion, le);
+CREATE INDEX passagesParBenne ON passages(benne, le);
+CREATE INDEX commandesParBenne ON commandes(benne);
+-- Qui a ouvert le trajet d'un chauffeur. Lui seul peut lire cette liste.
+CREATE TABLE consultations (
+  id INTEGER PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), chauffeur TEXT NOT NULL REFERENCES utilisateurs(id), par TEXT NOT NULL, jour TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX consultationsParChauffeur ON consultations(chauffeur);
+-- La benne ou le camion dont parle une ligne du journal, quand ce n'est pas une commande.
+ALTER TABLE journal ADD COLUMN objet TEXT;
+UPDATE journal SET objet=(SELECT b.id FROM bennes b WHERE b.prestataire=journal.organisation AND (b.num=journal.detail OR (journal.quoi='Traceur posé' AND journal.detail LIKE b.num || ', %')))
+  WHERE commande IS NULL AND quoi IN ('Benne retirée','Benne contrôlée','Traceur posé','Traceur retiré','Nouvel emplacement accepté');
+CREATE INDEX journalParObjet ON journal(objet) WHERE objet IS NOT NULL;
+CREATE INDEX journalParCommande ON journal(commande) WHERE commande IS NOT NULL;
+-- Date où une commande s'est terminée, a été refusée ou annulée : elle passe ensuite aux archives.
+ALTER TABLE commandes ADD COLUMN closLe INTEGER;
+UPDATE commandes SET closLe=coalesce(peseLe, cree) WHERE statut IN ('terminee','refusee','annulee');
+CREATE INDEX commandesCloses ON commandes(closLe) WHERE closLe IS NOT NULL;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
@@ -205,6 +241,7 @@ export function ouvreBase(chemin, jusqua = MIGRATIONS.length) {
   if (chemin !== ':memory:') mkdirSync(dirname(chemin), { recursive: true });
   const db = new DatabaseSync(chemin);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;');
+  db.function('norme', { deterministic: true }, norme);
   const cache = new Map();
   const req = sql => cache.get(sql) ?? cache.set(sql, db.prepare(sql)).get(sql);
   const base = {
