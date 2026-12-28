@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ouvreBase } from './base.js';
+import { adresseDe } from './adresse.js';
 import { comptes as creeComptes } from './comptes.js';
 import { actions } from './actions.js';
 import { etat, calendrier } from './etat.js';
@@ -78,6 +79,9 @@ export function creeServeur(config) {
   const ouvre = jeton => ({ corps: {}, cookie: cookie(jeton, 30 * 86400) });
   const connecte = req => { const u = C.utilisateur(jetonDe(req)); if (!u) throw new Refus('Reconnecte-toi.', 401); return u; };
 
+  /** Un téléphone partagé garde les actions de chacun : celles d'une personne ne partent jamais sous le nom d'une autre. */
+  const memePersonne = (u, id) => { if (id != null && id !== u.id) throw new Refus('Un autre compte est ouvert sur cet appareil. Reconnecte-toi.', 401); return u; };
+
   const ROUTES = {
     'GET /api/etat': req => { const u = connecte(req); return { corps: { ...etat(db, u), historique: onglets(u) } }; },
     'GET /api/historique': (req, url) => ({ corps: H.liste(connecte(req), { type: url.searchParams.get('type'), q: url.searchParams.get('q') ?? '', n: Number(url.searchParams.get('n')) }) }),
@@ -101,7 +105,7 @@ export function creeServeur(config) {
     'POST /api/action': async req => {
       connecte(req);
       // Le compte est relu après l'envoi : il a pu être fermé pendant ce temps.
-      const o = await corps(req, ACTION_MAX), r = agit(connecte(req), o);
+      const o = await corps(req, ACTION_MAX), r = agit(memePersonne(connecte(req), o.utilisateur), o);
       situeAdresses(); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
     'GET /api/bascule': req => { const u = connecte(req); return { corps: B.montre(u) }; },
     // Appelée par le boîtier de la bascule, avec sa clé et sans compte
@@ -111,7 +115,7 @@ export function creeServeur(config) {
     'POST /api/position': async req => { connecte(req); const o = await corps(req); return { corps: T.camion(connecte(req), o) }; },
     'POST /api/document': async (req, url) => { const u = connecte(req); D.droit(u); return { corps: D.depose(u, url.searchParams, await octets(req, 10 * 1024 * 1024)) }; },
     'GET /api/document': (req, url) => ({ fichier: D.lit(connecte(req), url.searchParams.get('id')) }),
-    'POST /api/photo': async (req, url) => { const u = connecte(req); return { corps: P.depose(u, url.searchParams, await octets(req, 3 * 1024 * 1024)) }; },
+    'POST /api/photo': async (req, url) => { const u = memePersonne(connecte(req), url.searchParams.get('utilisateur')); return { corps: P.depose(u, url.searchParams, await octets(req, 3 * 1024 * 1024)) }; },
     'GET /api/photo': (req, url) => ({ fichier: P.lit(connecte(req), url.searchParams.get('id')) }),
     'GET /api/signature': (req, url) => ({ corps: G.lit(connecte(req), url.searchParams.get('commande'), url.searchParams.get('moment')) }),
     'POST /api/inscription': async (req, _, ip) => ouvre(await C.inscrit(await corps(req), ip)),
@@ -119,6 +123,7 @@ export function creeServeur(config) {
     'POST /api/lien': async (req, _, ip) => ({ corps: C.litLien(await corps(req), ip) }),
     'POST /api/lien/utiliser': async (req, _, ip) => ouvre(await C.utiliseLien(await corps(req), ip)),
     'POST /api/reprise': async req => { connecte(req); const o = await corps(req); return ouvre(await C.reprend(jetonDe(req), o)); },
+    'POST /api/mot-de-passe': async req => { connecte(req); const o = await corps(req); return ouvre(await C.changeMdp(jetonDe(req), o)); },
     'POST /api/deconnexion': req => { const u = C.utilisateur(jetonDe(req)); if (u) arrete(db, u.id, Date.now()); C.deconnecte(jetonDe(req) ?? ''); return { corps: {}, cookie: cookie('', 0) }; },
     // Ouvert à tous : c'est l'étiquette de la benne qui y mène.
     'POST /api/benne': async (req, _, ip) => ({ corps: S.recoit(await corps(req, 2048), ip) }),
@@ -137,8 +142,7 @@ export function creeServeur(config) {
       const route = Object.hasOwn(ROUTES, req.method + ' ' + url.pathname) && ROUTES[req.method + ' ' + url.pathname];
       if (!route) throw new Refus('Adresse inconnue.', 404);
       if (req.method === 'POST' && req.headers.origin && URL.parse(req.headers.origin)?.host !== req.headers.host) throw new Refus('Requête refusée.', 403);
-      const ip = (config.proxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress;
-      const r = await route(req, url, ip);
+      const r = await route(req, url, adresseDe(req, config));
       if (r.fichier) return rend(200, r.fichier.contenu, { 'content-type': r.fichier.mime, 'content-disposition': `${r.fichier.montre ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(r.fichier.nom)}`, 'cache-control': r.fichier.montre ? 'private, max-age=3600' : 'no-store', 'content-security-policy': "sandbox; default-src 'none'" });
       rend(200, JSON.stringify(r.corps), { 'content-type': TYPES_JSON, 'cache-control': 'no-store', ...(r.cookie !== undefined ? { 'set-cookie': r.cookie } : {}) });
     } catch (e) {
@@ -161,7 +165,7 @@ export function creeServeur(config) {
 }
 
 export const configEnv = (e = process.env) => ({
-  base: e.BASE || join(RACINE, 'donnees/uberwaste.db'), production: e.PRODUCTION === '1', proxy: e.PROXY === '1', codeInscription: e.CODE_INSCRIPTION || '',
+  base: e.BASE || join(RACINE, 'donnees/uberwaste.db'), production: e.PRODUCTION === '1', proxy: e.PROXY === '1', enteteIp: (e.IP_ENTETE || '').toLowerCase(), codeInscription: e.CODE_INSCRIPTION || '',
   geocodage: { url: e.GEOCODAGE === '0' ? '' : GEOCODEUR },
   registres: { actif: e.REGISTRES !== '0' },
   sms: { cle: e.BREVO_CLE || '', expediteur: e.SMS_EXPEDITEUR || NOM },

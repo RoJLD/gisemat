@@ -62,8 +62,12 @@ export function montre(c, v, { db, problemes, photos, signatures }, d, t) {
   return o;
 }
 
-/** Le client apprend qu'un confrère intervient, et son nom si le loueur l'a permis. */
-export const confrere = (db, c) => (c.confieA ? { confrere: reglagesDe(db, c.prestataire).nomConfrere ? db.un('SELECT nom FROM organisations WHERE id=?', c.confieA).nom : true } : {});
+/** Le client apprend qu'un confrère intervient, et son nom si le loueur l'a permis. Sinon, le site de vidage est masqué aussi : son nom dirait souvent qui est le confrère. */
+export const confrere = (db, c) => {
+  if (!c.confieA) return {};
+  if (!reglagesDe(db, c.prestataire).nomConfrere) return { confrere: true, exutoire: undefined, exutoireNom: undefined, ticket: undefined };
+  return { confrere: db.un('SELECT nom FROM organisations WHERE id=?', c.confieA).nom };
+};
 
 const signalee = (db, c) => { const s = signaleeDe(db, c); return s ? { signalee: s } : {}; };
 function vueChantier(db, u, d, t) {
