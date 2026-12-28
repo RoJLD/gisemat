@@ -377,6 +377,10 @@ CREATE TABLE tarifsLoueur (
 ALTER TABLE sorties ADD COLUMN lot TEXT REFERENCES lots(id);
 UPDATE sorties SET lot=(SELECT l.id FROM lots l WHERE l.objet='matiere' AND l.statut='conclu' AND l.dechet=sorties.dechet AND l.kgReel=sorties.kg AND l.concluLe=sorties.le
   AND CASE l.sens WHEN 'offre' THEN l.organisation ELSE l.preneur END=sorties.prestataire);
+`, `
+-- Fin de la relation entre un client et un loueur. La fiche et ses commandes restent. finPar : le rôle de celui qui l'a décidée, seul à pouvoir revenir dessus sans code.
+ALTER TABLE clients ADD COLUMN finLe INTEGER;
+ALTER TABLE clients ADD COLUMN finPar TEXT CHECK (finPar IN ('loueur','chantier'));
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

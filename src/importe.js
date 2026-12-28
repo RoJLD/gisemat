@@ -101,11 +101,13 @@ export function importe(db, u, { texte, location, essai }, reglages, t, note) {
   const parc = new Map(db.tous('SELECT * FROM bennes WHERE prestataire=?', org).map(b => [m.cleBenne(b.num), b]));
   const sorties = new Set(db.tous("SELECT benne FROM commandes WHERE benne IS NOT NULL AND statut IN ('posee','pleine','enlevee')").map(c => c.benne));
   const clients = new Map(db.tous('SELECT id, nom FROM clients WHERE prestataire=?', org).map(c => [c.nom.toLowerCase(), c.id]));
+  const finis = new Set(db.tous('SELECT nom FROM clients WHERE prestataire=? AND finLe IS NOT NULL', org).map(c => c.nom.toLowerCase()));
   const nouveaux = new Map(), bilan = { bennes: 0, connues: 0, posees: 0, clients: 0, sansDechet: 0, sansPrix: 0 };
   for (const l of lignes) {
     const nom = l.client.toLowerCase();
     // La première façon d'écrire le nom est gardée.
     if (nom && !clients.has(nom) && !nouveaux.has(nom)) nouveaux.set(nom, l.client);
+    if (finis.has(nom)) erreurs.push({ ligne: l.n, message: `La relation avec ${l.client} est terminée. Reprends-la d’abord dans sa fiche.` });
     if (!l.num) continue;
     const b = parc.get(m.cleBenne(l.num)), la = b && b.etat !== 'retiree';
     if (la && b.vol !== l.vol) erreurs.push({ ligne: l.n, message: `La benne ${b.num} est déjà dans ton parc, en ${b.vol} m³.` });

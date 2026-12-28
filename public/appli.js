@@ -12,7 +12,7 @@ import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
 import { deplace } from './repartir.js';
 import { lisFec, decode, nomFec } from './fec.js';
-import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
+import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, choisi, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
 // Après vues.js, dont ce module dépend
 import * as Signature from './signature.js';
 
@@ -52,9 +52,9 @@ const occupe = () => dlg.open || (/INPUT|SELECT|TEXTAREA/.test(document.activeEl
 async function planning() {
   const d = S.E?.moi;
   if (!d || !(d.client || d.droits.commandes || d.droits.camions >= 2)) return;
-  if (d.client && !offre(S)) return;
+  if (d.client && !choisi(S)) return;
   const k = cleK(S);
-  try { S.K[k] = await appel('GET', `/api/calendrier?vol=${S.F.vol}&sol=${S.F.sol}${d.client ? '&loueur=' + offre(S).id : ''}`); } catch { /* le bandeau sans réseau suffit */ }
+  try { S.K[k] = await appel('GET', `/api/calendrier?vol=${S.F.vol}&sol=${S.F.sol}${d.client ? '&loueur=' + choisi(S).id : ''}`); } catch { /* le bandeau sans réseau suffit */ }
 }
 /** Les pistes ne sont pas gardées sur le téléphone : elles se lisent avec du réseau. */
 async function chargePistes() {
@@ -238,6 +238,12 @@ const A = {
   identite: v => ouvre(dialogues.identite(S.E.identites.find(x => x.utilisateur === v))),
   async codeIdentite(v) { const r = await agit('codeIdentite', { id: v, contact: val('id-contact') }, 'Identité'); if (r) ouvre(dialogues.code(r.codeIdentite, 'Code à dicter à l’entreprise')); },
   refuserIdentite: v => agit('refuserIdentite', { id: v, motif: val('id-motif') }, 'Identité', 'Demande refusée.'),
+  finirLien: v => ouvre(dialogues.finirLien(S, v)),
+  async finirLienOui(v) {
+    const r = await agit('finirLien', S.E.moi.client ? { loueur: v } : { client: v }, 'Mettre fin à la relation', 'Relation terminée.');
+    if (r) { if (S.F.client) await chargeClient(); dessine(); scrollTo(0, 0); }
+  },
+  async reprendreLien(v) { if (await agit('reprendreLien', S.E.moi.client ? { loueur: v } : { client: v }, 'Reprendre la relation', 'Relation reprise.')) { if (S.F.client) await chargeClient(); dessine(); } },
   async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
   // Confrères

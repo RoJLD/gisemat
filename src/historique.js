@@ -127,7 +127,7 @@ const FICHES = {
   client(db, u, d, id) {
     if (!voitClients(u)) throw new Refus('Tu n’as pas le droit de voir cette fiche.', 403);
     if (!db.un('SELECT 1 FROM clients WHERE id=? AND prestataire=?', id, u.organisation)) throw introuvable('Ce client');
-    const quoi = ['Client renommé', 'Fiche client changée', ...(d.prix ? ['Prix négociés changés'] : [])];
+    const quoi = ['Client renommé', 'Fiche client changée', 'Relation terminée', 'Relation reprise', ...(d.prix ? ['Prix négociés changés'] : [])];
     return { type: 'client', id, changements: db.tous('SELECT quoi, detail, par, le FROM journal WHERE objet=? AND organisation=? ORDER BY le DESC, id DESC LIMIT 100', id, u.organisation).filter(j => quoi.includes(j.quoi)) };
   },
   commande(db, u, d, id, t) {

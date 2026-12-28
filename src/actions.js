@@ -188,6 +188,8 @@ export function actions(db, comptes, bascule, positions, identite) {
   const personne = (x, id) => {
     const p = db.un('SELECT u.*, o.gerant FROM utilisateurs u JOIN organisations o ON o.id=u.organisation WHERE u.id=? AND u.actif=1', String(id));
     if (!p || ![p.organisation, p.gerant].includes(x.u.organisation)) throw new Refus('Cette personne est introuvable.', 404);
+    // Après la fin de la relation, les accès du client ne servent plus qu'à relire son historique : le loueur n'y touche plus.
+    if (p.organisation !== x.u.organisation && db.un('SELECT finLe FROM clients WHERE prestataire=? AND organisation=?', x.u.organisation, p.organisation)?.finLe) throw new Refus('La relation avec ce client est terminée. Tu ne gères plus ses accès.', 403);
     return p;
   };
   const ticket = (x, id) => {
@@ -210,9 +212,18 @@ export function actions(db, comptes, bascule, positions, identite) {
     if (!c) throw new Refus('Choisis le client.');
     return c;
   };
+  /** Un client avec qui on travaille encore : il faut l'être pour une nouvelle commande, un prix négocié ou un accès. */
+  const clientActif = (x, id) => { const f = clientDe(x, id); if (f.finLe) throw new Refus(`La relation avec ${f.nom} est terminée. Reprends-la d’abord dans sa fiche.`, 409); return f; };
+  /** La fiche concernée par la fin d'une relation, vue par le loueur ou par le client. */
+  const lien = (x, d) => {
+    if (!client(x)) return clientDe(x, d.client);
+    const f = db.un('SELECT * FROM clients WHERE organisation=? AND prestataire=?', x.u.organisation, String(d.loueur));
+    if (!f) throw new Refus('Choisis le loueur.');
+    return f;
+  };
   /** La fiche du chantier chez le loueur choisi. Avec un seul loueur, il n'y a pas à choisir. */
   const chezLoueur = (x, loueur) => {
-    const L = db.tous('SELECT * FROM clients WHERE organisation=?', x.u.organisation);
+    const L = db.tous('SELECT * FROM clients WHERE organisation=? AND finLe IS NULL', x.u.organisation);
     if (!L.length) throw new Refus('Relie d’abord ton entreprise à un loueur.');
     const f = loueur ? L.find(c => c.prestataire === loueur) : L.length === 1 && L[0];
     if (!f) throw new Refus('Choisis le loueur.');
@@ -221,7 +232,8 @@ export function actions(db, comptes, bascule, positions, identite) {
   const gere = (x, organisation) => db.un('SELECT gerant FROM organisations WHERE id=?', organisation).gerant === x.u.organisation;
   const fermeAcces = id => { P.arrete(db, id, Date.now()); db.fait('DELETE FROM sessions WHERE utilisateur=?', id); db.fait('DELETE FROM liens WHERE utilisateur=?', id); db.fait('DELETE FROM verifications WHERE utilisateur=?', id); };
   const nomLibre = (x, nom) => {
-    if (db.tous('SELECT nom FROM clients WHERE prestataire=?', x.u.organisation).some(c => c.nom.toLowerCase() === nom.toLowerCase())) throw new Refus(`Tu as déjà un client ${nom}.`);
+    const deja = db.tous('SELECT nom, finLe FROM clients WHERE prestataire=?', x.u.organisation).find(c => c.nom.toLowerCase() === nom.toLowerCase());
+    if (deja) throw new Refus(`Tu as déjà un client ${nom}.${deja.finLe ? ' La relation est terminée : ouvre sa fiche pour la reprendre.' : ''}`);
   };
 
   const entreprise = (x, id) => {
@@ -241,7 +253,7 @@ export function actions(db, comptes, bascule, positions, identite) {
   const LISTE = {
     // ---- Commandes
     commander: [ou(client, interne('commandes', 2)), (x, d) => {
-      const fiche = client(x) ? chezLoueur(x, d.loueur) : clientDe(x, d.client);
+      const fiche = client(x) ? chezLoueur(x, d.loueur) : clientActif(x, d.client);
       const o = {
         prestataire: fiche.prestataire, client: fiche.id, source: client(x) ? 'Appli' : parmi(d.source, ['Téléphone', 'Waste Marketplace', 'Autre'], 'd’où vient la commande'),
         dechet: parmi(d.dechet, Object.keys(m.DECHETS), 'le déchet'), vol: parmi(d.vol, m.VOLUMES, 'la taille'),
@@ -305,6 +317,7 @@ export function actions(db, comptes, bascule, positions, identite) {
     }],
     demanderEnlevement: [ou(client, interne('commandes', 2)), (x, d) => {
       const c = vendue(x, d.id, 'posee'), o = { ...passage(d), sol: 'prive' };
+      if (d.remplacer && db.un('SELECT finLe FROM clients WHERE id=?', c.client).finLe) throw new Refus('La relation avec ce loueur est terminée : la benne peut être enlevée, mais pas remplacée.', 409);
       const p = planning(db, executant(c));
       possible(p, o, x.t);
       change(c, { statut: 'pleine', enlJour: o.jour, enlCreneau: o.creneau, enlPrio: o.prio ? 1 : 0, prixPrioEnl: o.prio ? grilleDe(db, c.client).prio : 0, location: m.locationDue(c, x.t), route: null });
@@ -698,6 +711,7 @@ export function actions(db, comptes, bascule, positions, identite) {
         if (quoi) { o.facturation = JSON.stringify(apres); note(x, null, 'Fiche client changée', quoi, f.id); }
       }
       if (objet(d.tarifs)) {
+        clientActif(x, f.id);
         const avant = JSON.parse(f.tarifs), apres = litTarifs(avant, d.tarifs, reglagesDe(db, x.u.organisation)), quoi = differences(avant, apres, 'prix de la grille');
         if (quoi) { o.tarifs = JSON.stringify(apres); note(x, null, 'Prix négociés changés', quoi, f.id); }
       }
@@ -707,7 +721,10 @@ export function actions(db, comptes, bascule, positions, identite) {
     // Le code vient du client : un loueur ne peut ni chercher ni deviner les clients des autres.
     relierClient: [interne('commandes', 3), (x, d) => {
       const organisation = comptes.utiliseCode(d.code, 'chantier'), { nom } = db.un('SELECT nom FROM organisations WHERE id=?', organisation);
-      if (db.un('SELECT 1 FROM clients WHERE prestataire=? AND organisation=?', x.u.organisation, organisation)) throw new Refus(`Tu es déjà relié à ${nom}.`);
+      const deja = db.un('SELECT * FROM clients WHERE prestataire=? AND organisation=?', x.u.organisation, organisation);
+      if (deja && (!deja.finLe || (d.client && d.client !== deja.id))) throw new Refus(deja.finLe ? `Tu as déjà une fiche pour ${nom} : ${deja.nom}. Choisis-la.` : `Tu es déjà relié à ${nom}.`);
+      // Le client donne un nouveau code : il veut retravailler avec ce loueur, qui retrouve la même fiche.
+      if (deja) { db.change('clients', deja.id, { finLe: null, finPar: null }); note(x, null, 'Relation reprise', deja.nom, deja.id); return { id: deja.id }; }
       if (!d.client) {
         nomLibre(x, nom);
         const id = randomUUID();
@@ -726,6 +743,25 @@ export function actions(db, comptes, bascule, positions, identite) {
       note(x, null, 'Client relié', f.nom);
       return { id: f.id };
     }],
+    /**
+     * Fin de la relation. Aucune nouvelle commande, et ce qui n'était pas accepté est annulé. Les bennes déjà acceptées ou posées vont jusqu'à la pesée.
+     * Chacun garde ses commandes, ses bons et son registre.
+     */
+    finirLien: [ou(x => tientClients(x.u), x => client(x) && x.droits.prix >= 1), (x, d) => {
+      const f = lien(x, d);
+      if (f.finLe) throw new Refus('Cette relation est déjà terminée.', 409);
+      const L = db.tous("SELECT * FROM commandes WHERE client=? AND statut IN ('attente','proposee')", f.id);
+      for (const c of L) { change(c, { statut: 'annulee' }); note(x, c, 'Commande annulée', 'Fin de la relation'); }
+      db.change('clients', f.id, { finLe: x.t, finPar: x.u.role }); note(x, null, 'Relation terminée', f.nom, f.id);
+      return { annulees: L.length, enCours: db.un("SELECT count(*) AS n FROM commandes WHERE client=? AND statut IN ('acceptee','posee','pleine','enlevee')", f.id).n };
+    }],
+    // Celui qui a mis fin peut revenir dessus. L'autre a besoin de son accord : le client redonne un code.
+    reprendreLien: [ou(x => tientClients(x.u), x => client(x) && x.droits.prix >= 1), (x, d) => {
+      const f = lien(x, d);
+      if (!f.finLe) throw new Refus('Vous travaillez déjà ensemble.', 409);
+      if (f.finPar !== x.u.role) throw new Refus(client(x) ? 'C’est le loueur qui a mis fin à la relation. Donne-lui un code pour la reprendre.' : 'C’est le client qui a mis fin à la relation. Demande-lui un code pour la reprendre.', 403);
+      db.change('clients', f.id, { finLe: null, finPar: null }); note(x, null, 'Relation reprise', f.nom, f.id);
+    }],
     creerCode: [x => client(x) && x.droits.prix >= 1, x => {
       // Avec un deuxième loueur, le premier ne doit plus avoir d'accès qui montrerait les prix de l'autre : voir comptes.reprend.
       if (x.u.gerant) throw new Refus('Reprends d’abord la gestion de tes accès.', 409);
@@ -741,7 +777,7 @@ export function actions(db, comptes, bascule, positions, identite) {
     codeIdentite: [plateforme, (x, d) => { const r = identite.code(d.id, d.contact, x.t); x.cible = r.organisation; note(x, null, 'Code d’identité donné', `${r.siren}, ${r.contact}`); return { codeIdentite: r.code }; }],
     refuserIdentite: [plateforme, (x, d) => { const r = identite.refuse(d.id, d.motif); x.cible = r.organisation; note(x, null, 'Identité refusée', r.motif); }],
     inviter: [gereAcces, (x, d) => {
-      const email = courriel(d.email), nom = texte(d.nom, 'le nom', 100), f = x.u.role === 'loueur' && d.client ? clientDe(x, d.client) : null;
+      const email = courriel(d.email), nom = texte(d.nom, 'le nom', 100), f = x.u.role === 'loueur' && d.client ? clientActif(x, d.client) : null;
       if (f && !gere(x, f.organisation)) throw new Refus('Ce client gère lui-même ses accès.');
       const organisation = f?.organisation ?? x.u.organisation, role = f ? 'chantier' : x.u.role, p = profils(d.profils, role);
       const deja = db.un('SELECT * FROM utilisateurs WHERE email=?', email);
