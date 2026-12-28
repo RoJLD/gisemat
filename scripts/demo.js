@@ -121,11 +121,13 @@ await comptes.inscrit({ code: CODE, role: 'recyclerie', entreprise: 'Recyclerie 
 
 // Des chantiers inventés en Auvergne-Rhône-Alpes. CHANTIERS=chemin/chantiers.json charge la vraie liste à la place.
 const il_y_a = n => jourDe(Date.now() - n * J), permis = (kind, owner, postcode, town, granted, begun = null, size = null) => ({ kind, owner, postcode, town, granted, begun, size, address: 'RUE FICTIVE' });
+const marche = (kind, owner, postcode, title, notified, months) => ({ source_family: 'waste.contract', kind, owner, name: owner, postcode, title, notified, months });
 chargeChantiers(db, process.env.CHANTIERS ? JSON.parse(readFileSync(process.env.CHANTIERS, 'utf8')).records : [
   permis('demolition', 'PROMOTEUR EXEMPLE (FICTIF)', '69200', 'VENISSIEUX', il_y_a(40)), permis('housing', 'PROMOTEUR EXEMPLE (FICTIF)', '69100', 'VILLEURBANNE', il_y_a(220), il_y_a(30), 64),
   permis('premises', 'LOGISTIQUE MODELE (FICTIF)', '69800', 'SAINT-PRIEST', il_y_a(150), null, 7200), permis('demolition', 'FONCIERE TEST (FICTIF)', '38200', 'VIENNE', il_y_a(120)),
   permis('housing', 'HABITAT ESSAI (FICTIF)', '69700', 'GIVORS', il_y_a(200), null, 18), permis('premises', 'ATELIERS DEMO (FICTIF)', '42000', 'SAINT-ETIENNE', il_y_a(60), null, 1500),
   permis('demolition', 'USINE MODELE (FICTIF)', '38000', 'GRENOBLE', il_y_a(20)), permis('housing', 'RESIDENCE EXEMPLE (FICTIF)', '63000', 'CLERMONT-FERRAND', il_y_a(90), null, 40),
+  marche('demolition', 'DEMOLITION EXEMPLE (FICTIF)', '69200', 'Démolition de l’ancien gymnase, Vénissieux (fictif)', il_y_a(25), 4), marche('shell', 'MACONNERIE ESSAI (FICTIF)', '69800', 'Extension de l’école de Saint-Priest (fictif), lot 2 : gros œuvre', il_y_a(110), 12),
 ].map((x, i, L) => ({ ...x, entity_id: 'demo:' + i, siren: String(L.findIndex(y => y.owner === x.owner) + 1).padStart(9, '0') })));
 
 // Une exploitation inventée, à étudier dans « Acheter ». Avec du réseau, un vrai SIREN marche aussi.

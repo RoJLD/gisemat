@@ -412,6 +412,18 @@ CREATE TABLE casquettes (
 ) STRICT;
 -- Le rôle choisi sur cet appareil. Vide : le premier.
 ALTER TABLE sessions ADD COLUMN role TEXT;
+`, `
+-- Les marchés publics attribués, à côté des permis. objet et mois ne servent qu'à eux. Qui suivait tous les permis voit aussi les marchés.
+CREATE TABLE chantiers2 (
+  ref TEXT PRIMARY KEY, type TEXT NOT NULL CHECK (type IN ('demolition','locaux','logements','marcheDemolition','marcheGrosOeuvre')), siren TEXT NOT NULL, nom TEXT NOT NULL,
+  adresse TEXT NOT NULL, cp TEXT NOT NULL, ville TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
+  accorde TEXT NOT NULL, commence TEXT, taille REAL, maj INTEGER NOT NULL, objet TEXT, mois INTEGER
+) STRICT;
+INSERT INTO chantiers2 SELECT *, NULL, NULL FROM chantiers;
+DROP TABLE chantiers;
+ALTER TABLE chantiers2 RENAME TO chantiers;
+CREATE INDEX chantiersParLieu ON chantiers(lat, lon);
+UPDATE zones SET types='["demolition","locaux","logements","marcheDemolition","marcheGrosOeuvre"]' WHERE types='["demolition","locaux","logements"]';
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
