@@ -345,6 +345,12 @@ CREATE INDEX lotsParPreneur ON lots(preneur) WHERE preneur IS NOT NULL;
 `, `
 -- Une photo par annonce, réduite sur l'appareil.
 CREATE TABLE photosLots (lot TEXT PRIMARY KEY REFERENCES lots(id), contenu BLOB NOT NULL, le INTEGER NOT NULL) STRICT;
+`, `
+-- Le tarif propre à un loueur, à partir d'un mois. general : la grille de la plateforme. convenu : prix, en euros HT par mois, sans compter camions ni bennes.
+CREATE TABLE tarifsLoueur (
+  loueur TEXT NOT NULL REFERENCES organisations(id), depuis TEXT NOT NULL, par TEXT NOT NULL CHECK (par IN ('general','camion','benne','convenu')), prix INTEGER,
+  PRIMARY KEY (loueur, depuis), CHECK ((par='convenu') = (prix IS NOT NULL))
+) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

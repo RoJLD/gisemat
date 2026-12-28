@@ -557,6 +557,8 @@ export function actions(db, comptes, bascule, positions, identite) {
     // ---- Facturation : des brouillons, rien n'est émis
     fixerAbonnement: [plateforme, (x, d) => F.fixeAbonnement(db, d)],
     choisirGrille: [plateforme, (x, d) => F.choisitGrille(db, d.par, x.t)],
+    choisirTarif: [plateforme, (x, d) => { const p = entreprise(x, d.id); F.choisitTarif(db, p.id, d.par, x.t); note(x, null, 'Grille d’abonnement changée', { general: 'grille générale', camion: 'par camion', benne: 'par benne' }[d.par]); }],
+    convenirPrix: [plateforme, (x, d) => { const p = entreprise(x, d.id); F.convientPrix(db, p.id, d.prix, d.depuis, x.t); note(x, null, 'Prix d’abonnement convenu', `${d.prix} € HT par mois, dès ${d.depuis}`); }],
     abonner: [plateforme, (x, d) => { const p = entreprise(x, d.id); F.abonne(db, p.id, d.depuis, x.t); note(x, null, 'Abonnement démarré', d.depuis); }],
     arreterAbonnement: [plateforme, (x, d) => { const p = entreprise(x, d.id); F.arreteAbonnement(db, p.id, x.t); note(x, null, 'Abonnement arrêté'); }],
     preparerMois: [plateforme, (x, d) => F.prepareMois(db, d.mois, x.u.nom, x.t)],
