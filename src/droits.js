@@ -18,8 +18,8 @@ export const PROFILS_CLIENT = {
 };
 
 export const PROFILS_RECYCLERIE = {
-  responsable: { nom: 'Responsable', droits: { equipe: 3 } },
-  acheteur: { nom: 'Acheteur', droits: {} },
+  responsable: { nom: 'Responsable', droits: { equipe: 3, matiere: 3 } },
+  acheteur: { nom: 'Acheteur', droits: { matiere: 2 } },
 };
 
 /** Ce qu'une organisation peut être, ses profils, et celui de la personne qui l'inscrit. */

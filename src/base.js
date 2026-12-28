@@ -319,6 +319,7 @@ ALTER TABLE clients ADD COLUMN tarifs TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE commandes ADD COLUMN chauffeur TEXT REFERENCES utilisateurs(id);
 ALTER TABLE commandes ADD COLUMN rang INTEGER;
 `, `
+-- Étape vide, gardée pour ne pas décaler les suivantes.
 `, `
 -- Au-delà de tonnes, le confrère reçoit prixSup par tonne. tonnes NULL : prix ferme. surpoids : ce que la pesée ajoute, HT.
 ALTER TABLE besoins ADD COLUMN tonnes REAL;
@@ -326,6 +327,24 @@ ALTER TABLE besoins ADD COLUMN prixSup INTEGER;
 ALTER TABLE besoins ADD COLUMN surpoids INTEGER NOT NULL DEFAULT 0;
 -- Un échange se fait au même passage : la benne vide est proposée au seul confrère qui reprend la pleine.
 ALTER TABLE besoins ADD COLUMN pour TEXT REFERENCES organisations(id);
+`, `
+-- Place de marché. sens 'offre' : l'auteur remet l'objet. sens 'recherche' : il le reçoit. prix : ce que paie celui qui reçoit, en euros HT, pour tout le lot.
+-- Un prix négatif veut dire que celui qui remet paie. details : ce qui décrit une benne ou un camion, en JSON.
+CREATE TABLE lots (
+  id TEXT PRIMARY KEY, organisation TEXT NOT NULL REFERENCES organisations(id), auteur TEXT NOT NULL REFERENCES utilisateurs(id),
+  sens TEXT NOT NULL CHECK (sens IN ('offre','recherche')), objet TEXT NOT NULL CHECK (objet IN ('matiere','benne','camion')),
+  dechet TEXT, kg INTEGER, regime TEXT CHECK (regime IN ('inconnu','dechet','produit')), details TEXT NOT NULL DEFAULT '{}',
+  ville TEXT NOT NULL, note TEXT NOT NULL, tel TEXT NOT NULL, prix INTEGER NOT NULL, portee TEXT NOT NULL CHECK (portee IN ('tous','confreres')),
+  statut TEXT NOT NULL DEFAULT 'ouvert' CHECK (statut IN ('ouvert','reserve','conclu','retire')), motif TEXT,
+  preneur TEXT REFERENCES organisations(id), preneurPar TEXT REFERENCES utilisateurs(id), preneurTel TEXT, reserveLe INTEGER, concluLe INTEGER, kgReel INTEGER, cree INTEGER NOT NULL,
+  CHECK ((objet='matiere') = (dechet IS NOT NULL AND kg IS NOT NULL)), CHECK ((statut IN ('reserve','conclu')) = (preneur IS NOT NULL)), CHECK (preneur IS NULL OR preneur<>organisation)
+) STRICT;
+CREATE INDEX lotsOuverts ON lots(cree) WHERE statut='ouvert';
+CREATE INDEX lotsParOrganisation ON lots(organisation);
+CREATE INDEX lotsParPreneur ON lots(preneur) WHERE preneur IS NOT NULL;
+`, `
+-- Une photo par annonce, réduite sur l'appareil.
+CREATE TABLE photosLots (lot TEXT PRIMARY KEY REFERENCES lots(id), contenu BLOB NOT NULL, le INTEGER NOT NULL) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

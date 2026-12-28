@@ -2,6 +2,7 @@ import { droitsDe, ROLES } from './droits.js';
 import { chauffeursDe, grilleDe, planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
+import { resumeMarche } from './marche.js';
 import { identites } from './identite.js';
 import { SIGNATURES } from './signatures.js';
 import { lieu } from './lieux.js';
@@ -24,6 +25,8 @@ export function etat(db, u, t = Date.now()) {
     sujets: m.SUJETS, tickets: tickets(db, u), commandes: [],
   };
   if (d.equipe) { r.equipe = equipe(db, u); r.profils = ROLES[u.role].profils; }
+  const place = resumeMarche(db, u, d);
+  if (place) r.marche = place;
   if (u.role === 'chantier') return Object.assign(r, vueChantier(db, u, d, t), { gereParLoueur: !!u.gerant, ...(d.prix ? { identite: identites(db).etat(u, t) } : {}) });
   if (u.role === 'loueur') return Object.assign(r, vueLoueur(db, u, d, t));
   return r;
@@ -161,7 +164,7 @@ function etatPlateforme(db, u, t) {
     moi: { id: u.id, nom: u.nom, plateforme: true, client: false, droits: droitsDe(u), entreprise: 'Plateforme' }, commandes: [], dechets: m.DECHETS, jour: m.jourDe(t),
     typesDocuments: m.DOCUMENTS, prestataires, identites: identites(db).liste(t), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
     journal: db.tous(`SELECT j.quoi, j.detail, j.par, j.recu, p.nom FROM journal j JOIN organisations p ON p.id=j.organisation
-      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté','Code d’identité donné','Identité vérifiée','Identité refusée','Abonnement démarré','Abonnement arrêté') ORDER BY j.id DESC LIMIT 100`),
+      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté','Code d’identité donné','Identité vérifiée','Identité refusée','Abonnement démarré','Abonnement arrêté','Annonce retirée par la plateforme') ORDER BY j.id DESC LIMIT 100`),
   };
 }
 
