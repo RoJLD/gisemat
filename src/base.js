@@ -365,6 +365,18 @@ ALTER TABLE sorties ADD COLUMN camion TEXT REFERENCES camions(id);
 `, `
 -- Ce que le registre des déchets dit du loueur, en JSON : raison, siret, adresse, recepisse, traitement au dépôt.
 ALTER TABLE organisations ADD COLUMN registre TEXT NOT NULL DEFAULT '{}';
+`, `
+-- Le code secret de l'étiquette collée sur la benne : lui seul permet de la signaler pleine sans compte. commande vide : la benne n'était sur aucun chantier.
+ALTER TABLE bennes ADD COLUMN jeton TEXT;
+UPDATE bennes SET jeton=lower(hex(randomblob(12)));
+CREATE UNIQUE INDEX bennesParJeton ON bennes(jeton);
+CREATE TRIGGER bennesJeton AFTER INSERT ON bennes WHEN NEW.jeton IS NULL BEGIN UPDATE bennes SET jeton=lower(hex(randomblob(12))) WHERE id=NEW.id; END;
+CREATE TABLE signalements (
+  id INTEGER PRIMARY KEY, benne TEXT NOT NULL REFERENCES bennes(id), commande TEXT REFERENCES commandes(id), nom TEXT NOT NULL, note TEXT NOT NULL, le INTEGER NOT NULL,
+  etat TEXT NOT NULL DEFAULT 'ouvert' CHECK (etat IN ('ouvert','vu','ecarte')), par TEXT, faitLe INTEGER
+) STRICT;
+CREATE INDEX signalementsParBenne ON signalements(benne, le);
+CREATE INDEX signalementsParCommande ON signalements(commande) WHERE etat='ouvert';
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

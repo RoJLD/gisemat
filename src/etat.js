@@ -5,6 +5,7 @@ import { vueDe, executant, COMMANDE } from './visible.js';
 import { resumeMarche } from './marche.js';
 import { identites } from './identite.js';
 import { exutoiresDe, TRAITEMENTS } from './exutoires.js';
+import { signaleeDe, signaleesAilleurs } from './signalements.js';
 import { typesDe } from './registre.js';
 import { SIGNATURES } from './signatures.js';
 import { lieu } from './lieux.js';
@@ -64,6 +65,7 @@ export function montre(c, v, { db, problemes, photos, signatures }, d, t) {
 /** Le client apprend qu'un confrère intervient, et son nom si le loueur l'a permis. */
 export const confrere = (db, c) => (c.confieA ? { confrere: reglagesDe(db, c.prestataire).nomConfrere ? db.un('SELECT nom FROM organisations WHERE id=?', c.confieA).nom : true } : {});
 
+const signalee = (db, c) => { const s = signaleeDe(db, c); return s ? { signalee: s } : {}; };
 function vueChantier(db, u, d, t) {
   const { commandes, details } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation, t);
   const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu, k.id AS fiche, k.tarifs FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, fiche, tarifs, ...o }) => {
@@ -71,7 +73,7 @@ function vueChantier(db, u, d, t) {
     return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g, negocie: tarifs !== '{}' } : {}) };
   });
   // Le chantier connaît son loueur, pas le numéro de sa fiche chez lui.
-  const L = commandes.flatMap(c => { const v = vueDe(u, c, d); if (!v) return []; const { client, ...o } = montre(c, v, details, d, t); return [{ ...o, loueur: c.prestataire, ...confrere(db, c) }]; });
+  const L = commandes.flatMap(c => { const v = vueDe(u, c, d); if (!v) return []; const { client, ...o } = montre(c, v, details, d, t); return [{ ...o, loueur: c.prestataire, ...confrere(db, c), ...signalee(db, c) }]; });
   return { loueurs, ...(loueurs.length && loueurs.every(l => l.suspendu) ? { suspendu: true } : {}), commandes: L };
 }
 
@@ -94,7 +96,7 @@ function vueLoueur(db, u, d, t) {
     const bouge = (d.commandes || d.parc) && executant(c) === org && ouEst(db, c).bouge;
     // Une benne se libère pour cette commande en file, mais c'est au loueur de l'accepter.
     const place = d.commandes && !recue && m.enFile(c, m.jourDe(t)) ? m.placeEnFile(p, c, t) : null;
-    if (!recue) return [{ ...montre(c, v, details, d, t), ...passage, ...(place ? { place } : {}), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix, tonnes: b.tonnes, prixSup: b.prixSup, surpoids: b.surpoids } : {}) } } : {}) }];
+    if (!recue) return [{ ...montre(c, v, details, d, t), ...(d.commandes ? signalee(db, c) : {}), ...passage, ...(place ? { place } : {}), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix, tonnes: b.tonnes, prixSup: b.prixSup, surpoids: b.surpoids } : {}) } } : {}) }];
     // Le confrère reçoit de quoi faire le travail, jamais le nom du client ni ce qu'il paie.
     const { client, ...o } = montre(c, v, details, { ...d, prix: 0 }, t);
     return [{ ...o, ...passage, ...(bouge ? { bouge } : {}), recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, surpoidsConfrere: b.surpoids, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
@@ -103,7 +105,7 @@ function vueLoueur(db, u, d, t) {
   const occupees = new Map(p.commandes.filter(m.occupe).map(c => [c.benne, c.statut]));
   // Le chauffeur a besoin des numéros pour vérifier un scan sans réseau.
   const { suspendu, depot } = db.un('SELECT suspendu, depot FROM organisations WHERE id=?', org), enRoute = p.commandes.filter(c => c.statut === 'acceptee' && c.route);
-  if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre'), ...(d.parc || d.commandes ? suitBenne(db, b, !occupees.has(b.id), depot, enRoute, t) : {}) }));
+  if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre'), ...(d.parc ? { jeton: b.jeton } : {}), ...(d.parc || d.commandes ? suitBenne(db, b, !occupees.has(b.id), depot, enRoute, t) : {}) }));
   if (voitCamions(d)) r.camions = camions(db, org, t);
   if (d.camions >= 2) { r.flotte = db.tous("SELECT id, nom FROM camions WHERE loueur=? AND etat='ok' ORDER BY nom COLLATE NOCASE", org); r.monCamion = camionDe(db, u.id, t) ?? null; }
   if (d.camions >= 3 || d.commandes) r.chauffeurs = chauffeursDe(db, org);
@@ -128,6 +130,7 @@ function vueLoueur(db, u, d, t) {
       JOIN confreres k ON k.loueur=c.prestataire AND k.confrere=?1 JOIN organisations o ON o.id=c.prestataire WHERE b.statut='ouvert' AND (b.pour IS NULL OR b.pour=?1) AND coalesce(c.fileMax, c.jour)>=?2 ORDER BY c.jour, c.creneau`, org, m.jourDe(t))
       .map(({ prix, taux, tonnes, prixSup, ...b }) => ({ ...b, ...(d.prix ? { prix, taux, tonnes, prixSup, commission: m.commission(prix, taux) } : {}) }));
   }
+  if (d.commandes) r.signalees = signaleesAilleurs(db, org, t);
   if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', org);
   if (d.camions >= 2 || d.bascule >= 2 || d.matiere >= 2) r.exutoires = exutoiresDe(db, org);
   if (d.bascule >= 3) r.traitements = TRAITEMENTS;

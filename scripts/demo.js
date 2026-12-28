@@ -178,4 +178,6 @@ lot(patron2, { sens: 'recherche', objet: 'benne', vol: 15, nombre: 3, ville: '13
 const reserve = lot(patron, { dechet: 'gravats', kg: 20000, ville: '69200 Vénissieux', prix: 120 });
 lot(patron, { dechet: 'bois', kg: 4000, ville: '69200 Vénissieux', prix: 0 });
 fais(recyclerie, 'reserverLot', { id: reserve, tel: '04 00 00 00 11' });
+// Un passant a scanné l'étiquette de B-201, posée chez BTP Exemple.
+{ const x = db.un("SELECT c.id, b.id AS benne FROM commandes c JOIN bennes b ON b.id=c.benne WHERE b.num='B-201' AND c.statut='posee'"); if (x) db.ajoute('signalements', { benne: x.benne, commande: x.id, nom: 'Gardien (fictif)', note: 'Pleine à ras bord', le: Date.now() - 2 * 36e5 }); }
 serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'siege2', 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));

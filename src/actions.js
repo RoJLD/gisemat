@@ -15,6 +15,7 @@ import { importe } from './importe.js';
 import { tientClients, litFacturation, litTarifs, differences } from './clients.js';
 import { litIdentite, identiteDe } from './registre.js';
 import { litExutoire, traitementDe, changementsExutoire } from './exutoires.js';
+import { ferme } from './signalements.js';
 import { trace, jourDePose } from './corrections.js';
 import * as m from './metier.js';
 
@@ -308,7 +309,7 @@ export function actions(db, comptes, bascule, positions, identite) {
       const p = planning(db, executant(c));
       possible(p, o, x.t);
       change(c, { statut: 'pleine', enlJour: o.jour, enlCreneau: o.creneau, enlPrio: o.prio ? 1 : 0, prixPrioEnl: o.prio ? grilleDe(db, c.client).prio : 0, location: m.locationDue(c, x.t), route: null });
-      note(x, c, 'Enlèvement demandé', o.jour);
+      note(x, c, 'Enlèvement demandé', o.jour); ferme(db, c.id, 'vu', x);
       if (!d.remplacer) return;
       // La priorité est déjà payée sur l'enlèvement : c'est le même arrêt.
       const n = cree(x, { prestataire: c.prestataire, client: c.client, source: client(x) ? 'Appli' : 'Autre', dechet: c.dechet, vol: c.vol, adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel, sol: c.sol, jour: o.jour, creneau: o.creneau, prio: false, echangeDe: c.id }, planning(db, c.prestataire), !!c.confieA);
@@ -389,7 +390,7 @@ export function actions(db, comptes, bascule, positions, identite) {
     annulerPose: [ou(interne('commandes', 2), interne('camions', 3)), (x, d) => {
       const c = terrain(x, d.id, 'posee'), { num } = db.un('SELECT num FROM bennes WHERE id=?', c.benne);
       trace(db, x, c, { pose: [JSON.stringify({ num, le: c.poseLe, receptionne: c.receptionne ?? '' }), ''] });
-      P.detache(db, c); db.fait("DELETE FROM passages WHERE commande=? AND type='pose'", c.id);
+      ferme(db, c.id, 'ecarte', x); P.detache(db, c); db.fait("DELETE FROM passages WHERE commande=? AND type='pose'", c.id);
       note(x, c, 'Pose annulée', num); note(x, null, 'Pose annulée', c.ref, c.benne);
       change(c, { statut: 'acceptee', benne: null, poseLe: null, posePar: null, receptionne: null, route: null });
       previens(x, c, 'la pose annoncée était une erreur. Ta benne reste prévue.');
@@ -498,6 +499,11 @@ export function actions(db, comptes, bascule, positions, identite) {
       const c = terrain(x, d.id, 'acceptee', 'posee', 'pleine');
       db.ajoute('problemes', { commande: c.id, type: parmi(d.type, m.PROBLEMES, 'le problème'), note: libre(d.note), par: x.u.nom, le: x.le });
       change(c, { route: null }); note(x, c, 'Problème signalé', d.type);
+    }],
+    /** La benne signalée par un passant n'est pas pleine. Sans commande, le signalement vient d'une benne au dépôt. */
+    ecarterSignalement: [ou(client, interne('commandes', 2)), (x, d) => {
+      if (d.id) { const c = vendue(x, d.id, 'posee'); if (!ferme(db, c.id, 'ecarte', x)) throw new Refus('Ce signalement est déjà réglé.', 409); note(x, c, 'Signalement écarté'); return; }
+      if (client(x) || !db.fait("UPDATE signalements SET etat='ecarte', par=?, faitLe=? WHERE id=? AND etat='ouvert' AND commande IS NULL AND benne IN (SELECT id FROM bennes WHERE prestataire=?)", x.u.nom, x.t, Number(d.signalement), x.u.organisation).changes) throw new Refus('Ce signalement est déjà réglé.', 409);
     }],
     reglerProblemes: [interne('commandes', 2), (x, d) => {
       const c = commande(x, d.id);
