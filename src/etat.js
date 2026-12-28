@@ -1,5 +1,5 @@
 import { droitsDe, ROLES } from './droits.js';
-import { chauffeursDe, planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
+import { chauffeursDe, grilleDe, planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
 import { identites } from './identite.js';
@@ -8,9 +8,9 @@ import { lieu } from './lieux.js';
 import { ouEst, suitBenne, camions, voitCamions, suiviDe, camionDe } from './positions.js';
 import * as m from './metier.js';
 
-const PRIX = ['prix', 'locJour', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
+const PRIX = ['prix', 'locJour', 'tonnesIncluses', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
 const BASE = ['id', 'ref', 'statut', 'dechet', 'vol', 'adresse', 'cree'];
-const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'prio', 'echangeDe', 'joursInclus', 'tonnesIncluses', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
+const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'fileMax', 'prio', 'echangeDe', 'joursInclus', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
 const PESEE = ['plein', 'vide', 'pleinPar', 'videPar', 'net', 'constate', 'peseLe'];
 const garde = (c, ...listes) => Object.fromEntries(listes.flat().map(k => [k, c[k]]));
 
@@ -56,9 +56,9 @@ export function montre(c, v, { db, problemes, photos, signatures }, d, t) {
 
 function vueChantier(db, u, d, t) {
   const { commandes, details } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation, t);
-  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, ...o }) => {
-    const g = reglagesDe(db, o.id);
-    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g } : {}) };
+  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu, k.id AS fiche, k.tarifs FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, fiche, tarifs, ...o }) => {
+    const g = grilleDe(db, fiche);
+    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g, negocie: tarifs !== '{}' } : {}) };
   });
   // Le chantier connaît son loueur, pas le numéro de sa fiche chez lui.
   const L = commandes.flatMap(c => { const v = vueDe(u, c, d); if (!v) return []; const { client, ...o } = montre(c, v, details, d, t); return [{ ...o, loueur: c.prestataire }]; });
@@ -82,7 +82,9 @@ function vueLoueur(db, u, d, t) {
     if (conduit && aFaire && chauffeur && chauffeur !== u.id) return [];
     const passage = aFaire && voitArrets && (chauffeur || rang) ? { chauffeur, rang } : {};
     const bouge = (d.commandes || d.parc) && executant(c) === org && ouEst(db, c).bouge;
-    if (!recue) return [{ ...montre(c, v, details, d, t), ...passage, ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
+    // Une benne se libère pour cette commande en file, mais c'est au loueur de l'accepter.
+    const place = d.commandes && !recue && m.enFile(c, m.jourDe(t)) ? m.placeEnFile(p, c, t) : null;
+    if (!recue) return [{ ...montre(c, v, details, d, t), ...passage, ...(place ? { place } : {}), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
     // Le confrère reçoit de quoi faire le travail, jamais le nom du client ni ce qu'il paie.
     const { client, ...o } = montre(c, v, details, { ...d, prix: 0 }, t);
     return [{ ...o, ...passage, ...(bouge ? { bouge } : {}), recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
@@ -105,13 +107,14 @@ function vueLoueur(db, u, d, t) {
     r.arretsFaits = enleves.size + T.filter(c => le(c, 'pose', c.poseLe) && !enleves.has(c.echangeDe)).length;
   }
   // gere : ce loueur gère encore les accès de ce client.
-  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org);
+  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, k.facturation, k.tarifs, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org)
+    .map(({ facturation, tarifs, ...k }) => ({ ...k, ...(d.commandes || d.finances ? { facturation: JSON.parse(facturation) } : {}), ...(d.prix ? { tarifs: JSON.parse(tarifs) } : {}) }));
   if (d.commandes) r.sms = db.tous('SELECT s.id, s.texte, s.vers, s.statut, s.cree, c.ref FROM sms s JOIN commandes c ON c.id=s.commande WHERE s.prestataire=? ORDER BY s.id DESC LIMIT 50', org);
   if (d.commandes) {
     r.confreres = db.tous('SELECT o.id, o.nom FROM confreres k JOIN organisations o ON o.id=k.confrere WHERE k.loueur=? ORDER BY o.nom COLLATE NOCASE', org);
     // Avant d'accepter : ni nom, ni adresse, ni téléphone, ni référence de la commande.
-    r.besoins = db.tous(`SELECT b.id, o.nom AS de, b.zone, c.jour, c.creneau, c.vol, c.dechet, c.sol, c.prio, b.prix, b.taux FROM besoins b JOIN commandes c ON c.id=b.commande
-      JOIN confreres k ON k.loueur=c.prestataire AND k.confrere=? JOIN organisations o ON o.id=c.prestataire WHERE b.statut='ouvert' AND c.jour>=? ORDER BY c.jour, c.creneau`, org, m.jourDe(t))
+    r.besoins = db.tous(`SELECT b.id, o.nom AS de, b.zone, c.jour, c.creneau, c.fileMax, c.vol, c.dechet, c.sol, c.prio, b.prix, b.taux FROM besoins b JOIN commandes c ON c.id=b.commande
+      JOIN confreres k ON k.loueur=c.prestataire AND k.confrere=? JOIN organisations o ON o.id=c.prestataire WHERE b.statut='ouvert' AND coalesce(c.fileMax, c.jour)>=? ORDER BY c.jour, c.creneau`, org, m.jourDe(t))
       .map(({ prix, taux, ...b }) => ({ ...b, ...(d.prix ? { prix, taux, commission: m.commission(prix, taux) } : {}) }));
   }
   if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', org);
@@ -130,7 +133,6 @@ function dossier(db, prestataire, t) {
     return [k, { dernier: D[0] ?? null, jusque: valable?.expire ?? null }];
   }));
 }
-export const taux = db => Number(db.un("SELECT valeur FROM plateforme WHERE cle='commission'")?.valeur ?? 8);
 
 /** Les demandes de la personne, ou toutes pour la plateforme. */
 function tickets(db, u) {
@@ -153,9 +155,9 @@ function etatPlateforme(db, u, t) {
   const confreres30 = { n: faites.length, prix: faites.reduce((n, b) => n + b.prix, 0), commission: Math.round(faites.reduce((n, b) => n + (m.commission(b.prix, b.taux) ?? 0), 0) * 100) / 100 };
   return {
     moi: { id: u.id, nom: u.nom, plateforme: true, client: false, droits: droitsDe(u), entreprise: 'Plateforme' }, commandes: [], dechets: m.DECHETS, jour: m.jourDe(t),
-    typesDocuments: m.DOCUMENTS, prestataires, identites: identites(db).liste(t), commission: taux(db), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
+    typesDocuments: m.DOCUMENTS, prestataires, identites: identites(db).liste(t), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
     journal: db.tous(`SELECT j.quoi, j.detail, j.par, j.recu, p.nom FROM journal j JOIN organisations p ON p.id=j.organisation
-      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté','Code d’identité donné','Identité vérifiée','Identité refusée') ORDER BY j.id DESC LIMIT 100`),
+      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté','Code d’identité donné','Identité vérifiée','Identité refusée','Abonnement démarré','Abonnement arrêté') ORDER BY j.id DESC LIMIT 100`),
   };
 }
 

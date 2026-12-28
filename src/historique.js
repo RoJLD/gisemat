@@ -4,6 +4,8 @@ import { distance, lieu, norme } from './lieux.js';
 import { montre } from './etat.js';
 import { Refus } from './refus.js';
 import { SIGNATURES } from './signatures.js';
+import { voitClients } from './clients.js';
+import { lues } from './corrections.js';
 import * as m from './metier.js';
 
 const JOUR = 864e5;
@@ -85,7 +87,7 @@ const LISTES = {
 const page = (L, n) => ({ total: L.length, lignes: L.slice(0, n) });
 
 /** Les étapes d'une commande, sans prix. Les noms ne sortent pas de l'entreprise qui a fait le travail. */
-const ETAPES = ['Commande acceptée', 'Commande acceptée automatiquement', 'Autre date proposée', 'Date changée', 'Camion en route', 'Enlèvement demandé', 'Commande refusée', 'Commande annulée', 'Pose sans signature', 'Enlèvement sans signature'];
+const ETAPES = ['Reprise du tableur', 'Commande acceptée', 'Commande acceptée automatiquement', 'Autre date proposée', 'Date changée', 'Camion en route', 'Enlèvement demandé', 'Commande refusée', 'Commande annulée', 'Pose sans signature', 'Enlèvement sans signature'];
 const INTERNES = ['Proposée aux confrères', 'Plus proposée aux confrères', 'Rendue au confrère', 'Problème réglé'], PESEES = ['Bon corrigé'];
 function etapes(db, u, d, c, v) {
   const a = acces(u, d), chezMoi = u.role === 'loueur' && executant(c) === u.organisation;
@@ -99,8 +101,10 @@ function etapes(db, u, d, c, v) {
     for (const p of db.tous('SELECT type, note, par, le FROM problemes WHERE commande=?', c.id)) L.push({ le: p.le, quoi: 'Problème : ' + p.type, detail: p.note, ...par(p.par) });
   }
   if (v.pesee && c.peseLe) L.push({ le: c.peseLe, quoi: 'Benne pesée', detail: `${c.net} kg net`, ...par(c.pesePar) });
+  const recue = u.role === 'loueur' && c.confieA === u.organisation, K = lues(db, c.id, v, d.prix && !recue).filter(k => k.le >= prise);
+  for (const { organisation, par: nom, ...k } of K) L.push({ ...k, ...(organisation === u.organisation ? par(nom) : {}) });
   const quoi = [...(v.suivi ? ETAPES : []), ...(v.pesee ? PESEES : []), ...(v.suivi && u.role === 'loueur' && !prise ? INTERNES : [])];
-  for (const j of db.tous('SELECT quoi, par, organisation, le FROM journal WHERE commande=? ORDER BY id', c.id)) if (quoi.includes(j.quoi) && j.le >= prise) L.push({ le: j.le, quoi: j.quoi, ...(j.organisation === u.organisation ? par(j.par) : {}) });
+  for (const j of db.tous('SELECT quoi, par, organisation, le, recu FROM journal WHERE commande=? ORDER BY id', c.id)) if (quoi.includes(j.quoi) && j.le >= prise && !(j.quoi === 'Bon corrigé' && K.some(k => k.le === j.recu))) L.push({ le: j.le, quoi: j.quoi, ...(j.organisation === u.organisation ? par(j.par) : {}) });
   return L.sort((x, y) => x.le - y.le);
 }
 
@@ -119,6 +123,13 @@ function lieuxDe(db, c) {
 }
 
 const FICHES = {
+  /** Qui a changé la fiche d'un client, et quelle était l'ancienne valeur. Les prix ne se lisent qu'avec le droit aux prix. */
+  client(db, u, d, id) {
+    if (!voitClients(u)) throw new Refus('Tu n’as pas le droit de voir cette fiche.', 403);
+    if (!db.un('SELECT 1 FROM clients WHERE id=? AND prestataire=?', id, u.organisation)) throw introuvable('Ce client');
+    const quoi = ['Client renommé', 'Fiche client changée', ...(d.prix ? ['Prix négociés changés'] : [])];
+    return { type: 'client', id, changements: db.tous('SELECT quoi, detail, par, le FROM journal WHERE objet=? AND organisation=? ORDER BY le DESC, id DESC LIMIT 100', id, u.organisation).filter(j => quoi.includes(j.quoi)) };
+  },
   commande(db, u, d, id, t) {
     const c = db.un(COMMANDE + ' WHERE c.id=?', id), o = c && montree(db, u, d, c, t);
     if (!o) throw introuvable('Cette commande');
@@ -132,7 +143,7 @@ const FICHES = {
     const b = db.un('SELECT * FROM bennes WHERE prestataire=? AND num=?', u.organisation, num);
     if (!b) throw introuvable('Cette benne');
     const L = db.tous(`${COMMANDE} WHERE c.benne=? ORDER BY c.poseLe DESC`, b.id), sejours = L.flatMap(c => { const o = montree(db, u, d, c, t); return o ? [{ ...o, ...(a.lieux && vueDe(u, c, d).suivi ? { lieux: lieuxDe(db, c) } : {}) }] : []; });
-    const quoi = [...(a.entretien ? ['Benne à contrôler', 'Benne contrôlée', 'Entretien'] : []), ...(a.lieux ? ['Traceur posé', 'Traceur retiré', 'Nouvel emplacement accepté', 'Benne retirée'] : [])];
+    const quoi = [...(a.entretien ? ['Benne à contrôler', 'Benne contrôlée', 'Entretien'] : []), ...(a.lieux ? ['Traceur posé', 'Traceur retiré', 'Nouvel emplacement accepté', 'Pose annulée', 'Benne retirée'] : [])];
     const evenements = db.tous('SELECT quoi, detail, par, le FROM journal WHERE objet=? AND organisation=? ORDER BY le DESC, id DESC', b.id, u.organisation).filter(j => quoi.includes(j.quoi))
       .map(j => ({ le: j.le, quoi: j.quoi, detail: j.quoi === 'Entretien' ? j.detail : j.quoi === 'Traceur posé' ? j.detail.slice(b.num.length + 2) : '', ...(a.noms ? { par: j.par } : {}) }));
     // Une benne immobile au dépôt n'a pas de trajet : on garde les jours où elle s'est déplacée.

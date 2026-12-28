@@ -17,6 +17,15 @@ Ouvre l'adresse affichée. La démo utilise une entreprise fictive avec un compt
 
 [Lancer la démo sur Render](https://render.com/deploy?repo=https://github.com/RoJLD/uberwaste). C'est gratuit : `render.yaml` décrit le service, et Render demande un mot de passe pour les comptes de démo. La démo s'endort après 15 minutes sans visite, se réveille en une minute environ et repart alors de zéro. N'y mets aucune vraie donnée.
 
+Une fois en ligne, sur le téléphone :
+
+1. Ouvre l'adresse en `.onrender.com`, connecte-toi avec `chauffeur@demo.test` et le mot de passe choisi, puis ajoute l'appli à l'écran d'accueil.
+2. Sur un ordinateur, connecte-toi avec `patron@demo.test` et ouvre Parc, puis « Imprimer les étiquettes » : le téléphone peut scanner l'écran.
+3. Dans Tournée, partage ta position, scanne la benne demandée, prends une photo et confirme la pose. Le patron voit le camion et la benne sur sa carte.
+4. Coupe le réseau, fais l'arrêt suivant, puis remets-le : l'action part toute seule.
+
+L'adresse est publique, mais protégée par le mot de passe et invisible pour les moteurs de recherche. Le mot de passe est le même pour tous les comptes de démo, y compris celui de la plateforme : ne le donne qu'à des personnes de confiance.
+
 Le scan demande `localhost` ou une adresse en `https` : sur un téléphone, il faut donc une version en ligne.
 
 ## Changer la marque
@@ -30,15 +39,20 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
 - **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Avant de donner un code à un autre loueur, le client fait vérifier son identité, puis reprend cette gestion : il choisit un nouveau mot de passe, tous les autres accès de son entreprise sont fermés, et il réinvite son équipe.
 - **Identité d'un chantier :** un loueur pourrait ouvrir un faux compte « siège » au nom de son client. La personne donne donc le SIREN de son entreprise, la plateforme appelle celle-ci à un numéro public, et lui dicte un code. Seule la personne qui a demandé peut s'en servir. Un loueur ne peut relier une fiche qui a déjà des commandes qu'à une entreprise vérifiée.
-- **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est calculée, pas encore facturée.
-- **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
+- **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est due par celui qui prend la commande.
+- **Commandes :** pas de passage le week-end ni les 11 jours fériés nationaux, dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **Répartition :** le bureau ou le responsable camions donne chaque arrêt à un chauffeur et choisit l'ordre du jour. Un chauffeur voit ses arrêts et ceux que personne n'a. Une benne échangée compte pour un seul arrêt. Si le passage change de jour, il est de nouveau à attribuer.
+- **File d'attente :** sans benne libre, le client peut attendre la première qui se libère, entre deux dates qu'il choisit. Les commandes sont servies dans l'ordre d'arrivée et acceptées seules, au plus tard la veille du passage. Sur la rue, ou si l'acceptation automatique est coupée, le loueur confirme lui-même. Passé le délai, la commande redevient une demande à traiter.
+- **Reprise d'un tableur :** le patron colle son tableau ou ouvre un CSV, voit le bilan ligne par ligne, puis reprend d'un coup ses bennes, ses clients et les bennes déjà posées avec leur vraie date. Une seule erreur, et rien n'est écrit. Les jours de location déjà passés sont comptés ou non, au choix. Mille lignes au plus à la fois.
+- **Corrections :** adresse, contact, taille, déchet, prix, numéro de benne et date de pose se corrigent, et une pose confirmée par erreur s'annule. L'ancienne valeur, l'auteur et la date restent dans l'historique, et la base refuse de les modifier. C'est vrai aussi pour un bon de pesée. Le client voit les corrections de sa commande, le chef de chantier sans les prix.
+- **Clients :** chaque client a sa fiche chez son loueur, avec nom légal, SIRET, TVA, adresse et e-mail de facturation, délai de paiement et prix négociés. Un prix laissé vide suit la grille. Les prix négociés sont lus par le loueur et par le siège du client, jamais par un chef de chantier ni par un confrère. Chaque changement garde l'ancienne valeur, l'auteur et la date.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
 - **Matière :** stock par matière et registre des sorties.
 - **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
-- **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
+- **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée.
+- **Facturation :** la plateforme facturerait à chaque loueur son abonnement et ses commissions entre confrères, jamais une part de ses propres clients. Elle fixe les prix : tant qu'ils sont vides, rien n'est compté. Un mois fini se prépare, ce qui fige ses montants. Le loueur voit ses lignes, et ce qu'il doit à ses confrères ou en attend. Ce sont des brouillons sans numéro : l'appli n'émet aucune facture et n'encaisse rien. Une vraie facture passera par une plateforme agréée par l'État : toute entreprise doit déjà pouvoir en recevoir, et les PME devront en émettre au format électronique au plus tard le 1er septembre 2027.
 - **Pistes :** le loueur voit les chantiers publics autour de son dépôt (démolitions, locaux, logements), classés avec la raison du rang. Il note qui il a contacté, écarte ce qui ne l'intéresse pas, et une entreprise qui refuse ne lui est plus proposée. Son suivi n'est vu d'aucun autre loueur, et l'appli n'envoie aucun message.
 - **Acheter :** le simulateur part de l'activité des 90 derniers jours et dit ce qui bloque, les bennes, les camions ou la demande. Il compare l'achat de bennes, de camions ou des deux, avec le gain par mois et le délai de remboursement. Réservé à ceux qui voient les finances. Rien n'est enregistré.
 - **Racheter une exploitation :** à partir d'un SIREN, l'appli réunit les comptes publiés, les installations classées, la parcelle et l'urbanisme, et liste ce qui peut bloquer la vente. L'export comptable du vendeur (FEC) est lu sur l'appareil, sans être envoyé : seuls les totaux sont gardés. La simulation compare trois scénarios de fusion avec l'exploitation laissée seule. Visible du patron et du responsable financier de ce loueur seulement. `REGISTRES=0` coupe la lecture des registres.
@@ -53,7 +67,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Durées :** trajets effacés après 60 jours, liste des consultations et photos après un an. Une photo reste si un problème n'est pas réglé ou si une demande au support cite la commande. Le reste n'est pas effacé automatiquement.
 - **Camions :** le chauffeur choisit son camion du jour, puis démarre et arrête le partage de sa position. Il faut d’abord l’ouvrir dans Réglages, après avoir informé les chauffeurs. Les clients ne voient jamais les camions. Le trajet est effacé après 60 jours. Une appli web ne donne la position que si elle reste ouverte à l’écran.
 
-Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, envoi de factures, paiement. Les jours fériés propres à l'Alsace-Moselle et à l'outre-mer ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Brancher des traceurs
 
@@ -102,6 +116,9 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 |---|---|
 | `src/metier.js` | Règles du métier : dates, bennes disponibles, prix |
 | `src/actions.js` | Toutes les actions, avec le droit demandé pour chacune |
+| `src/importe.js` | Reprise d'un tableur : lecture, contrôle, écriture |
+| `src/clients.js`, `public/clients.js` | Fiche client et prix négociés |
+| `src/corrections.js` | Trace des corrections : ancienne valeur, auteur, date |
 | `src/etat.js` | Ce que chaque personne a le droit de recevoir |
 | `src/pistes.js` | Chantiers publics : chargement, zone du loueur, classement |
 | `src/achat.js`, `public/calcul-achat.js` | Simulateur d'achat : mesures de l'activité, puis calcul |
@@ -109,6 +126,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/ventes.js`, `scripts/ventes.js` | Ventes à surveiller : lecture des annonces légales, classement, suivi |
 | `src/prospects.js` | Loueurs à démarcher : chargement et classement |
 | `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
+| `src/facturation.js` | Abonnements, commissions et brouillons du mois |
 | `src/identite.js` | Vérification de l'identité d'un chantier |
 | `public/repartir.js` | Arrêts par chauffeur et ordre du jour |
 | `src/signatures.js`, `public/signature.js` | Signature sur place |

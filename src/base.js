@@ -275,12 +275,45 @@ CREATE TABLE verifications (
   statut TEXT NOT NULL DEFAULT 'attente' CHECK (statut IN ('attente','code','refuse')), hash TEXT, expire INTEGER, contact TEXT, motif TEXT, le INTEGER NOT NULL
 ) STRICT;
 `, `
+-- File d'attente : la commande attend une benne entre jour et fileMax, le dernier jour accepté par le client. Vide : elle a une date précise.
+ALTER TABLE commandes ADD COLUMN fileMax TEXT;
+CREATE INDEX commandesEnFile ON commandes(prestataire) WHERE fileMax IS NOT NULL;
+`, `
+-- Ce que la plateforme facturerait à un loueur. Des brouillons sans numéro : aucune facture n'est émise ici.
+-- facturation : nom légal, SIREN, adresse du siège et numéro de TVA, tapés par ce loueur.
+ALTER TABLE organisations ADD COLUMN facturation TEXT;
+-- depuis et fin : des mois entiers, « 2026-12 ». Sans abonnement, rien n'est compté.
+CREATE TABLE abonnements (id INTEGER PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), depuis TEXT NOT NULL, fin TEXT) STRICT;
+CREATE INDEX abonnementsParLoueur ON abonnements(loueur);
+CREATE TABLE moisPrepares (mois TEXT PRIMARY KEY, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
+-- Une commission n'est comptée qu'une fois, quel que soit le mois.
+CREATE TABLE lignes (
+  id INTEGER PRIMARY KEY, mois TEXT NOT NULL REFERENCES moisPrepares(mois), loueur TEXT NOT NULL REFERENCES organisations(id),
+  besoin TEXT UNIQUE REFERENCES besoins(id), quoi TEXT NOT NULL, centimes INTEGER NOT NULL
+) STRICT;
+CREATE INDEX lignesParLoueur ON lignes(loueur, mois);
+`, `
 -- Signature sur l'écran du chauffeur. traits : les tracés, en JSON. On ajoute, on ne modifie pas : une pose annulée puis refaite en a deux.
 CREATE TABLE signatures (
   id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), benne TEXT NOT NULL REFERENCES bennes(id), moment TEXT NOT NULL CHECK (moment IN ('Pose','Enlèvement')),
   nom TEXT NOT NULL, traits TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX signaturesParCommande ON signatures(commande);
+`, `
+-- Chaque correction d'une commande, d'une pose ou d'une pesée. On ajoute, on ne modifie ni n'efface jamais.
+CREATE TABLE corrections (
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), organisation TEXT NOT NULL REFERENCES organisations(id), utilisateur TEXT NOT NULL REFERENCES utilisateurs(id),
+  par TEXT NOT NULL, champ TEXT NOT NULL, avant TEXT NOT NULL, apres TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX correctionsParCommande ON corrections(commande);
+CREATE TRIGGER correctionsFigees BEFORE UPDATE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne se modifie pas.'); END;
+CREATE TRIGGER correctionsGardees BEFORE DELETE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne s''efface pas.'); END;
+`, `
+-- La fiche d'un client chez son loueur, en JSON. facturation : raison, siret, siren, adresse, tva, email, contact, tel, delai (jours).
+-- tarifs : seulement les prix négociés, le reste suit la grille du loueur. Ni le chef de chantier ni un confrère ne les lisent.
+ALTER TABLE clients ADD COLUMN facturation TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE clients ADD COLUMN tarifs TEXT NOT NULL DEFAULT '{}';
+`, `
 `, `
 -- Le chauffeur prévu pour le prochain arrêt de la commande, la pose puis l'enlèvement, et sa place dans la journée.
 ALTER TABLE commandes ADD COLUMN chauffeur TEXT REFERENCES utilisateurs(id);

@@ -13,9 +13,10 @@ export function mesures(db, u, t = Date.now()) {
   if (u.role !== 'loueur' || droitsDe(u).finances < 1) throw new Refus('Tu n’as pas le droit de voir les chiffres de l’entreprise.', 403);
   const org = u.organisation, r = reglagesDe(db, org);
   // Le travail fait par ce loueur, y compris pour un confrère : ce sont ses bennes et ses camions qui tournent.
-  const premiere = db.un('SELECT min(poseLe) AS le FROM commandes WHERE coalesce(confieA, prestataire)=?', org).le;
+  // Une benne reprise du tableur a été posée avant l'appli : on ne connaît pas l'activité de cette époque.
+  const premiere = db.un("SELECT min(poseLe) AS le FROM commandes WHERE coalesce(confieA, prestataire)=? AND source<>'Import'", org).le;
   const jours = premiere === null ? 0 : Math.min(FENETRE, Math.floor((t - premiere) / JOUR)), debut = t - FENETRE * JOUR, parMois = n => (jours < ASSEZ_JOURS ? null : arrondi(n / jours * JOURS_MOIS));
-  const poses = db.tous('SELECT vol, echangeDe FROM commandes WHERE coalesce(confieA, prestataire)=? AND poseLe>=?', org, debut);
+  const poses = db.tous("SELECT vol, echangeDe FROM commandes WHERE coalesce(confieA, prestataire)=? AND poseLe>=? AND source<>'Import'", org, debut);
   const pesees = db.tous("SELECT * FROM commandes WHERE coalesce(confieA, prestataire)=? AND statut='terminee' AND poseLe IS NOT NULL AND peseLe>=?", org, debut);
   const manquees = db.tous("SELECT vol FROM commandes WHERE prestataire=? AND cree>=? AND (statut='refusee' OR confieA IS NOT NULL)", org, debut);
   const parc = db.tous("SELECT vol FROM bennes WHERE prestataire=? AND etat<>'retiree'", org);
