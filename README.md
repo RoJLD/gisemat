@@ -32,6 +32,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Identité d'un chantier :** un loueur pourrait ouvrir un faux compte « siège » au nom de son client. La personne donne donc le SIREN de son entreprise, la plateforme appelle celle-ci à un numéro public, et lui dicte un code. Seule la personne qui a demandé peut s'en servir. Un loueur ne peut relier une fiche qui a déjà des commandes qu'à une entreprise vérifiée.
 - **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est calculée, pas encore facturée.
 - **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
+- **Répartition :** le bureau ou le responsable camions donne chaque arrêt à un chauffeur et choisit l'ordre du jour. Un chauffeur voit ses arrêts et ceux que personne n'a. Une benne échangée compte pour un seul arrêt. Si le passage change de jour, il est de nouveau à attribuer.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
@@ -109,6 +110,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/prospects.js` | Loueurs à démarcher : chargement et classement |
 | `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
 | `src/identite.js` | Vérification de l'identité d'un chantier |
+| `public/repartir.js` | Arrêts par chauffeur et ordre du jour |
 | `src/signatures.js`, `public/signature.js` | Signature sur place |
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |

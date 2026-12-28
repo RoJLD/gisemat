@@ -6,6 +6,7 @@ import * as Suivi from './suivi.js';
 import { scanne } from './scan.js';
 import { resultatAchat, champsAchat } from './achat.js';
 import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
+import { deplace } from './repartir.js';
 import { lisFec, decode, nomFec } from './fec.js';
 import { VUES, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
 // Après vues.js, dont ce module dépend
@@ -234,6 +235,7 @@ const A = {
   commande: v => ouvre(dialogues.commande(S, par(v))),
 
   // Terrain
+  ordonner(v, k) { const ids = deplace(S, v, Number(k)); return ids && agit('ordonner', { ids }, 'Ordre des arrêts'); },
   arret: v => { S.arret = v; dessine(); scrollTo(0, 0); },
   taper,
   valider: v => lue(v, val('t-' + v)),
@@ -478,7 +480,8 @@ document.addEventListener('change', async e => {
     return;
   }
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
-  if (['re-mois', 're-client'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+  if (t.dataset.attribue) { t.blur(); await agit('attribuer', { ids: t.dataset.attribue.split(','), chauffeur: t.value || null }, 'Attribuer un arrêt', t.value ? 'Arrêt attribué.' : 'L’arrêt est de nouveau à attribuer.'); dessine(); return; }
+  if (['re-mois', 're-client', 'rp-jour'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();

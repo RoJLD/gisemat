@@ -1,5 +1,5 @@
 import { droitsDe, ROLES } from './droits.js';
-import { planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
+import { chauffeursDe, planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
 import { identites } from './identite.js';
@@ -70,14 +70,22 @@ function vueLoueur(db, u, d, t) {
   const nomDe = new Map(db.tous('SELECT DISTINCT o.id, o.nom FROM commandes c JOIN organisations o ON o.id IN (c.prestataire, c.confieA) WHERE c.confieA IS NOT NULL AND (c.prestataire=?1 OR c.confieA=?1)', org).map(o => [o.id, o.nom]));
   const besoins = new Map(db.tous("SELECT b.* FROM besoins b JOIN commandes c ON c.id=b.commande WHERE b.statut IN ('ouvert','pris') AND (c.prestataire=?1 OR c.confieA=?1)", org).map(b => [b.commande, b]));
   const r = { rappel: p.reglages.rappel, joursInclus: p.reglages.jours };
+  // La vide d'un échange suit la pleine : même arrêt, même chauffeur. Un chauffeur ne reçoit pas les arrêts d'un collègue, pour trier sa journée :
+  // ce n'est pas un secret, et la pose qu'il a faite sans réseau reste acceptée si l'arrêt a changé de main entre-temps.
+  const pleines = new Map(commandes.filter(c => c.statut === 'pleine').map(c => [c.id, c])), arret = c => pleines.get(c.echangeDe) ?? c;
+  const conduit = d.camions >= 2 && ['commandes', 'parc', 'finances'].every(k => !d[k]) && d.camions < 3;
+  const voitArrets = d.camions >= 1 || d.commandes >= 1;
   r.commandes = commandes.flatMap(c => {
     const v = vueDe(u, c, d), recue = c.confieA === org, b = besoins.get(c.id);
     if (!v) return [];
+    const { chauffeur, rang } = arret(c), aFaire = ['acceptee', 'pleine'].includes(c.statut) && executant(c) === org;
+    if (conduit && aFaire && chauffeur && chauffeur !== u.id) return [];
+    const passage = aFaire && voitArrets && (chauffeur || rang) ? { chauffeur, rang } : {};
     const bouge = (d.commandes || d.parc) && executant(c) === org && ouEst(db, c).bouge;
-    if (!recue) return [{ ...montre(c, v, details, d, t), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
+    if (!recue) return [{ ...montre(c, v, details, d, t), ...passage, ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix } : {}) } } : {}) }];
     // Le confrère reçoit de quoi faire le travail, jamais le nom du client ni ce qu'il paie.
     const { client, ...o } = montre(c, v, details, { ...d, prix: 0 }, t);
-    return [{ ...o, ...(bouge ? { bouge } : {}), recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
+    return [{ ...o, ...passage, ...(bouge ? { bouge } : {}), recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
   });
   if (d.prix || d.finances) r.tarifs = p.reglages;
   const occupees = new Map(p.commandes.filter(m.occupe).map(c => [c.benne, c.statut]));
@@ -86,13 +94,15 @@ function vueLoueur(db, u, d, t) {
   if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre'), ...(d.parc || d.commandes ? suitBenne(db, b, !occupees.has(b.id), depot, enRoute, t) : {}) }));
   if (voitCamions(d)) r.camions = camions(db, org, t);
   if (d.camions >= 2) { r.flotte = db.tous("SELECT id, nom FROM camions WHERE loueur=? AND etat='ok' ORDER BY nom COLLATE NOCASE", org); r.monCamion = camionDe(db, u.id, t) ?? null; }
+  if (d.camions >= 3 || d.commandes) r.chauffeurs = chauffeursDe(db, org);
   if (d.camions >= 2) r.suivi = { permis: !!p.reglages.suivi, depuis: suiviDe(db, u, t) };
   if (d.parc >= 3) r.traceursBranches = !!db.un('SELECT 1 FROM clesTraceurs WHERE loueur=?', org);
   // Un échange, une pose et un enlèvement au même endroit, compte pour un seul arrêt.
   if (d.camions) {
-    const jour = m.jourDe(t), T = db.tous('SELECT id, poseLe, enleveLe, echangeDe FROM commandes WHERE coalesce(confieA, prestataire)=? AND (poseLe>? OR enleveLe>?)', org, t - 2 * 864e5, t - 2 * 864e5), le = x => x && m.jourDe(x) === jour;
-    const enleves = new Set(T.filter(c => le(c.enleveLe)).map(c => c.id));
-    r.arretsFaits = enleves.size + T.filter(c => le(c.poseLe) && !enleves.has(c.echangeDe)).length;
+    const jour = m.jourDe(t), T = db.tous('SELECT id, poseLe, enleveLe, echangeDe FROM commandes WHERE coalesce(confieA, prestataire)=? AND (poseLe>? OR enleveLe>?)', org, t - 2 * 864e5, t - 2 * 864e5);
+    const miens = conduit && new Set(db.tous('SELECT commande, type FROM passages WHERE utilisateur=? AND le>?', u.id, t - 2 * 864e5).map(p => p.type + p.commande)), le = (c, type, x) => x && m.jourDe(x) === jour && (!miens || miens.has(type + c.id));
+    const enleves = new Set(T.filter(c => le(c, 'enlevement', c.enleveLe)).map(c => c.id));
+    r.arretsFaits = enleves.size + T.filter(c => le(c, 'pose', c.poseLe) && !enleves.has(c.echangeDe)).length;
   }
   // gere : ce loueur gère encore les accès de ce client.
   if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org);

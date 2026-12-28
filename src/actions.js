@@ -28,6 +28,9 @@ export const planning = (db, prestataire) => ({
 });
 
 /** Une commande hors de portée répond comme une commande qui n'existe pas. */
+/** Ceux qui peuvent confirmer une pose ou un enlèvement chez ce loueur. */
+export const chauffeursDe = (db, org) => db.tous("SELECT id, nom, role, profils FROM utilisateurs WHERE organisation=? AND role='loueur' AND actif=1 ORDER BY nom COLLATE NOCASE", org)
+  .filter(u => droitsDe({ role: u.role, profils: JSON.parse(u.profils) }).camions >= 2).map(({ id, nom }) => ({ id, nom }));
 export function commandeVue(db, u, droits, id) {
   const c = db.un('SELECT * FROM commandes WHERE id=?', String(id));
   const aMoi = c && (u.role === 'chantier' ? db.un('SELECT organisation FROM clients WHERE id=?', c.client).organisation === u.organisation && (droits.prix || c.auteur === u.id) : [c.prestataire, c.confieA].includes(u.organisation));
@@ -71,7 +74,19 @@ export function actions(db, comptes, bascule, positions, identite) {
   const vendue = (x, ...a) => { const c = commande(x, ...a); if (!client(x) && c.prestataire !== x.u.organisation) throw new Refus('Cette commande vient d’un confrère. C’est à lui de le faire.', 403); return c; };
   /** Ce qui se passe sur le terrain : seulement le loueur qui fait le travail. */
   const terrain = (x, ...a) => { const c = commande(x, ...a); if (executant(c) !== x.u.organisation) throw new Refus('Tu as confié cette commande à un confrère. C’est à lui de le faire.', 403); return c; };
+  const repartit = x => x.u.role === 'loueur' && (x.droits.camions >= 3 || x.droits.commandes >= 2);
+  const arrets = (x, ids) => {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 200 || new Set(ids).size !== ids.length) throw new Refus('Choisis au moins un arrêt.');
+    return ids.map(id => {
+      const c = terrain(x, id, 'acceptee', 'pleine');
+      if (c.echangeDe && db.un("SELECT 1 FROM commandes WHERE id=? AND statut='pleine'", c.echangeDe)) throw new Refus('Cette benne part avec l’enlèvement de la pleine : attribue cet enlèvement.', 409);
+      return c;
+    });
+  };
+  const sansChauffeur = id => db.fait('UPDATE commandes SET chauffeur=NULL, rang=NULL WHERE chauffeur=?', id);
   const change = (c, o) => {
+    // L'attribution vaut pour un seul passage : elle tombe quand il est fait, change de jour ou change de loueur.
+    if (o.statut || o.confieA !== undefined || (o.jour && o.jour !== c.jour) || (o.enlJour && o.enlJour !== c.enlJour)) o = { ...o, chauffeur: null, rang: null };
     db.change('commandes', c.id, o); Object.assign(c, o);
     if (['terminee', 'refusee', 'annulee'].includes(o.statut)) db.change('commandes', c.id, { closLe: o.peseLe ?? Date.now() });
     // Une commande qui change de date ou d'état n'est plus celle que les confrères ont vue.
@@ -301,6 +316,24 @@ export function actions(db, comptes, bascule, positions, identite) {
     noterCible: [acquereur, (x, d) => { db.change('cibles', cible(x, d.id).id, { prive: JSON.stringify(litPrive(d)) }); }],
     effacerCible: [acquereur, (x, d) => { db.fait('DELETE FROM cibles WHERE id=?', cible(x, d.id).id); }],
 
+    // ---- Répartition des arrêts
+    /** chauffeur vide : l'arrêt redevient visible par tous les chauffeurs. */
+    attribuer: [repartit, (x, d) => {
+      const L = arrets(x, d.ids), qui = d.chauffeur ? chauffeursDe(db, x.u.organisation).find(u => u.id === d.chauffeur) : null;
+      if (d.chauffeur && !qui) throw new Refus('Ce chauffeur n’a plus d’accès.', 404);
+      for (const c of L) {
+        if (c.chauffeur === (qui?.id ?? null)) continue;
+        if (c.route) throw new Refus('Le camion est déjà en route vers cet arrêt.', 409);
+        change(c, { chauffeur: qui?.id ?? null, rang: null }); note(x, c, qui ? 'Arrêt attribué' : 'Arrêt à attribuer', qui?.nom ?? '');
+      }
+    }],
+    /** ids : tous les arrêts d'un chauffeur pour un jour, dans l'ordre voulu. */
+    ordonner: [repartit, (x, d) => {
+      const L = arrets(x, d.ids);
+      if (L.some(c => c.chauffeur !== L[0].chauffeur)) throw new Refus('La répartition a changé entre-temps. Regarde le nouvel ordre.', 409);
+      L.forEach((c, i) => change(c, { rang: i + 1 }));
+    }],
+
     // ---- Tournée
     partir: [interne('camions', 2), (x, d) => {
       const c = terrain(x, d.id, 'acceptee', 'pleine');
@@ -525,11 +558,11 @@ export function actions(db, comptes, bascule, positions, identite) {
     nouveauLien: [gereAcces, (x, d) => { const p = personne(x, d.id); note(x, null, 'Nouveau lien d’accès', p.nom); return { lien: comptes.creeLien(p.id) }; }],
     changerProfils: [gereAcces, (x, d) => {
       const p = personne(x, d.id), nv = profils(d.profils, p.role);
-      db.change('utilisateurs', p.id, { profils: nv }); garderUnPatron(x); note(x, null, 'Droits changés', `${p.nom}, ${nv}`);
+      db.change('utilisateurs', p.id, { profils: nv }); garderUnPatron(x); if (droitsDe({ role: p.role, profils: JSON.parse(nv) }).camions < 2) sansChauffeur(p.id); note(x, null, 'Droits changés', `${p.nom}, ${nv}`);
     }],
     retirerAcces: [gereAcces, (x, d) => {
       const p = personne(x, d.id);
-      db.change('utilisateurs', p.id, { actif: 0 }); fermeAcces(p.id);
+      db.change('utilisateurs', p.id, { actif: 0 }); fermeAcces(p.id); sansChauffeur(p.id);
       garderUnPatron(x); note(x, null, 'Accès retiré', p.nom);
     }],
     placerDepot: [interne('parc', 3), (x, d) => { const depot = texte(d.adresse, 'l’adresse du dépôt'); db.change('organisations', x.u.organisation, { depot }); note(x, null, 'Adresse du dépôt', depot); }],

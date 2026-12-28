@@ -281,6 +281,10 @@ CREATE TABLE signatures (
   nom TEXT NOT NULL, traits TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX signaturesParCommande ON signatures(commande);
+`, `
+-- Le chauffeur prévu pour le prochain arrêt de la commande, la pose puis l'enlèvement, et sa place dans la journée.
+ALTER TABLE commandes ADD COLUMN chauffeur TEXT REFERENCES utilisateurs(id);
+ALTER TABLE commandes ADD COLUMN rang INTEGER;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
