@@ -15,6 +15,7 @@ import { creePhotos } from './photos.js';
 import { creePositions, arrete } from './positions.js';
 import { geocodeur, GEOCODEUR } from './lieux.js';
 import { pistes } from './pistes.js';
+import { ventes } from './ventes.js';
 import { mesures } from './achat.js';
 import { cibles, creeCibles } from './cibles.js';
 import { sauvegarde } from './sauvegarde.js';
@@ -77,6 +78,7 @@ export function creeServeur(config) {
     'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
     'GET /api/pistes': (req, url) => ({ corps: pistes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n') }) }),
     'GET /api/achat': req => ({ corps: mesures(db, connecte(req)) }),
+    'GET /api/ventes': (req, url) => ({ corps: ventes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n'), rayon: url.searchParams.get('rayon') }) }),
     'GET /api/cibles': req => ({ corps: cibles(db, connecte(req)) }),
     // Le compte est relu après la recherche : il a pu être fermé pendant ce temps.
     'POST /api/cible': async req => { X.verifie(connecte(req)); const o = await corps(req); return { corps: await X.cherche(connecte(req), o, () => connecte(req)) }; },

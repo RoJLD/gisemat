@@ -5,6 +5,7 @@ import { droitsDe, ROLES } from './droits.js';
 import { voitCommande, executant } from './visible.js';
 import * as P from './positions.js';
 import { suitPistes, TYPES, RAYONS } from './pistes.js';
+import * as V from './ventes.js';
 import { suitCibles, litPrive } from './cibles.js';
 import * as m from './metier.js';
 
@@ -531,6 +532,11 @@ export function actions(db, comptes, bascule, positions) {
       db.fait('DELETE FROM pistes WHERE loueur=? AND chantier IN (SELECT ref FROM chantiers WHERE siren=?)', x.u.organisation, c.siren);
     }],
     leverRefus: [pisteur, (x, d) => { if (!db.fait('DELETE FROM refus WHERE loueur=? AND siren=?', x.u.organisation, String(d.siren)).changes) throw new Refus('Ce refus est introuvable.', 404); }],
+
+    // ---- Ventes à surveiller : le suivi et les ajouts de ce loueur, jamais vus d'un autre
+    suivreVente: [acquereur, (x, d) => V.suis(db, x.u.organisation, d, x.t)],
+    ajouterVente: [acquereur, (x, d) => V.ajoute(db, x.u.organisation, d, x.t)],
+    effacerVente: [acquereur, (x, d) => V.efface(db, x.u.organisation, d.ref)],
 
     // ---- Support : la personne et la plateforme, personne d'autre
     ouvrirTicket: [x => !x.u.plateforme, (x, d) => {

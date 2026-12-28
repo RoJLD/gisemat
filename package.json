@@ -10,6 +10,7 @@
     "demo": "node scripts/demo.js",
     "lien": "node scripts/lien.js",
     "chantiers": "node scripts/chantiers.js",
+    "ventes": "node scripts/ventes.js",
     "operateur": "node scripts/operateur.js",
     "test": "node --test test/*.test.js"
   },

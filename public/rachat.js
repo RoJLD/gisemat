@@ -6,7 +6,7 @@ const jour = j => new Date(typeof j === 'number' ? j : j + 'T12:00:00').toLocale
 const duree = (m, max) => (m === null ? `plus de ${max / 12} ans` : m < 24 ? m + '\u00a0mois' : `${Math.floor(m / 12)}\u00a0ans${m % 12 ? ` et ${m % 12}\u00a0mois` : ''}`);
 const lien = (u, t) => `<a class="ext" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
 export const voitRachat = S => S.E.moi.droits.finances >= 3;
-export const choixAchat = S => (voitRachat(S) ? `<div class="rang" role="group" aria-label="Que veux-tu acheter ?">${[['materiel', 'Bennes et camions'], ['rachat', 'Une exploitation']].map(([k, t]) => `<button id="av-${k}" data-a="achatVue" data-v="${k}" aria-pressed="${k === (S.F.achatVue ?? 'materiel')}">${t}</button>`).join('')}</div>` : '');
+export const choixAchat = S => (voitRachat(S) ? `<div class="rang" role="group" aria-label="Que veux-tu acheter ?">${[['materiel', 'Bennes et camions'], ['rachat', 'Une exploitation'], ['ventes', 'Ventes à surveiller']].map(([k, t]) => `<button id="av-${k}" data-a="achatVue" data-v="${k}" aria-pressed="${k === (S.F.achatVue ?? 'materiel')}">${t}</button>`).join('')}</div>` : '');
 
 /** Chiffres d'une année : ceux du vendeur remplacent ceux du registre à la même clôture. */
 export function annees(c) {

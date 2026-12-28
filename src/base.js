@@ -240,6 +240,20 @@ CREATE TABLE cibles (
   id TEXT PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), siren TEXT NOT NULL, nom TEXT NOT NULL,
   fiche TEXT NOT NULL, prive TEXT NOT NULL DEFAULT '{}', cree INTEGER NOT NULL, UNIQUE (loueur, siren)
 ) STRICT;
+`, `
+-- Exploitations qui peuvent changer de mains. loueur vide : annonce légale, vue de tous. Sinon : ajoutée par ce loueur, vue de lui seul.
+CREATE TABLE annonces (
+  ref TEXT PRIMARY KEY, loueur TEXT REFERENCES organisations(id), sorte TEXT NOT NULL CHECK (sorte IN ('redressement','liquidation','vente')), siren TEXT, nom TEXT NOT NULL, activite TEXT NOT NULL,
+  ville TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, publie TEXT NOT NULL, jugement TEXT, tribunal TEXT NOT NULL, prix REAL, url TEXT, maj INTEGER NOT NULL
+) STRICT;
+CREATE INDEX annoncesParSiren ON annonces(siren);
+CREATE TABLE suiviVentes (
+  loueur TEXT NOT NULL REFERENCES organisations(id), annonce TEXT NOT NULL REFERENCES annonces(ref),
+  statut TEXT NOT NULL CHECK (statut IN ('suivie','ecartee')), note TEXT NOT NULL DEFAULT '', le INTEGER NOT NULL, PRIMARY KEY (loueur, annonce)
+) STRICT;
+CREATE INDEX suiviParAnnonce ON suiviVentes(annonce);
+-- Prix publiés de ventes passées du même métier, sans le nom de l'entreprise.
+CREATE TABLE cessions (ref TEXT PRIMARY KEY, publie TEXT NOT NULL, activite TEXT NOT NULL, ville TEXT NOT NULL, departement TEXT NOT NULL, prix REAL NOT NULL, url TEXT) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
