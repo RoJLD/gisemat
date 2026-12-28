@@ -84,6 +84,8 @@ export function pesee(c, reglages, plein, vide, constate) {
   };
 }
 export const total = c => c.prix + c.location + c.surpoids + c.tri + c.prixPrioEnl;
+/** Commission sur une affaire apportée, en euros, au centime près. null tant que le taux n'est pas fixé. */
+export const commission = (prix, taux) => (taux === null ? null : Math.round(prix * taux) / 100);
 export const cleBenne = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** Mobile français en format international, ou null. */

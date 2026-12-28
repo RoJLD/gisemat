@@ -75,10 +75,10 @@ export function comptes(db, { codeInscription, production, coutMdp }) {
       db.ajoute('codes', { hash: empreinte(code), organisation, expire: Date.now() + LIEN });
       return code.slice(0, 5) + '-' + code.slice(5);
     },
-    /** Renvoie l'organisation qui a donné ce code. Il ne sert qu'une fois. */
-    utiliseCode(code) {
-      const hash = empreinte(String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')), c = db.un('SELECT organisation FROM codes WHERE hash=? AND expire>?', hash, Date.now());
-      if (!c) throw new Refus('Ce code n’est pas bon, a expiré ou a déjà servi. Demandes-en un nouveau au client.');
+    /** Renvoie l'organisation qui a donné ce code, si elle a ce rôle. Il ne sert qu'une fois. */
+    utiliseCode(code, role) {
+      const hash = empreinte(String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')), c = db.un('SELECT c.organisation FROM codes c JOIN roles r ON r.organisation=c.organisation AND r.role=? WHERE c.hash=? AND c.expire>?', role, hash, Date.now());
+      if (!c) throw new Refus('Ce code n’est pas bon, a expiré ou a déjà servi. Demandes-en un nouveau.');
       db.fait('DELETE FROM codes WHERE hash=?', hash);
       return c.organisation;
     },

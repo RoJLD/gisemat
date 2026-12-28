@@ -44,6 +44,9 @@ const patron2 = parMail('patron2@demo.test');
 fais(patron2, 'ajouterBennes', { num: 'S-01', vol: 8, nb: 3 });
 fais(patron2, 'relierClient', { code: codeLoueur });
 fais(parMail('siege@demo.test'), 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(Date.now())[1], creneau: 0, prio: false });
+// Les deux loueurs sont confrères : le deuxième cherche quelqu'un pour une commande.
+fais(patron2, 'relierConfrere', { code: fais(patron, 'codeConfrere', {}).codeLoueur });
+fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240 });
 await comptes.inscrit({ code: CODE, role: 'recyclerie', entreprise: 'Recyclerie Exemple (fictif)', nom: 'Charlie, recyclerie', email: 'recyclerie@demo.test', mdp: MDP }, 'demo');
 
 serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'patron2', 'recyclerie'].map(k => k + '@demo.test').join(', ')}`));

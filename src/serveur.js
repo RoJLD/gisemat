@@ -46,7 +46,7 @@ async function corps(req) {
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), C = creeComptes(db, config), agit = actions(db, C), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), C = creeComptes(db, config), agit = actions(db, C, config), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);
@@ -55,7 +55,7 @@ export function creeServeur(config) {
 
   const ROUTES = {
     'GET /api/etat': req => ({ corps: etat(db, connecte(req)) }),
-    'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '' }) }),
+    'GET /api/calendrier': (req, url) => ({ corps: calendrier(db, connecte(req), { vol: Number(url.searchParams.get('vol')) || 0, sol: url.searchParams.get('sol') === 'rue' ? 'rue' : 'prive', loueur: url.searchParams.get('loueur') ?? '', commande: url.searchParams.get('commande') }) }),
     'POST /api/action': async req => { const u = connecte(req), r = agit(u, await corps(req)); envoie().catch(e => console.error('SMS', e)); return { corps: r }; },
     'POST /api/inscription': async (req, _, ip) => ouvre(await C.inscrit(await corps(req), ip)),
     'POST /api/connexion': async (req, _, ip) => ouvre(await C.connecte(await corps(req), ip)),
@@ -94,8 +94,16 @@ export function creeServeur(config) {
   return { serveur, db, comptes: C, agit, envoie };
 }
 
+/** Commission entre confrères, en %. Vide : pas encore fixée. */
+function tauxDe(v) {
+  if (!v) return null;
+  const n = Number(v.replace(',', '.'));
+  if (!(n >= 0 && n <= 100)) throw new Error('COMMISSION_CONFRERES : un pourcentage entre 0 et 100, ou rien.');
+  return n;
+}
 export const configEnv = (e = process.env) => ({
   base: e.BASE || join(RACINE, 'donnees/uberwaste.db'), production: e.PRODUCTION === '1', proxy: e.PROXY === '1', codeInscription: e.CODE_INSCRIPTION || '',
+  commission: tauxDe(e.COMMISSION_CONFRERES),
   sms: { cle: e.BREVO_CLE || '', expediteur: e.SMS_EXPEDITEUR || NOM },
 });
 

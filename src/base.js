@@ -94,6 +94,21 @@ CREATE INDEX commandesParClient ON commandes(client);
 ALTER TABLE journal RENAME COLUMN prestataire TO organisation;
 -- Code qu'un chantier donne à un autre loueur pour se relier à lui.
 CREATE TABLE codes (hash TEXT PRIMARY KEY, organisation TEXT NOT NULL UNIQUE REFERENCES organisations(id), expire INTEGER NOT NULL) STRICT;
+`, `
+-- Deux loueurs qui se font confiance. Une ligne dans chaque sens.
+CREATE TABLE confreres (
+  loueur TEXT NOT NULL REFERENCES organisations(id), confrere TEXT NOT NULL REFERENCES organisations(id), cree INTEGER NOT NULL,
+  PRIMARY KEY (loueur, confrere), CHECK (loueur <> confrere)
+) STRICT;
+-- Le loueur qui fait le travail, s'il n'est pas celui du client. Le client et ses prix restent à prestataire.
+ALTER TABLE commandes ADD COLUMN confieA TEXT REFERENCES organisations(id);
+CREATE INDEX commandesConfiees ON commandes(confieA) WHERE confieA IS NOT NULL;
+-- « Besoin de… » : une commande proposée aux confrères. prix : ce que le confrère reçoit, HT. taux : commission en %, NULL si elle n'est pas fixée.
+CREATE TABLE besoins (
+  id TEXT PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), zone TEXT NOT NULL, prix INTEGER NOT NULL, taux REAL,
+  statut TEXT NOT NULL DEFAULT 'ouvert' CHECK (statut IN ('ouvert','pris','retire','rendu')), par TEXT REFERENCES organisations(id), cree INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX unBesoinParCommande ON besoins(commande) WHERE statut IN ('ouvert','pris');
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
