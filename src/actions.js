@@ -20,6 +20,8 @@ import * as m from './metier.js';
 
 const OPPOSEE = 'Cette entreprise refuse le démarchage dans la base officielle des entreprises.';
 const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
+/** SMS d'un loueur par 24 heures : vers un même numéro, et en tout. */
+const SMS_NUMERO = 30, SMS_LOUEUR = 500;
 const parmi = (v, liste, quoi) => { if (!liste.includes(v)) throw new Refus(`Choisis ${quoi}.`); return v; };
 const entier = (v, min, max, quoi) => { if (!Number.isInteger(v) || v < min || v > max) throw new Refus(`Vérifie ${quoi}.`); return v; };
 const libre = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -120,7 +122,9 @@ export function actions(db, comptes, bascule, positions, identite) {
     // Un message arrivé longtemps après, à cause d'une coupure réseau, tromperait le chantier.
     if (!vers || x.t - x.le > FRAIS || !reglagesDe(db, c.prestataire).sms) return;
     const nom = db.un('SELECT nom FROM organisations WHERE id=?', c.prestataire).nom;
-    db.ajoute('sms', { prestataire: c.prestataire, commande: c.id, vers, texte: `${nom} : ${message} Commande ${c.ref}.`, cree: x.t });
+    const { tous, ici } = db.un("SELECT count(*) AS tous, coalesce(sum(vers=?),0) AS ici FROM sms WHERE prestataire=? AND cree>? AND statut<>'echec'", vers, c.prestataire, x.t - 864e5), trop = ici >= SMS_NUMERO || tous >= SMS_LOUEUR;
+    // Au-delà, le message est noté mais ne part pas.
+    db.ajoute('sms', { prestataire: c.prestataire, commande: c.id, vers, texte: `${nom} : ${message} Commande ${c.ref}.`, cree: x.t, ...(trop ? { statut: 'echec', erreur: 'Limite de SMS par jour atteinte' } : {}) });
   };
   const annonceDate = (x, c) => previens(x, c, `ta benne de ${c.vol} m3 est prévue ${jourTexte(c.jour)}, plutôt ${m.CRENEAUX[c.creneau].nom}. Heure indicative.`);
   /** Chaque commande en file reçoit la première benne libre, dans l'ordre d'arrivée. Sur la rue, ou sans acceptation automatique, le loueur décide. */
@@ -128,10 +132,12 @@ export function actions(db, comptes, bascule, positions, identite) {
     const L = db.tous("SELECT * FROM commandes WHERE prestataire=? AND statut='attente' AND fileMax>=? ORDER BY cree, id", loueur, m.jourDe(t));
     if (!L.length || !reglagesDe(db, loueur).auto || db.un('SELECT suspendu FROM organisations WHERE id=?', loueur).suspendu) return;
     const x = { u: { role: 'loueur', organisation: loueur, nom: 'File d’attente' }, t, le: t };
+    let p = planning(db, loueur);
     for (const c of L) {
-      const o = c.sol === 'prive' && m.placeEnFile(planning(db, loueur), c, t);
+      const o = c.sol === 'prive' && m.placeEnFile(p, c, t);
       if (!o) continue;
       change(c, { statut: 'acceptee', ...o }); note(x, c, 'Acceptée depuis la file d’attente', o.jour); annonceDate(x, c);
+      p = planning(db, loueur);
     }
   };
   const limite = (v, depuis, t) => {
@@ -260,6 +266,7 @@ export function actions(db, comptes, bascule, positions, identite) {
         // jour devient le premier jour qui convient. La priorité règle l'ordre d'une tournée, pas celui de la file.
         if (!jourValable(o.jour) || o.jour < m.jourDe(x.t)) throw new Refus('Choisis à partir de quel jour tu veux la benne.');
         Object.assign(o, { creneau: 0, prio: false, fileMax: limite(d.fileMax, o.jour, x.t) });
+        if (db.un("SELECT count(*) AS n FROM commandes WHERE client=? AND statut='attente' AND fileMax>=?", fiche.id, m.jourDe(x.t)).n >= m.FILE_CLIENT) throw new Refus(`${client(x) ? 'Ton entreprise a' : 'Ce client a'} déjà ${m.FILE_CLIENT} commandes en file d’attente chez ce loueur. Annules-en une d’abord.`, 409);
         if (!p.bennes.some(b => b.vol === o.vol)) throw new Refus(`Ce loueur n’a aucune benne de ${o.vol} m³. Choisis une autre taille.`, 409);
       } else possible(p, o, x.t);
       const c = cree(x, o, p);
@@ -723,10 +730,16 @@ export function actions(db, comptes, bascule, positions, identite) {
       const f = clientDe(x, d.client), double = f.organisation;
       if (!gere(x, double)) throw new Refus('Ce client est déjà relié à son propre compte.');
       // La fiche apporte ses commandes et leurs prix : ils ne partent pas chez quelqu'un qui a seulement pris le nom de ce client.
-      if (!identite.verifiee(organisation)) throw new Refus(`L’identité de ${nom} n’est pas vérifiée. Demande-lui de le faire dans son onglet « Loueurs », puis recommence avec le même code.`, 409);
+      const verifie = identite.sirenVerifie(organisation), { siren } = JSON.parse(f.facturation);
+      if (!verifie) throw new Refus(`L’identité de ${nom} n’est pas vérifiée. Demande-lui de le faire dans son onglet « Loueurs », puis recommence avec le même code.`, 409);
+      // Un compte choisit librement son nom : c'est le SIREN qui dit de quelle entreprise il s'agit.
+      if (!siren) throw new Refus(`Note d’abord le SIRET de ${f.nom} dans sa fiche, d’après tes factures. L’appli le compare à l’entreprise vérifiée.`, 409);
+      if (siren !== verifie) throw new Refus(`Le SIRET de ta fiche ${f.nom} n’est pas celui de l’entreprise qui t’a donné ce code. Vérifie avec ton client, à un numéro que tu connais déjà.`, 409);
       // Le chantier n'a pas choisi ces personnes. À lui de les réinviter : elles retrouveront alors leurs commandes.
       for (const { id } of db.tous('SELECT id FROM utilisateurs WHERE organisation=?', double)) { fermeAcces(id); db.change('utilisateurs', id, { organisation, actif: 0, mdp: null }); }
       db.change('clients', f.id, { organisation });
+      // Leurs demandes au support les suivent.
+      db.fait('UPDATE tickets SET organisation=? WHERE organisation=?', organisation, double);
       db.fait('DELETE FROM roles WHERE organisation=?', double); db.fait('DELETE FROM organisations WHERE id=?', double);
       note(x, null, 'Client relié', f.nom);
       return { id: f.id };
@@ -743,7 +756,7 @@ export function actions(db, comptes, bascule, positions, identite) {
       if (x.u.gerant) throw new Refus('Reprends d’abord la gestion de tes accès.', 409);
       identite.prouve(x.u, d.code, x.t);
     }],
-    codeIdentite: [plateforme, (x, d) => { const r = identite.code(d.id, d.contact, x.t); x.cible = r.organisation; note(x, null, 'Code d’identité donné', `${r.siren}, ${r.contact}`); return { codeIdentite: r.code }; }],
+    codeIdentite: [plateforme, (x, d) => { const r = identite.code(d.id, d.siren, d.contact, x.t); x.cible = r.organisation; note(x, null, 'Code d’identité donné', `${r.siren}, ${r.contact}`); return { codeIdentite: r.code }; }],
     refuserIdentite: [plateforme, (x, d) => { const r = identite.refuse(d.id, d.motif); x.cible = r.organisation; note(x, null, 'Identité refusée', r.motif); }],
     inviter: [gereAcces, (x, d) => {
       const email = courriel(d.email), nom = texte(d.nom, 'le nom', 100), f = x.u.role === 'loueur' && d.client ? clientDe(x, d.client) : null;

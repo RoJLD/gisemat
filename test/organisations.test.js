@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ouvreBase } from '../src/base.js';
-import { lance, demande, MDP } from './outils.js';
+import { lance, demande, MDP, siretTest } from './outils.js';
 
 let A;
 before(async () => { A = await lance(); });
@@ -102,7 +102,7 @@ test('un client créé en double chez deux loueurs redevient une seule organisat
   const un = await loueur('Loueur Un'), deux = await loueur('Loueur Deux');
   const { id: f1 } = await un.agit('ajouterClient', { nom: 'BTP Exemple' }), { id: f2 } = await deux.agit('ajouterClient', { nom: 'BTP Exemple' });
   const siege = await A.invite(un, ['siege'], f1), double = await A.invite(deux, ['chef'], f2);
-  await double.agit('commander', demande()); await reprise(siege);
+  await double.agit('commander', demande()); await reprise(siege); await deux.agit('modifierClient', { id: f2, facturation: { siret: siretTest((await siege.etat()).identite.siren) } });
   const email = (await deux.etat()).equipe.find(p => p.client).email, { codeLoueur } = await siege.agit('creerCode');
   assert.match((await deux.agit('relierClient', { code: codeLoueur })).erreur, /déjà un client/);
   assert.equal((await deux.agit('relierClient', { code: codeLoueur, client: f2 })).id, f2);

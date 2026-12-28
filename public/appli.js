@@ -235,8 +235,9 @@ const A = {
   reprendre: () => ouvre(dialogues.reprendre(S)),
   async demanderVerification() { if (await agit('demanderVerification', { siren: val('id-siren') }, 'Vérification', 'Demande envoyée.')) { vide('id-siren'); dessine(); } },
   async prouverIdentite() { if (await agit('prouverIdentite', { code: val('id-code') }, 'Identité', 'Identité vérifiée.')) { vide('id-code'); dessine(); } },
-  identite: v => ouvre(dialogues.identite(S.E.identites.find(x => x.utilisateur === v))),
-  async codeIdentite(v) { const r = await agit('codeIdentite', { id: v, contact: val('id-contact') }, 'Identité'); if (r) ouvre(dialogues.code(r.codeIdentite, 'Code à dicter à l’entreprise')); },
+  // La demande telle qu'elle est affichée : si elle change pendant l'appel, le serveur refuse le code.
+  identite: v => { S.appel = S.E.identites.find(x => x.utilisateur === v); ouvre(dialogues.identite(S.appel)); },
+  async codeIdentite(v) { const r = await agit('codeIdentite', { id: v, siren: S.appel.siren, contact: val('id-contact') }, 'Identité'); if (r) ouvre(dialogues.code(r.codeIdentite, 'Code à dicter à l’entreprise')); },
   refuserIdentite: v => agit('refuserIdentite', { id: v, motif: val('id-motif') }, 'Identité', 'Demande refusée.'),
   async creerCode() { const r = await agit('creerCode', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 

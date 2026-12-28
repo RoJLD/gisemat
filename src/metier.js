@@ -20,8 +20,10 @@ export const REGLAGES = {
 export const reglageValide = (k, v) => typeof v === 'number' && Number.isFinite(v) && v >= (Object.hasOwn(DECHETS, k) ? -5000 : 0) && v <= 5000 && (k.startsWith('inc') || Number.isInteger(v));
 
 const FUSEAU = 'Europe/Paris';
-export const jourDe = t => new Intl.DateTimeFormat('sv-SE', { timeZone: FUSEAU }).format(t);
-export const heureDe = t => Number(new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, hour: '2-digit', hourCycle: 'h23' }).format(t));
+// Préparer un format coûte bien plus que s'en servir : un seul de chaque.
+const JOUR = new Intl.DateTimeFormat('sv-SE', { timeZone: FUSEAU }), HEURE = new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, hour: '2-digit', hourCycle: 'h23' });
+export const jourDe = t => JOUR.format(t);
+export const heureDe = t => Number(HEURE.format(t));
 const enDate = j => new Date(j + 'T00:00:00Z');
 export const plus = (j, n) => { const d = enDate(j); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /**
@@ -78,6 +80,8 @@ export function disponibles({ bennes, commandes }, vol, jour, t, { sauf, ferme =
 /** Le client attend la première benne libre, jusqu'à fileMax. Passé ce jour, la commande redevient une demande à traiter. */
 export const enFile = (c, jour) => c.statut === 'attente' && !!c.fileMax && c.fileMax >= jour;
 export const FILE_MAX = 60;
+/** Commandes qu'un même client peut avoir en file chez un loueur. Chacune est relue à chaque changement du planning. */
+export const FILE_CLIENT = 20;
 /**
  * Premier passage possible pour une commande en file, ou null. Jamais le jour même : le client doit être prévenu avant.
  * Les demandes arrivées avant elle gardent leur benne, celles arrivées après ne comptent pas.
@@ -86,8 +90,10 @@ export function placeEnFile({ bennes, commandes, reglages }, c, t) {
   const devant = commandes.filter(x => x.statut !== 'attente' || x.cree < c.cree || (x.cree === c.cree && x.id < c.id)), p = { bennes, commandes, reglages };
   for (const jour of joursReservables(t)) {
     if (jour === jourDe(t) || jour < c.jour || jour > c.fileMax) continue;
+    // La benne d'abord : sans elle, inutile de chercher un créneau.
+    if (disponibles({ bennes, commandes: devant }, c.vol, jour, t, { sauf: c.id }) < 1) continue;
     const creneau = CRENEAUX.findIndex((_, i) => !empechement(p, { jour, creneau: i, prio: false, sol: c.sol, sauf: c.id }, t));
-    if (creneau >= 0 && disponibles({ bennes, commandes: devant }, c.vol, jour, t, { sauf: c.id }) > 0) return { jour, creneau };
+    if (creneau >= 0) return { jour, creneau };
   }
   return null;
 }

@@ -112,3 +112,21 @@ test('une commande en file ne prend pas de place dans un camion avant d’avoir 
   assert.equal(placeEnFile({ bennes, reglages, commandes: [c, autre({ fileMax: dans(21) })] }, c, t).jour, passage());
   assert.equal(placeEnFile({ bennes, reglages, commandes: [c, autre()] }, c, t).jour, passage(1), 'camion complet : le jour suivant');
 });
+
+test('un client ne remplit pas la file sans limite, et une longue file reste rapide', async () => {
+  const { patron, un, deux, premiere } = await monte();
+  for (let i = 0; i < 20; i++) assert.equal((await un.agit('commander', attend())).code, 200);
+  assert.match((await un.agit('commander', attend())).erreur, /déjà 20 commandes/); assert.equal((await deux.agit('commander', attend())).code, 200, 'un autre client garde sa place');
+  await un.agit('annuler', { id: (await un.etat()).commandes.find(c => c.fileMax).id }); assert.equal((await un.agit('commander', attend())).code, 200);
+  const c = A.db.un('SELECT * FROM commandes WHERE prestataire=(SELECT prestataire FROM commandes WHERE id=?) AND fileMax IS NOT NULL', premiere.id);
+  A.db.transaction(() => { for (let i = 0; i < 300; i++) A.db.ajoute('commandes', { ...c, id: 'long-' + i, ref: 'L-' + i }); });
+  const t = performance.now(); assert.equal((await patron.agit('ajouterClient', { nom: 'Encore un' })).code, 200);
+  assert.ok(performance.now() - t < 2000, 'une action ne bloque pas le serveur');
+});
+
+test('les SMS vers un même numéro sont limités par jour', async () => {
+  const { patron, premiere } = await monte(), jours = [passage(0), passage(1)];
+  for (let i = 0; i < 40; i++) await patron.agit('decaler', { id: premiere.id, jour: jours[i % 2], creneau: 1 });
+  const L = A.db.tous('SELECT statut FROM sms WHERE commande=?', premiere.id); assert.ok(L.length > 30);
+  assert.equal(L.filter(s => s.statut !== 'echec').length, 30);
+});
