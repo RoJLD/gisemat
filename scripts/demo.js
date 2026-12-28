@@ -49,4 +49,7 @@ fais(patron2, 'relierConfrere', { code: fais(patron, 'codeConfrere', {}).codeLou
 fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240 });
 await comptes.inscrit({ code: CODE, role: 'recyclerie', entreprise: 'Recyclerie Exemple (fictif)', nom: 'Charlie, recyclerie', email: 'recyclerie@demo.test', mdp: MDP }, 'demo');
 
-serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'patron2', 'recyclerie'].map(k => k + '@demo.test').join(', ')}`));
+// Un compte pour la vue de la plateforme
+db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
+await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
+serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));

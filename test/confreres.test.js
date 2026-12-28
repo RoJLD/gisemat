@@ -1,12 +1,17 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { lance, demande, demain } from './outils.js';
-import { configEnv } from '../src/serveur.js';
+import { lance, demande, demain, MDP } from './outils.js';
 
 let A;
-before(async () => { A = await lance({ commission: 7.5 }); });
+before(async () => { A = await lance(); assert.equal((await (await operateur(A)).agit('fixerCommissionConfreres', { taux: 7.5 })).code, 200); });
 after(() => A.ferme());
 
+const operateur = async S => {
+  const v = S.visiteur(), id = 'op';
+  if (!S.db.un('SELECT 1 FROM utilisateurs WHERE id=?', id)) S.db.ajoute('utilisateurs', { id, plateforme: 1, nom: 'Opérateur', email: 'op@exemple.fr', profils: '[]', cree: Date.now() });
+  await v.post('/api/lien/utiliser', { jeton: S.comptes.creeLien(id).split('/').at(-1), mdp: MDP });
+  return v;
+};
 const lie = async (a, b) => assert.equal((await a.agit('relierConfrere', { code: (await b.agit('codeConfrere')).codeLoueur })).code, 200);
 /** Un loueur sans benne, son client, et deux confrères qui en ont. */
 const reseau = async (S = A) => {
@@ -59,6 +64,8 @@ test('le confrère fait le travail, le client et ses prix restent au premier lou
   await deux.agit('peserVide', { id, kg: 11000, constate: 'bois', bonEtat: true });
   assert.equal((await siege.etat()).commandes[0].total, 290 + 20 + 160, 'les prix du loueur du client');
   const f = (await deux.etat()).commandes[0]; assert.deepEqual([f.statut, f.prixConfrere, f.commission], ['terminee', 200, 15]);
+  assert.equal((await deux.etat()).stock.bois.entre, 3000, 'la matière est chez celui qui l’a pesée'); assert.equal((await un.etat()).stock.bois.entre, 0);
+  assert.deepEqual((await (await operateur(A)).etat()).confreres30, { n: 1, prix: 200, commission: 15 });
   const { nom, n } = A.db.un('SELECT o.nom, count(*) AS n FROM sms s JOIN organisations o ON o.id=s.prestataire WHERE s.commande=? GROUP BY o.id', id);
   assert.equal(nom, 'Loueur Un'); assert.equal(n, 3);
 });
@@ -80,6 +87,13 @@ test('une commande prise compte dans la capacité du confrère, plus dans celle 
   assert.deepEqual([await libre(un), await libre(deux)], [false, true]);
   await deux.agit('prendre', { id: (await besoin(deux)).id });
   assert.deepEqual([await libre(un), await libre(deux)], [true, false]);
+});
+
+test('un loueur suspendu ne prend pas de commande à un confrère', async () => {
+  const { deux, trois, confie } = await reseau(), op = await operateur(A); await confie();
+  const id = A.db.un('SELECT organisation FROM utilisateurs WHERE id=?', (await deux.etat()).moi.id).organisation, b = (await besoin(deux)).id;
+  await op.agit('suspendre', { id, motif: 'Assurance expirée' });
+  assert.match((await deux.agit('prendre', { id: b })).erreur, /suspendu/); assert.equal((await trois.agit('prendre', { id: b })).code, 200);
 });
 
 test('retirer, annuler ou rendre une commande proposée', async () => {
@@ -106,8 +120,8 @@ test('un confrère retiré ne voit plus rien, un code de client ne fait pas un c
 });
 
 test('sans taux fixé, aucune commission n’est comptée', async () => {
-  assert.equal(configEnv({}).commission, null); assert.equal(configEnv({ COMMISSION_CONFRERES: '7,5' }).commission, 7.5); assert.throws(() => configEnv({ COMMISSION_CONFRERES: 'dix' }));
-  const B = await lance(), { deux, confie } = await reseau(B); await confie();
+  const B = await lance(), { deux, un, confie } = await reseau(B); await confie();
+  assert.equal((await un.agit('fixerCommissionConfreres', { taux: 0 })).code, 403);
   const b = await besoin(deux); assert.equal(b.taux, null); assert.equal(b.commission, null);
   await B.ferme();
 });

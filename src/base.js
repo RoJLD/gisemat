@@ -57,6 +57,25 @@ CREATE TABLE sms (
 ) STRICT;
 CREATE INDEX smsAEnvoyer ON sms(statut, prochain);
 `, `
+ALTER TABLE prestataires ADD COLUMN suspendu TEXT;
+ALTER TABLE commandes ADD COLUMN pleinPar TEXT NOT NULL DEFAULT 'main';
+ALTER TABLE commandes ADD COLUMN videPar TEXT NOT NULL DEFAULT 'main';
+CREATE TABLE plateforme (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL) STRICT;
+-- Dernier poids envoyé par le boîtier de la bascule. On ne garde que l'empreinte de sa clé.
+CREATE TABLE bascules (
+  prestataire TEXT PRIMARY KEY REFERENCES prestataires(id), hash TEXT NOT NULL UNIQUE, kg INTEGER, stable INTEGER NOT NULL DEFAULT 0, recu INTEGER
+) STRICT;
+CREATE TABLE documents (
+  id TEXT PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES prestataires(id), type TEXT NOT NULL, nom TEXT NOT NULL, mime TEXT NOT NULL,
+  contenu BLOB NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'attente' CHECK (statut IN ('attente','valide','refuse')),
+  motif TEXT, par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX documentsParPrestataire ON documents(prestataire, type);
+CREATE TABLE sorties (
+  id INTEGER PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES prestataires(id), dechet TEXT NOT NULL, kg INTEGER NOT NULL,
+  vers TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+`, `
 -- Chaque acteur est une organisation indépendante, avec un ou plusieurs rôles.
 ALTER TABLE prestataires RENAME TO organisations;
 -- gerant : le loueur qui gère les accès d'un client, tant que ce client ne les a pas repris en main.
@@ -79,7 +98,7 @@ ALTER TABLE clients2 RENAME TO clients;
 CREATE INDEX clientsParOrganisation ON clients(organisation);
 CREATE TABLE utilisateurs2 (
   id TEXT PRIMARY KEY, organisation TEXT, role TEXT,
-  -- 1 : opérateur de la plateforme, au-dessus de toutes les organisations. Ses écrans ne sont pas encore faits.
+  -- 1 : opérateur de la plateforme, au-dessus de toutes les organisations.
   plateforme INTEGER NOT NULL DEFAULT 0,
   nom TEXT NOT NULL, email TEXT NOT NULL UNIQUE, mdp TEXT, profils TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1, cree INTEGER NOT NULL,
   CHECK ((plateforme = 1) = (organisation IS NULL)), CHECK ((organisation IS NULL) = (role IS NULL)),
@@ -134,6 +153,8 @@ export function ouvreBase(chemin, jusqua = MIGRATIONS.length) {
       db.exec('BEGIN IMMEDIATE');
       try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
     },
+    /** Copie complète et cohérente, même pendant que l'appli tourne. */
+    copie: chemin => db.prepare('VACUUM INTO ?').run(chemin),
     ferme: () => db.close(),
   };
   for (let v = db.prepare('PRAGMA user_version').get().user_version; v < jusqua; v++)

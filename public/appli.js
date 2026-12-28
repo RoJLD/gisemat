@@ -1,6 +1,6 @@
-import { appel, creeFile, applique, SansReseau } from './reseau.js';
+import { appel, envoieFichier, creeFile, applique, SansReseau } from './reseau.js';
 import { scanne } from './scan.js';
-import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK } from './vues.js';
+import { VUES, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve } from './vues.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
@@ -24,7 +24,7 @@ function dessine() {
 <div id="qui"><span>${esc(S.E.moi.nom)}<br>${esc(S.E.moi.entreprise)}</span><button data-a="sortir">Quitter</button></div></aside><main>
 ${S.horsLigne ? `<p class="alerte ecran"><strong>Sans réseau.</strong> Tu vois les dernières données reçues${envoi.length ? `. ${envoi.length > 1 ? envoi.length + ' actions partiront' : 'Une action partira'} dès que tu captes` : ''}.</p>` : envoi.length ? `<p class="alerte ecran">${envoi.length > 1 ? envoi.length + ' actions en cours' : 'Une action en cours'} d’envoi.</p>` : ''}
 ${echecs.map(a => `<div class="alerte rang bords ecran"><span><strong>À revoir : ${esc(a.libelle)}</strong><br>${esc(a.erreur)}</span><button data-a="oublie" data-v="${a.op}">J’ai compris</button></div>`).join('')}
-${VUES[S.vue](S)}</main></div>`;
+${S.E.suspendu ? `<p class="alerte ecran"><strong>Compte suspendu :</strong> les nouvelles commandes sont fermées.${S.E.suspendu === true ? '' : ' ' + esc(S.E.suspendu)}</p>` : ''}${VUES[S.vue](S)}</main></div>`;
   for (const id of ouverts) if (id && $(id)) $(id).open = true;
   if (f && $(f)) $(f).focus({ preventScroll: true });
 }
@@ -76,6 +76,13 @@ const verifieBenne = (num, vol) => {
 };
 const cle = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const passage = () => { const [jour, i] = (val('d-date') || '|').split('|'); return { jour, creneau: Number(i) }; };
+
+const auto = v => S.E.basculeBranchee && !S.V['main-' + v];
+async function copieTable(T) {
+  // Une cellule qui commence par = serait lue comme une formule
+  const cel = x => { const s = String(x ?? ''); return (/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/[\t\r\n]+/g, ' '); };
+  try { await navigator.clipboard.writeText(T.map(l => l.map(cel).join('\t')).join('\n')); dit('Copié. Colle-le dans ton tableur.'); } catch { dit('La copie est bloquée par ton navigateur.'); }
+}
 
 const A = {
   va,
@@ -167,20 +174,41 @@ const A = {
       if (dlg.open && $('video')) eteint = arrete; else arrete();
     } catch (e) { dlg.close(); dit(e.message); $(v)?.focus(); }
   },
-  async peserPlein(v) { const kg = poids('kg-' + v); if (!Number.isInteger(kg) || kg < 1) { dit('Tape le poids en kg.'); return; } if (await agit('peserPlein', { id: v, kg }, `Poids plein ${kg} kg`, 'Poids plein enregistré.')) { vide('kg-' + v); dessine(); } },
+  main: v => { S.V['main-' + v] = '1'; dessine(); $('kg-' + v)?.focus(); },
+  async cleBascule() { const r = await agit('brancherBascule', {}, 'Bascule'); if (r) ouvre(dialogues.cle(r.secret)); },
+  async peserPlein(v) { if (auto(v)) { await agit('peserPlein', { id: v, bascule: true }, 'Poids plein', 'Poids plein enregistré.'); return; } const kg = poids('kg-' + v); if (!Number.isInteger(kg) || kg < 1) { dit('Tape le poids en kg.'); return; } if (await agit('peserPlein', { id: v, kg }, `Poids plein ${kg} kg`, 'Poids plein enregistré.')) { vide('kg-' + v); dessine(); } },
   async peserVide(v, k) {
     const c = par(v), kg = poids('kg-' + v);
+    if (auto(v)) { await agit('peserVide', { id: v, bascule: true, constate: val('dc-' + v) || c.dechet, bonEtat: k === 'oui' }, 'Poids vide', 'Bon de pesée créé.'); return; }
     if (!Number.isInteger(kg) || kg < 1) { dit('Tape le poids en kg.'); return; }
     if (kg >= c.plein) { dit('Le poids vide doit être plus petit que le poids plein.'); return; }
     if (await agit('peserVide', { id: v, kg, constate: val('dc-' + v) || c.dechet, bonEtat: k === 'oui' }, `Poids vide ${kg} kg`, 'Bon de pesée créé.')) vide('kg-' + v, 'dc-' + v);
   },
   corriger: v => ouvre(dialogues.corriger(S, par(v))),
   corrigerOk: v => agit('corrigerPesee', { id: v, plein: poids('co-plein'), vide: poids('co-vide'), constate: val('co-dechet') }, 'Correction', 'Bon corrigé.'),
-  async copier() {
+  // Plateforme, documents, matière et relevé
+  suspendre: v => ouvre(dialogues.suspendre(S.E.prestataires.find(p => p.id === v))),
+  suspendreOk: v => agit('suspendre', { id: v, motif: val('su-motif') }, 'Suspendre', 'Entreprise suspendue.'),
+  reactiver: v => agit('reactiver', { id: v }, 'Suspension', 'Suspension levée.'),
+  docOui: v => agit('traiterDocument', { id: v, ok: true }, 'Document', 'Document validé.'),
+  docNon: v => ouvre(dialogues.refusDoc(v)),
+  docNonOk: v => agit('traiterDocument', { id: v, ok: false, motif: val('rd-motif') }, 'Document', 'Document refusé.'),
+  async taux() { const t = val('taux').replace(',', '.'), n = Number(t); if (!t || !Number.isFinite(n)) { dit('Entre un pourcentage.'); return; } if (await agit('fixerCommission', { taux: n }, 'Commission', 'Taux enregistré.')) { vide('taux'); dessine(); } },
+  async tauxConfreres() { const t = val('taux-c').replace(',', '.'), n = Number(t); if (!t || !Number.isFinite(n)) { dit('Entre un pourcentage.'); return; } if (await agit('fixerCommissionConfreres', { taux: n }, 'Commission', 'Taux enregistré.')) { vide('taux-c'); dessine(); } },
+  async deposer(v) {
+    const f = $('do-f-' + v).files[0], expire = val('do-d-' + v);
+    if (!f) { dit('Choisis le fichier.'); return; }
+    if (!expire) { dit('Indique sa date de fin de validité.'); return; }
+    if (f.size > 10 * 1024 * 1024) { dit('Ce fichier dépasse 10 Mo.'); return; }
+    dit('Envoi du document…');
+    try { await envoieFichier('/api/document?' + new URLSearchParams({ type: v, expire, nom: f.name }), f); } catch (e) { dit(e.message); return; }
+    vide('do-d-' + v); await recharge(); dit('Document déposé. Il sera contrôlé par la plateforme.');
+  },
+  async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, vers: val('so-v') }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v'); dessine(); } },
+  copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), S.E.dechets[c.constate], c.net, ...(prix ? [c.total] : [])])]); },
+  copier() {
     const L = S.commandes.filter(c => c.net), d = S.E.dechets, prix = L.some(c => 'total' in c);
-    const cel = x => { const s = String(x ?? ''); return (/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/[\t\r\n]+/g, ' '); };
-    const t = [['Bon', 'Date', 'Adresse', 'Benne', 'Déchet', 'Plein kg', 'Vide kg', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), c.adresse, c.num, d[c.constate], c.plein, c.vide, c.net, ...(prix ? [c.total ?? ''] : [])])].map(l => l.map(cel).join('\t')).join('\n');
-    try { await navigator.clipboard.writeText(t); dit('Copié. Colle-le dans ton tableur.'); } catch { dit('La copie est bloquée par ton navigateur.'); }
+    return copieTable([['Bon', 'Date', 'Adresse', 'Benne', 'Déchet', 'Plein kg', 'Vide kg', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), c.adresse, c.num, d[c.constate], c.plein, c.vide, c.net, ...(prix ? [c.total ?? ''] : [])])]);
   },
 
   // Parc, équipe, réglages
@@ -202,7 +230,7 @@ const A = {
   changerProfils: () => agit('changerProfils', { id: S.personne.id, profils: S.F.profils }, 'Droits', 'Droits enregistrés.'),
   async nouveauLien() { const r = await agit('nouveauLien', { id: S.personne.id }, 'Lien'); if (r) ouvre(dialogues.lien(r.lien)); },
   retirerAcces: () => agit('retirerAcces', { id: S.personne.id }, 'Accès', 'Accès retiré.'),
-  async copierLien() { try { await navigator.clipboard.writeText($('lien').value); dit('Lien copié.'); } catch { $('lien').select(); dit('Copie-le à la main.'); } },
+  async copierLien() { try { await navigator.clipboard.writeText($('lien').value); dit('Copié.'); } catch { $('lien').select(); dit('Copie-le à la main.'); } },
   async regler() {
     const d = {};
     for (const i of document.querySelectorAll('[data-r]')) { const n = Number(i.value.trim().replace(',', '.')); if (i.value.trim() === '' || !Number.isFinite(n)) { dit('Tape un nombre.'); i.focus(); return; } d[i.dataset.r] = n; }
@@ -219,6 +247,7 @@ document.addEventListener('click', async e => {
   try { await A[b.dataset.a](b.dataset.v, b.dataset.k); } finally { delete b.dataset.occupe; }
 });
 document.addEventListener('input', e => { if (e.target.id && e.target.type !== 'password') S.V[e.target.id] = e.target.value; });
+document.addEventListener('change', e => { if (['re-mois', 're-client'].includes(e.target.id)) { S.V[e.target.id] = e.target.value; dessine(); } });
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, b = f.querySelector('button[type=submit]'), d = Object.fromEntries(new FormData(f));
@@ -233,6 +262,13 @@ document.addEventListener('submit', async e => {
 document.addEventListener('focusout', () => setTimeout(() => { if (attend && !occupe()) dessine(); }, 200));
 const reveil = () => { if (S.E && document.visibilityState === 'visible') recharge(true); };
 addEventListener('online', reveil); document.addEventListener('visibilitychange', reveil); setInterval(reveil, 20000);
+// Suit la bascule seulement quand son écran est ouvert
+setInterval(async () => {
+  if (!S.E?.basculeBranchee || S.vue !== 'bascule' || document.visibilityState !== 'visible' || !S.commandes.some(c => c.statut === 'enlevee')) return;
+  const avant = JSON.stringify(S.bascule);
+  try { S.bascule = await appel('GET', '/api/bascule'); } catch { S.bascule = null; }
+  if (JSON.stringify(S.bascule) !== avant && !occupe()) dessine();
+}, 1500);
 addEventListener('offline', () => { if (S.E) { S.horsLigne = true; if (!occupe()) dessine(); } });
 addEventListener('hashchange', demarre);
 

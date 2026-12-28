@@ -29,13 +29,16 @@ Le nom est dans `src/marque.js`, les logos et icônes dans `public/`.
 - **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
 - **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Dès que le client crée un code pour un autre loueur, il les gère seul.
-- **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La commission se règle avec `COMMISSION_CONFRERES` : elle est calculée, pas encore facturée.
+- **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est calculée, pas encore facturée.
 - **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
-- **Bascule :** poids saisis à la main, bon créé automatiquement, surpoids et mauvais tri calculés.
+- **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
 - **SMS au chantier :** notés dans l'appli par défaut, envoyés pour de vrai avec une clé Brevo.
+- **Matière :** stock par matière et registre des sorties.
+- **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
+- **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
 
-Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, carte, supplément de poids entre confrères, vente de matière, factures, paiement, bascule connectée, photos, vue de l'opérateur de la plateforme. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, carte, supplément de poids entre confrères, vente de matière, factures, paiement, photos, support. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Mettre en ligne
 
@@ -43,8 +46,22 @@ Copie `.env.example` en `.env`, puis lance `node --env-file=.env src/serveur.js`
 
 - Mets `PRODUCTION=1` et place l'appli derrière un proxy `https` qui transmet l'en-tête `Host` d'origine.
 - Choisis un `CODE_INSCRIPTION`. Sans lui, personne ne peut créer d'entreprise en production.
-- Lance un seul serveur à la fois : la base est un fichier SQLite. Sauvegarde-la avec `sqlite3 uberwaste.db ".backup copie.db"`.
+- Lance un seul serveur à la fois : la base est un fichier SQLite.
+- Une copie de la base est faite chaque jour dans `sauvegardes/`, à côté d'elle, et les 7 dernières sont gardées. Copie-les aussi ailleurs : elles sont sur le même disque et contiennent les documents déposés.
+- Accès à la vue de la plateforme : `npm run operateur -- adresse@exemple.fr "Prénom Nom"`.
 - Mot de passe oublié par le patron : `npm run lien -- adresse@exemple.fr`, avec les mêmes variables que le serveur.
+
+## Relier une bascule
+
+Dans l'écran Bascule, crée la clé, puis fais envoyer le poids par un boîtier branché sur l'indicateur, environ une fois par seconde :
+
+```sh
+curl -X POST https://adresse-de-l-appli/api/bascule \
+  -H "Authorization: Bearer CLE" -H "Content-Type: application/json" \
+  -d '{"kg": 14200, "stable": true}'
+```
+
+L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lecture de l'indicateur dépend de sa marque et reste à écrire avec le premier pilote.
 
 ## Code
 

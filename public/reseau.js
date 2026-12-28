@@ -3,6 +3,11 @@ const TERRAIN = ['partir', 'poser', 'enlever', 'signaler', 'peserPlein', 'peserV
 export class SansReseau extends Error {}
 export class Refuse extends Error { constructor(message, code) { super(message); this.code = code; } }
 
+export async function envoieFichier(chemin, fichier) {
+  let r, o;
+  try { r = await fetch(chemin, { method: 'POST', body: fichier, signal: AbortSignal.timeout(120000) }); o = await r.json(); } catch { throw new SansReseau('Le fichier n’est pas parti. Recommence quand tu captes.'); }
+  if (!r.ok) throw new Refuse(o.erreur ?? 'L’appli a eu un problème.', r.status);
+}
 export async function appel(methode, chemin, corps) {
   let r, o;
   try {

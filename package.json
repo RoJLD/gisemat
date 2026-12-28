@@ -9,6 +9,7 @@
     "start": "node src/serveur.js",
     "demo": "node scripts/demo.js",
     "lien": "node scripts/lien.js",
+    "operateur": "node scripts/operateur.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
