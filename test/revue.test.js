@@ -28,13 +28,13 @@ test('chaque condition manquante suffit à empêcher la fusion', () => {
     cas({}, { head: { sha: 'b'.repeat(40), repo: depot } }), cas({}, { head: { sha, repo: { full_name: 'autre/uberwaste' } } }), cas({}, { head: { sha, repo: null } }),
     cas({}, { base: { ref: 'claude/autre', repo: depot } }), cas({ retard: 1 }), cas({ retard: undefined }),
     cas({ tests: t.slice(1) }), cas({ tests: [...t, { ...t[0], id: 9, conclusion: 'failure' }] }), cas({ tests: [t[0], { ...t[1], conclusion: null }] }),
-    cas({ tests: t.map(x => ({ ...x, app: { slug: 'autre' } })) }),
     cas({ revue: null }), cas({ revue: avis({ graves: [defaut] }) }),
   ]) { const d = decide(regle, c); assert.equal(d.fusionne, false); assert.equal(d.blocages.length, 1); }
 });
 
-test('sans aucun test lancé, rien ne fusionne', () => {
+test('sans test lancé par GitHub Actions, rien ne fusionne', () => {
   assert.equal(decide(regle, cas({ tests: [] })).fusionne, false);
+  assert.equal(decide(regle, cas({ tests: cas().tests.map(x => ({ ...x, app: { slug: 'autre' } })) })).fusionne, false);
 });
 
 test('l’accord de Robin est demandé par les fichiers ou par la revue', () => {
