@@ -3,6 +3,7 @@ WORKDIR /appli
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src src
+COPY data data
 COPY public public
 COPY marque marque
 COPY scripts scripts

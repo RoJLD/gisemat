@@ -2,6 +2,7 @@ import { randomUUID, randomInt } from 'node:crypto';
 import { Refus } from './refus.js';
 import { texte, courriel } from './comptes.js';
 import { droitsDe, PROFILS, PROFILS_CLIENT } from './droits.js';
+import { voitCommande } from './visible.js';
 import * as m from './metier.js';
 
 const VIEUX = 7 * 864e5, FRAIS = 60 * 60e3;
@@ -78,10 +79,25 @@ export function actions(db, comptes, bascule) {
   };
   const passage = d => ({ jour: libre(d.jour, 10), creneau: d.creneau, prio: !!d.prio });
   const personne = (x, id) => {
-    const p = db.un('SELECT * FROM utilisateurs WHERE id=? AND prestataire=? AND actif=1', String(id), x.u.prestataire);
+    const p = db.un(`SELECT u.* FROM utilisateurs u WHERE u.id=? AND u.actif=1 AND CASE WHEN u.client IS NULL THEN u.prestataire=?
+      ELSE EXISTS (SELECT 1 FROM acces a WHERE a.utilisateur=u.id AND a.prestataire=?) END`, String(id), x.u.prestataire, x.u.prestataire);
     if (!p) throw new Refus('Cette personne est introuvable.', 404);
     return p;
   };
+  const eteint = id => { db.change('utilisateurs', id, { actif: 0 }); db.fait('DELETE FROM sessions WHERE utilisateur=?', id); db.fait('DELETE FROM liens WHERE utilisateur=?', id); };
+  /** Retire l'accès chez un prestataire. Le compte reste s'il sert encore ailleurs. */
+  const sortDe = (id, prestataire) => {
+    db.fait('DELETE FROM acces WHERE utilisateur=? AND prestataire=?', id, prestataire);
+    const autre = db.un('SELECT * FROM acces WHERE utilisateur=? AND accepte=1 ORDER BY cree', id);
+    if (autre) db.change('utilisateurs', id, { prestataire: autre.prestataire, client: autre.client });
+    else { db.fait('DELETE FROM acces WHERE utilisateur=?', id); eteint(id); }
+  };
+  const ticket = (x, id) => {
+    const k = db.un('SELECT * FROM tickets WHERE id=?', String(id));
+    if (!k || (!x.u.plateforme && k.auteur !== x.u.id)) throw new Refus('Cette demande est introuvable.', 404);
+    return k;
+  };
+  const visible = (x, id) => { if (!voitCommande(db, x.u, id)) throw new Refus('Cette commande est introuvable.', 404); return id; };
   const garderUnPatron = x => {
     if (!db.tous('SELECT profils, client FROM utilisateurs WHERE prestataire=? AND actif=1 AND mdp IS NOT NULL', x.u.prestataire)
       .some(u => droitsDe({ client: u.client, profils: JSON.parse(u.profils) }).equipe >= 3)) throw new Refus('Il faut garder au moins un patron actif.');
@@ -296,27 +312,67 @@ export function actions(db, comptes, bascule) {
     inviter: [interne('equipe', 3), (x, d) => {
       const email = courriel(d.email), nom = texte(d.nom, 'le nom', 100), cl = d.client ? clientDe(x, d.client).id : null, p = profils(d.profils, cl ? PROFILS_CLIENT : PROFILS);
       const deja = db.un('SELECT * FROM utilisateurs WHERE email=?', email);
+      if (deja?.actif && deja.client && cl) {
+        if (db.un('SELECT 1 FROM acces WHERE utilisateur=? AND prestataire=?', deja.id, x.u.prestataire)) throw new Refus('Cette personne a déjà un accès.');
+        db.ajoute('acces', { utilisateur: deja.id, client: cl, prestataire: x.u.prestataire, profils: p, accepte: 0, cree: x.t });
+        note(x, null, 'Accès proposé', `${email}, ${p}`);
+        return { dejaCompte: true };
+      }
       if (deja && (deja.actif || deja.prestataire !== x.u.prestataire)) throw new Refus('Cette adresse a déjà un compte.');
       const id = deja?.id ?? randomUUID();
       if (deja) db.change('utilisateurs', id, { nom, client: cl, profils: p, mdp: null, actif: 1 });
       else db.ajoute('utilisateurs', { id, prestataire: x.u.prestataire, client: cl, nom, email, profils: p, cree: x.t });
+      if (cl) db.ajoute('acces', { utilisateur: id, client: cl, prestataire: x.u.prestataire, profils: p, accepte: 1, cree: x.t });
       note(x, null, 'Accès donné', `${nom}, ${p}`);
       return { lien: comptes.creeLien(id) };
     }],
-    nouveauLien: [interne('equipe', 3), (x, d) => { const p = personne(x, d.id); note(x, null, 'Nouveau lien d’accès', p.nom); return { lien: comptes.creeLien(p.id) }; }],
+    nouveauLien: [interne('equipe', 3), (x, d) => {
+      const p = personne(x, d.id);
+      // Ce lien permet de prendre le compte : un prestataire ne doit pas pouvoir entrer chez un autre.
+      if (p.client && db.un('SELECT 1 FROM acces WHERE utilisateur=? AND prestataire<>?', p.id, x.u.prestataire)) throw new Refus('Cette personne a aussi un accès chez un autre prestataire. Seule la plateforme peut lui refaire un lien.', 409);
+      note(x, null, 'Nouveau lien d’accès', p.nom);
+      return { lien: comptes.creeLien(p.id) };
+    }],
     changerProfils: [interne('equipe', 3), (x, d) => {
       const p = personne(x, d.id), nv = profils(d.profils, p.client ? PROFILS_CLIENT : PROFILS);
-      db.change('utilisateurs', p.id, { profils: nv }); garderUnPatron(x); note(x, null, 'Droits changés', `${p.nom}, ${nv}`);
+      if (p.client) db.fait('UPDATE acces SET profils=? WHERE utilisateur=? AND prestataire=?', nv, p.id, x.u.prestataire);
+      else { db.change('utilisateurs', p.id, { profils: nv }); garderUnPatron(x); }
+      note(x, null, 'Droits changés', `${p.nom}, ${nv}`);
     }],
     retirerAcces: [interne('equipe', 3), (x, d) => {
       const p = personne(x, d.id);
-      db.change('utilisateurs', p.id, { actif: 0 });
-      db.fait('DELETE FROM sessions WHERE utilisateur=?', p.id); db.fait('DELETE FROM liens WHERE utilisateur=?', p.id);
-      garderUnPatron(x); note(x, null, 'Accès retiré', p.nom);
+      if (p.client) sortDe(p.id, x.u.prestataire);
+      else { eteint(p.id); garderUnPatron(x); }
+      note(x, null, 'Accès retiré', p.nom);
     }],
+    /** La personne d'un client accepte ou refuse l'accès proposé par un autre prestataire. */
+    repondreAcces: [client, (x, d) => {
+      const a = db.un('SELECT * FROM acces WHERE utilisateur=? AND prestataire=? AND accepte=0', x.u.id, String(d.prestataire));
+      if (!a) throw new Refus('Cette invitation est introuvable.', 404);
+      if (d.ok === true) db.fait('UPDATE acces SET accepte=1 WHERE utilisateur=? AND prestataire=?', x.u.id, a.prestataire);
+      else db.fait('DELETE FROM acces WHERE utilisateur=? AND prestataire=?', x.u.id, a.prestataire);
+      db.ajoute('journal', { prestataire: a.prestataire, par: x.u.nom, quoi: d.ok === true ? 'Accès accepté' : 'Accès refusé', detail: '', le: x.t, recu: x.t });
+    }],
+    placerDepot: [interne('parc', 3), (x, d) => { const depot = texte(d.adresse, 'l’adresse du dépôt'); db.change('prestataires', x.u.prestataire, { depot }); note(x, null, 'Adresse du dépôt', depot); }],
+
+    // ---- Support : la personne et la plateforme, personne d'autre
+    ouvrirTicket: [x => !x.u.plateforme, (x, d) => {
+      const id = randomUUID(), sujet = parmi(d.sujet, m.SUJETS, 'le sujet'), t = texte(d.texte, 'ta demande', 4000);
+      db.ajoute('tickets', { id, prestataire: x.u.prestataire, auteur: x.u.id, commande: d.commande ? visible(x, d.commande) : null, sujet, cree: x.t });
+      db.ajoute('messages', { ticket: id, plateforme: 0, par: x.u.nom, texte: t, le: x.t });
+      return { id };
+    }],
+    repondreTicket: [() => true, (x, d) => {
+      const k = ticket(x, d.id);
+      db.ajoute('messages', { ticket: k.id, plateforme: x.u.plateforme ? 1 : 0, par: x.u.nom, texte: texte(d.texte, 'ton message', 4000), le: x.t });
+      db.change('tickets', k.id, { ferme: 0 });
+    }],
+    fermerTicket: [() => true, (x, d) => { db.change('tickets', ticket(x, d.id).id, { ferme: 1 }); }],
   };
 
-  return function agit(u, { op, type, donnees, faitLe }, t = Date.now()) {
+  return function agit(u, { op, type, donnees, faitLe, chez }, t = Date.now()) {
+    // Un onglet resté ouvert chez un autre prestataire ne doit pas y envoyer sa commande par erreur.
+    if (chez !== undefined && chez !== (u.prestataire ?? null)) throw new Refus('Tu as changé de prestataire dans un autre onglet. Vérifie, puis recommence.', 409);
     if (typeof op !== 'string' || !/^[\w-]{8,64}$/.test(op)) throw new Refus('Action illisible.');
     if (!Object.hasOwn(LISTE, type)) throw new Refus('Action inconnue.');
     if (!donnees || typeof donnees !== 'object') throw new Refus('Action illisible.');

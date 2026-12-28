@@ -75,6 +75,28 @@ CREATE TABLE sorties (
   id INTEGER PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES prestataires(id), dechet TEXT NOT NULL, kg INTEGER NOT NULL,
   vers TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
 ) STRICT;
+`, `
+-- Une personne d'un client peut commander chez plusieurs prestataires. Pour elle, ses droits sont ici, un par prestataire.
+CREATE TABLE acces (
+  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), client TEXT NOT NULL REFERENCES clients(id), prestataire TEXT NOT NULL REFERENCES prestataires(id),
+  profils TEXT NOT NULL, accepte INTEGER NOT NULL, cree INTEGER NOT NULL, PRIMARY KEY (utilisateur, prestataire)
+) STRICT;
+INSERT INTO acces SELECT id, client, prestataire, profils, 1, cree FROM utilisateurs WHERE client IS NOT NULL AND actif=1;
+ALTER TABLE sessions ADD COLUMN chez TEXT;
+ALTER TABLE prestataires ADD COLUMN depot TEXT;
+CREATE TABLE photos (
+  id TEXT PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), moment TEXT NOT NULL, contenu BLOB NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX photosParCommande ON photos(commande);
+CREATE TABLE tickets (
+  id TEXT PRIMARY KEY, prestataire TEXT NOT NULL REFERENCES prestataires(id), auteur TEXT NOT NULL REFERENCES utilisateurs(id),
+  commande TEXT REFERENCES commandes(id), sujet TEXT NOT NULL, ferme INTEGER NOT NULL DEFAULT 0, cree INTEGER NOT NULL
+) STRICT;
+CREATE INDEX ticketsParAuteur ON tickets(auteur);
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY, ticket TEXT NOT NULL REFERENCES tickets(id), plateforme INTEGER NOT NULL, par TEXT NOT NULL, texte TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX messagesParTicket ON messages(ticket);
 `];
 
 export function ouvreBase(chemin) {

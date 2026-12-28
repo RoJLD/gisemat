@@ -19,7 +19,7 @@ const fais = (u, type, donnees, t = Date.now()) => agit(u, { op: randomUUID(), t
 // En ligne, le code est inventé à chaque lancement : personne d'autre ne peut créer d'entreprise dans la démo.
 await comptes.inscrit({ code: CODE, entreprise: 'Bennes du Rhône (fictif)', nom: 'Camille, patron', email: 'patron@demo.test', mdp: MDP }, 'demo');
 const patron = parMail('patron@demo.test');
-fais(patron, 'regler', { camions: 2 }, t0);
+fais(patron, 'regler', { camions: 2 }, t0); fais(patron, 'placerDepot', { adresse: '1 chemin du Dépôt, 69200 Vénissieux' }, t0);
 for (const [num, vol, nb] of [['B-101', 8, 4], ['B-201', 10, 3], ['B-301', 15, 3], ['B-401', 30, 2]]) fais(patron, 'ajouterBennes', { num, vol, nb }, t0);
 const client = fais(patron, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id;
 const gens = {};
@@ -37,7 +37,12 @@ const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now()
 const d = commande(Date.now() - 6 * J, { dechet: 'cartons', vol: 30, adresse: '8 allée Modèle, 69100 Villeurbanne' }); pose(d, 'B-401', Date.now() - 5 * J); enl(d, Date.now() - 2 * J); fais(gens.chauffeur, 'enlever', { id: d, num: 'B-401' }, Date.now() - 36e5);
 commande(Date.now(), { prio: true }); commande(Date.now(), { dechet: 'platre', vol: 10, sol: 'rue', adresse: '4 quai du Test, 69007 Lyon' });
 
+// Un deuxième prestataire, qui propose au siège du client de commander aussi chez lui
+await comptes.inscrit({ code: CODE, entreprise: 'Isère Bennes (fictif)', nom: 'Charlie, patron', email: 'patron2@demo.test', mdp: MDP }, 'demo');
+const patron2 = parMail('patron2@demo.test');
+fais(patron2, 'ajouterBennes', { num: 'I-01', vol: 10, nb: 5 }, t0);
+fais(patron2, 'inviter', { nom: 'Alix', email: 'siege@demo.test', profils: ['siege'], client: fais(patron2, 'ajouterClient', { nom: 'BTP Exemple' }, t0).id });
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
 await comptes.utiliseLien({ jeton: comptes.creeLien('demo-plateforme').split('/').at(-1), mdp: MDP }, 'demo');
-serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
+serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', 'patron2', ...Object.keys(gens), 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
