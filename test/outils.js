@@ -16,8 +16,12 @@ export async function lance(config = {}) {
       const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0];
       return { code: r.status, ...(await r.json()) };
     };
+    const brut = async (method, chemin, body) => {
+      const r = await fetch(url + chemin, { method, headers: { cookie, 'x-forwarded-for': ip }, body });
+      return { code: r.status, octets: Buffer.from(await r.arrayBuffer()) };
+    };
     return {
-      appel, post: (c, o, h) => appel('POST', c, o, h), etat: () => appel('GET', '/api/etat'),
+      brut, appel, post: (c, o, h) => appel('POST', c, o, h), etat: () => appel('GET', '/api/etat'),
       agit: (type, donnees = {}, plus = {}) => appel('POST', '/api/action', { op: randomUUID(), type, donnees, ...plus }),
     };
   };

@@ -6,10 +6,10 @@ import { ROLES } from './droits.js';
 const scryptAsync = promisify(scrypt);
 const derive = (mdp, sel, N) => scryptAsync(mdp.normalize('NFKC'), sel, 32, { N, r: 8, p: 3, maxmem: 256 * N * 8 });
 const SESSION = 30 * 864e5, LIEN = 7 * 864e5;
-const empreinte = s => createHash('sha256').update(s).digest('hex');
+export const empreinte = s => createHash('sha256').update(s).digest('hex');
 // Sans les lettres et chiffres qui se confondent : ce code se dicte au téléphone.
 const LETTRES = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const nouveauJeton = () => randomBytes(32).toString('base64url');
+export const nouveauJeton = () => randomBytes(32).toString('base64url');
 
 // Le coût est gardé avec l'empreinte, pour pouvoir l'augmenter un jour sans bloquer les anciens comptes.
 export async function hache(mdp, N = 32768) {

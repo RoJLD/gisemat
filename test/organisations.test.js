@@ -100,6 +100,7 @@ test('un chantier et une recyclerie s’inscrivent seuls', async () => {
   for (const [a, d] of [['inviter', { nom: 'X', email: 'x4@exemple.fr', profils: ['responsable'] }], ['commander', demande()], ['creerCode', {}]]) assert.equal((await acheteur.agit(a, d)).code, 403, a);
   for (const [a, d] of [['commander', demande()], ['ajouterBennes', { num: 'Z1', vol: 8, nb: 1 }], ['relierClient', { code: 'X' }]]) assert.equal((await rec.agit(a, d)).code, 403, a);
   assert.equal((await rec.appel('GET', '/api/calendrier?vol=8')).code, 403);
+  for (const v of [rec, chantier]) assert.equal((await v.brut('POST', '/api/document?type=kbis&expire=2099-01-01', Buffer.from('%PDF-1.7'))).code, 403, 'les documents ne concernent que les loueurs');
   assert.equal((await A.visiteur().post('/api/inscription', { entreprise: 'X', role: 'pirate', nom: 'X', email: 'pirate@exemple.fr', mdp: MDP })).code, 400);
 });
 
@@ -110,24 +111,28 @@ test('un chantier ne lit pas le planning d’un loueur qui n’est pas le sien',
   assert.equal((await autre.appel('GET', '/api/calendrier?vol=8')).code, 200);
 });
 
-test('une base de la première version passe à la nouvelle sans rien perdre', () => {
+test('une base d’avant les organisations passe à la nouvelle sans rien perdre', () => {
   const dir = mkdtempSync(join(tmpdir(), 'uw-')), chemin = join(dir, 'a.db');
   try {
-    const v1 = ouvreBase(chemin, 1);
-    v1.fait("INSERT INTO prestataires VALUES ('p1','Un','{\"v8\":300}',1),('p2','Deux','{}',2)");
+    const v1 = ouvreBase(chemin, 2);
+    v1.fait("INSERT INTO prestataires VALUES ('p1','Un','{\"v8\":300}',1,NULL),('p2','Deux','{}',2,'motif')");
     v1.fait("INSERT INTO clients VALUES ('c1','p1','BTP',3),('c2','p2','BTP',4)");
     for (const [id, p, c, pr] of [['u1', 'p1', null, 'patron'], ['u2', 'p1', 'c1', 'siege'], ['u3', 'p2', 'c2', 'chef']]) v1.ajoute('utilisateurs', { id, prestataire: p, client: c, nom: id, email: id + '@x.fr', mdp: 'h', profils: JSON.stringify([pr]), cree: 5 });
     v1.ajoute('utilisateurs', { id: 'op', plateforme: 1, nom: 'op', email: 'op@x.fr', profils: '[]', cree: 5 });
     v1.ajoute('sessions', { hash: 's', utilisateur: 'u2', expire: 9 }); v1.ajoute('bennes', { id: 'b1', prestataire: 'p1', num: 'B1', vol: 8, cree: 1 });
     v1.ajoute('commandes', { id: 'k1', prestataire: 'p1', client: 'c1', auteur: 'u2', ref: 'R', source: 'Appli', statut: 'posee', dechet: 'bois', vol: 8, adresse: 'a', contactNom: '', contactTel: '', sol: 'prive', jour: '2026-01-05', creneau: 1, prix: 1, joursInclus: 1, locJour: 1, tonnesIncluses: 1, prixSup: 1, benne: 'b1', cree: 1 });
     v1.ajoute('journal', { prestataire: 'p1', par: 'u1', quoi: 'q', detail: '', le: 1, recu: 1 });
+    v1.ajoute('bascules', { prestataire: 'p1', hash: 'h' }); v1.ajoute('sorties', { prestataire: 'p1', dechet: 'bois', kg: 1, vers: 'x', par: 'u1', le: 1 });
+    v1.ajoute('documents', { id: 'd', prestataire: 'p2', type: 'kbis', nom: 'k', mime: 'application/pdf', contenu: Buffer.from('x'), expire: '2099-01-01', par: 'u3', le: 1 });
     v1.ferme();
     const v2 = ouvreBase(chemin);
     assert.deepEqual(v2.tous('SELECT id, organisation, role FROM utilisateurs ORDER BY id').map(u => [u.id, u.organisation, u.role].join()), ['op,,', 'u1,p1,loueur', 'u2,c1,chantier', 'u3,c2,chantier']);
     assert.deepEqual(v2.tous("SELECT o.gerant, r.role FROM organisations o JOIN roles r ON r.organisation=o.id ORDER BY o.id").map(o => [o.gerant, o.role].join()), ['p1,chantier', 'p2,chantier', ',loueur', ',loueur']);
     assert.equal(v2.un('SELECT k.organisation FROM commandes c JOIN clients k ON k.id=c.client').organisation, 'c1');
     assert.equal(v2.un('SELECT reglages FROM organisations WHERE id=?', 'p1').reglages, '{"v8":300}');
-    for (const t of ['sessions', 'bennes', 'journal']) assert.equal(v2.tous(`SELECT * FROM ${t}`).length, 1, t);
+    for (const t of ['sessions', 'bennes', 'journal', 'bascules', 'sorties', 'documents']) assert.equal(v2.tous(`SELECT * FROM ${t}`).length, 1, t);
+    assert.equal(v2.un("SELECT suspendu FROM organisations WHERE id='p2'").suspendu, 'motif');
+    assert.throws(() => v2.fait("UPDATE documents SET prestataire='rien'"), /FOREIGN KEY/);
     // Les liens entre tables suivent les nouvelles tables, et sont de nouveau vérifiés.
     assert.throws(() => v2.fait("INSERT INTO sessions VALUES ('x','personne',1)"), /FOREIGN KEY/);
     assert.throws(() => v2.fait("UPDATE commandes SET client='rien'"), /FOREIGN KEY/);

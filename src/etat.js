@@ -1,16 +1,17 @@
 import { droitsDe, ROLES } from './droits.js';
-import { planning, reglagesDe } from './actions.js';
+import { planning, reglagesDe, stock } from './actions.js';
 import { Refus } from './refus.js';
 import * as m from './metier.js';
 
 const PRIX = ['prix', 'locJour', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
 const BASE = ['id', 'ref', 'statut', 'dechet', 'vol', 'adresse', 'cree'];
 const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'prio', 'echangeDe', 'joursInclus', 'tonnesIncluses', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
-const PESEE = ['plein', 'vide', 'net', 'constate', 'peseLe'];
+const PESEE = ['plein', 'vide', 'pleinPar', 'videPar', 'net', 'constate', 'peseLe'];
 const garde = (c, ...listes) => Object.fromEntries(listes.flat().map(k => [k, c[k]]));
 
 /** Tout ce que la personne a le droit de voir, et rien d'autre. */
 export function etat(db, u, t = Date.now()) {
+  if (u.plateforme) return etatPlateforme(db, u, t);
   const d = droitsDe(u), org = u.organisation;
   const r = {
     moi: { id: u.id, nom: u.nom, role: u.role, client: u.role === 'chantier', droits: d, entreprise: db.un('SELECT nom FROM organisations WHERE id=?', org).nom },
@@ -45,12 +46,12 @@ function montre(c, listes, problemes, d, t) {
 
 function vueChantier(db, u, d, t) {
   const { commandes, problemes } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation);
-  const loueurs = db.tous('SELECT o.id, o.nom FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(o => {
+  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, ...o }) => {
     const g = reglagesDe(db, o.id);
-    return { ...o, rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g } : {}) };
+    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g } : {}) };
   });
   // Le chantier connaît son loueur, pas le numéro de sa fiche chez lui.
-  return { loueurs, commandes: commandes.filter(c => d.prix || c.auteur === u.id).map(({ client, ...c }) => ({ ...montre(c, [BASE, SUIVI.filter(k => k !== 'client'), PESEE], problemes, d, t), loueur: c.prestataire })) };
+  return { loueurs, ...(loueurs.length && loueurs.every(l => l.suspendu) ? { suspendu: true } : {}), commandes: commandes.filter(c => d.prix || c.auteur === u.id).map(({ client, ...c }) => ({ ...montre(c, [BASE, SUIVI.filter(k => k !== 'client'), PESEE], problemes, d, t), loueur: c.prestataire })) };
 }
 
 function vueLoueur(db, u, d, t) {
@@ -69,8 +70,38 @@ function vueLoueur(db, u, d, t) {
   // gere : ce loueur gère encore les accès de ce client.
   if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, o.gerant IS k.prestataire AS gere FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org);
   if (d.commandes) r.sms = db.tous('SELECT s.id, s.texte, s.vers, s.statut, s.cree, c.ref FROM sms s JOIN commandes c ON c.id=s.commande WHERE s.prestataire=? ORDER BY s.id DESC LIMIT 50', org);
-  if (d.equipe) r.profilsClient = ROLES.chantier.profils;
+  if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', org);
+  if (d.matiere) { r.stock = stock(db, org); r.sorties = db.tous('SELECT * FROM sorties WHERE prestataire=? ORDER BY id DESC LIMIT 200', org); }
+  const { suspendu } = db.un('SELECT suspendu FROM organisations WHERE id=?', org);
+  if (suspendu) r.suspendu = d.equipe || d.commandes ? suspendu : true;
+  if (d.equipe) { r.documents = dossier(db, org, t); r.typesDocuments = m.DOCUMENTS; r.profilsClient = ROLES.chantier.profils; }
   return r;
+}
+
+/** Dernier dépôt de chaque document, et s'il y en a un de valide aujourd'hui. */
+function dossier(db, prestataire, t) {
+  const L = db.tous('SELECT id, type, nom, expire, statut, motif, le FROM documents WHERE prestataire=? ORDER BY le DESC, rowid DESC', prestataire), jour = m.jourDe(t);
+  return Object.fromEntries(Object.keys(m.DOCUMENTS).map(k => {
+    const D = L.filter(x => x.type === k), valable = D.filter(x => x.statut === 'valide' && x.expire >= jour).sort((a, b) => b.expire.localeCompare(a.expire))[0];
+    return [k, { dernier: D[0] ?? null, jusque: valable?.expire ?? null }];
+  }));
+}
+export const taux = db => Number(db.un("SELECT valeur FROM plateforme WHERE cle='commission'")?.valeur ?? 8);
+
+/** La plateforme suit l'activité des entreprises, sans les contacts ni les adresses des chantiers. */
+function etatPlateforme(db, u, t) {
+  const limite = t - 30 * 864e5, prestataires = db.tous("SELECT o.id, o.nom, o.suspendu, o.cree FROM organisations o JOIN roles r ON r.organisation=o.id AND r.role='loueur' ORDER BY o.nom COLLATE NOCASE").map(p => ({
+    ...p, ...db.un(`SELECT count(*) AS commandes, coalesce(sum(statut IN ('attente','proposee')),0) AS aTraiter, coalesce(sum(statut IN ('posee','pleine')),0) AS surChantier,
+      coalesce(sum(statut='terminee'),0) AS terminees, min(CASE WHEN statut='attente' THEN cree END) AS plusVieille,
+      coalesce(sum(CASE WHEN statut='terminee' AND peseLe>=? THEN prix+location+surpoids+tri+prixPrioEnl END),0) AS ht30 FROM commandes WHERE prestataire=?`, limite, p.id),
+    bennes: db.un("SELECT count(*) AS n FROM bennes WHERE prestataire=? AND etat<>'retiree'", p.id).n, documents: dossier(db, p.id, t),
+  }));
+  return {
+    moi: { id: u.id, nom: u.nom, plateforme: true, client: false, droits: droitsDe(u), entreprise: 'Plateforme' }, commandes: [], dechets: m.DECHETS, jour: m.jourDe(t),
+    typesDocuments: m.DOCUMENTS, prestataires, commission: taux(db),
+    journal: db.tous(`SELECT j.quoi, j.detail, j.par, j.recu, p.nom FROM journal j JOIN organisations p ON p.id=j.organisation
+      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté') ORDER BY j.id DESC LIMIT 100`),
+  };
 }
 
 /** Dates possibles. Le client apprend si une benne est disponible, jamais combien. */
