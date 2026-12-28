@@ -25,7 +25,7 @@ export function vueIdentites(S) {
 <p class="discret">Cherche le numéro toi-même, sur le site de l’entreprise ou dans un annuaire. N’utilise jamais un numéro reçu avec la demande.</p>`;
 }
 export const dialoguesIdentite = {
-  identite: x => boite(esc(x.entreprise), `<p>1. Appelle l’entreprise à un numéro public.<br>2. Demande si ${esc(x.nom)} y travaille, et si l’adresse <strong>${esc(x.email)}</strong> est bien la sienne.<br>3. Si oui, crée le code et dicte-le. Sinon, refuse.</p>
+  identite: x => boite(esc(x.entreprise), `<p>SIREN <strong>${siren(x.siren)}</strong></p><p>1. Appelle l’entreprise à un numéro public.<br>2. Demande si ${esc(x.nom)} y travaille, et si l’adresse <strong>${esc(x.email)}</strong> est bien la sienne.<br>3. Si oui, crée le code et dicte-le. Sinon, refuse.</p>
 ${x.deja ? '' : `<label>Numéro appelé, et où tu l’as trouvé<input id="id-contact" autocomplete="off"></label>${bouton('codeIdentite', x.utilisateur, 'Créer le code', 'go')}`}
 <label>Motif, en cas de refus<input id="id-motif" autocomplete="off"></label>${bouton('refuserIdentite', x.utilisateur, 'Refuser')}${fermer}`),
 };

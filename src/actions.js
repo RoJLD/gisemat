@@ -718,10 +718,16 @@ export function actions(db, comptes, bascule, positions, identite) {
       const f = clientDe(x, d.client), double = f.organisation;
       if (!gere(x, double)) throw new Refus('Ce client est déjà relié à son propre compte.');
       // La fiche apporte ses commandes et leurs prix : ils ne partent pas chez quelqu'un qui a seulement pris le nom de ce client.
-      if (!identite.verifiee(organisation)) throw new Refus(`L’identité de ${nom} n’est pas vérifiée. Demande-lui de le faire dans son onglet « Loueurs », puis recommence avec le même code.`, 409);
+      const verifie = identite.sirenVerifie(organisation), { siren } = JSON.parse(f.facturation);
+      if (!verifie) throw new Refus(`L’identité de ${nom} n’est pas vérifiée. Demande-lui de le faire dans son onglet « Loueurs », puis recommence avec le même code.`, 409);
+      // Un compte choisit librement son nom : c'est le SIREN qui dit de quelle entreprise il s'agit.
+      if (!siren) throw new Refus(`Note d’abord le SIRET de ${f.nom} dans sa fiche, d’après tes factures. L’appli le compare à l’entreprise vérifiée.`, 409);
+      if (siren !== verifie) throw new Refus(`Le SIRET de ta fiche ${f.nom} n’est pas celui de l’entreprise qui t’a donné ce code. Vérifie avec ton client, à un numéro que tu connais déjà.`, 409);
       // Le chantier n'a pas choisi ces personnes. À lui de les réinviter : elles retrouveront alors leurs commandes.
       for (const { id } of db.tous('SELECT id FROM utilisateurs WHERE organisation=?', double)) { fermeAcces(id); db.change('utilisateurs', id, { organisation, actif: 0, mdp: null }); }
       db.change('clients', f.id, { organisation });
+      // Leurs demandes au support les suivent.
+      db.fait('UPDATE tickets SET organisation=? WHERE organisation=?', organisation, double);
       db.fait('DELETE FROM roles WHERE organisation=?', double); db.fait('DELETE FROM organisations WHERE id=?', double);
       note(x, null, 'Client relié', f.nom);
       return { id: f.id };
@@ -738,7 +744,7 @@ export function actions(db, comptes, bascule, positions, identite) {
       if (x.u.gerant) throw new Refus('Reprends d’abord la gestion de tes accès.', 409);
       identite.prouve(x.u, d.code, x.t);
     }],
-    codeIdentite: [plateforme, (x, d) => { const r = identite.code(d.id, d.contact, x.t); x.cible = r.organisation; note(x, null, 'Code d’identité donné', `${r.siren}, ${r.contact}`); return { codeIdentite: r.code }; }],
+    codeIdentite: [plateforme, (x, d) => { const r = identite.code(d.id, d.siren, d.contact, x.t); x.cible = r.organisation; note(x, null, 'Code d’identité donné', `${r.siren}, ${r.contact}`); return { codeIdentite: r.code }; }],
     refuserIdentite: [plateforme, (x, d) => { const r = identite.refuse(d.id, d.motif); x.cible = r.organisation; note(x, null, 'Identité refusée', r.motif); }],
     inviter: [gereAcces, (x, d) => {
       const email = courriel(d.email), nom = texte(d.nom, 'le nom', 100), f = x.u.role === 'loueur' && d.client ? clientDe(x, d.client) : null;
