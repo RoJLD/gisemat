@@ -17,7 +17,7 @@ import * as Signature from './signature.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
-const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, prospects: 'contacter', prospectsN: 30, region: 'ara', histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, X: null, W: null, R: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
+const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, prospects: 'contacter', prospectsN: 30, region: 'ara', histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, X: null, W: null, R: null, Q: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
 const CLE_ETAT = 'uw-etat-6';
 let minuteur, eteint = null, attend = false;
@@ -71,6 +71,10 @@ async function chargeAchat() {
 async function chargeFacturation() {
   try { S.B = await appel('GET', '/api/facturation?mois=' + (S.V['fa-mois'] ?? '')); } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
 }
+async function chargeMarche() {
+  const lit = () => new URLSearchParams(S.E.moi.plateforme ? {} : { vue: S.F.marche ?? 'offre', dechet: S.V['ma-filtre'] ?? '' }).toString(), q = lit();
+  try { const Q = await appel('GET', '/api/marche?' + q); if (q === lit()) S.Q = Q; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
+}
 async function chargeProspects() {
   const lit = () => new URLSearchParams({ vue: S.F.prospects, region: S.F.region, n: S.F.prospectsN }).toString(), q = lit();
   try { const R = await appel('GET', '/api/prospects?' + q); if (q === lit()) S.R = R; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
@@ -97,6 +101,7 @@ async function recharge(discret) {
     if (S.vue === 'achat') await chargeAchat();
     if (S.vue === 'facturation') await chargeFacturation();
     if (S.vue === 'prospects') await chargeProspects();
+    if (['marche', 'annonces'].includes(S.vue)) await chargeMarche();
     if (S.vue === 'historique' && !discret) await chargeHisto();
   } catch (e) {
     if (e instanceof SansReseau) { S.horsLigne = !!S.E; if (S.E) S.photos = await Photos.enAttente(S.E.moi.id); }
@@ -131,7 +136,7 @@ dlg.addEventListener('close', () => { eteint?.(); eteint = null; if (attend) des
 
 const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id), chantier = ref => S.P.pistes.find(c => c.ref === ref), loueur = siren => S.R.prospects.find(c => c.siren === siren);
 const vide = (...ids) => { for (const id of ids) delete S.V[id]; };
-const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
+const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, marche: chargeMarche, annonces: chargeMarche, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
 const verifieBenne = (num, vol) => {
   const b = S.E.bennes?.find(b => cle(b.num) === cle(num));
   if (!cle(num)) return 'Scanne ou tape le numéro de la benne.';
@@ -178,7 +183,7 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     Suivi.arrete(); if (dlg.open) dlg.close();
-    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.B = S.X = S.W = S.R = S.H = S.M = S.C = S.fiche = S.trajet = S.essai = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.B = S.X = S.W = S.R = S.Q = S.H = S.M = S.C = S.fiche = S.trajet = S.essai = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -424,6 +429,26 @@ const A = {
   pisteRefusOk: v => agit('refusPiste', { ref: v }, 'Refus', 'Refus noté. Cette entreprise ne te sera plus proposée.'),
   leverRefus: v => agit('leverRefus', { siren: v }, 'Refus', 'Refus annulé.'),
 
+  // Place de marché
+  async marcheVue(v) { S.F.marche = v; vide('ma-filtre'); await chargeMarche(); dessine(); },
+  async lotNouveau() { S.V['ma-d'] = val('so-d'); S.F.maSens = 'offre'; va('marche'); await chargeMarche(); dessine(); if ($('det-lot')) { $('det-lot').open = true; $('det-lot').scrollIntoView(); } },
+  async lotPublier() {
+    const kg = poids('ma-kg'), brut = val('ma-prix').replace(/[\s€]/g, ''), prix = Number(brut), sens = S.F.maSens ?? 'offre';
+    if (!Number.isInteger(kg) || kg < 1) { dit('Tape la quantité en kg.'); return; }
+    if (!brut || !Number.isInteger(prix) || prix < 0) { dit('Tape le prix du lot en euros, sans centimes. Écris 0 si c’est gratuit.'); return; }
+    const d = { sens, dechet: $('ma-d').value, kg, ville: val('ma-ville'), tel: val('ma-tel'), note: val('ma-note'), prix: S.F.maPaie === 'vendeur' && prix ? -prix : prix, ...(sens === 'offre' ? { regime: $('ma-regime').value, portee: S.F.maPortee ?? 'tous' } : {}) };
+    if (await agit('publierLot', d, 'Annonce', 'Annonce publiée.')) { vide('ma-kg', 'ma-prix', 'ma-note', 'ma-d'); $('det-lot').open = false; await A.marcheVue('miens'); scrollTo(0, 0); }
+  },
+  lotReserver: v => ouvre(dialogues.lotReserver(S, S.Q.lots.find(l => l.id === v))),
+  async lotReserverOk(v) { if (await agit('reserverLot', { id: v, tel: val('ma-tel2') }, 'Réservation', 'Réservé. Le contact est dans « Mes annonces ».')) await A.marcheVue('miens'); },
+  lotParti: v => ouvre(dialogues.lotParti(S, S.Q.lots.find(l => l.id === v))),
+  lotPartiOk: v => agit('conclureLot', { id: v, kg: poids('ma-reel') }, 'Départ', 'Départ confirmé.'),
+  lotLiberer: v => agit('libererLot', { id: v }, 'Réservation', 'Réservation annulée. L’annonce est de nouveau ouverte.'),
+  lotRetirer: v => agit('retirerLot', { id: v }, 'Annonce', 'Annonce retirée.'),
+  marcheOuvrir: v => agit('ouvrirMarche', { ouvert: v === '1' }, 'Place de marché', v === '1' ? 'Place de marché ouverte.' : 'Place de marché fermée.'),
+  annonceRetirer: v => ouvre(dialogues.annonceRetirer(S, S.Q.lots.find(l => l.id === v))),
+  annonceRetirerOk: v => agit('retirerLot', { id: v, motif: val('ma-motif') }, 'Annonce', 'Annonce retirée.'),
+
   // Loueurs à démarcher
   async prospectsVue(v) { S.F.prospects = v; S.F.prospectsN = 30; await chargeProspects(); dessine(); },
   async prospectsPlus() { S.F.prospectsN += 30; await chargeProspects(); dessine(); },
@@ -555,6 +580,7 @@ document.addEventListener('change', async e => {
     try { await importeFec([...t.files]); } catch (x) { dit(x.message); } finally { t.value = ''; t.blur(); }
     return;
   }
+  if (t.id === 'ma-filtre') { S.V[t.id] = t.value; t.blur(); await chargeMarche(); dessine(); return; }
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
   if (t.id === 'fa-mois') { S.V[t.id] = t.value; t.blur(); await chargeFacturation(); dessine(); return; }
   if (t.dataset.attribue) { t.blur(); await agit('attribuer', { ids: t.dataset.attribue.split(','), chauffeur: t.value || null }, 'Attribuer un arrêt', t.value ? 'Arrêt attribué.' : 'L’arrêt est de nouveau à attribuer.'); dessine(); return; }
@@ -570,7 +596,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'f-inscription') await appel('POST', '/api/inscription', d);
     if (f.id === 'f-lien') { await appel('POST', '/api/lien/utiliser', { jeton: S.lien.jeton, mdp: d.mdp }); history.replaceState(null, '', '/'); S.lien = null; }
     if (f.id === 'f-reprise') { await appel('POST', '/api/reprise', d); dlg.close(); await recharge(); await A.creerCode(); return; }
-    S.V = {}; S.P = null; S.R = null; S.A = S.B = S.X = S.W = null; S.F.cible = S.F.brouillon = ''; S.vue = ''; await recharge();
+    S.V = {}; S.P = null; S.R = S.Q = null; S.A = S.B = S.X = S.W = null; S.F.cible = S.F.brouillon = ''; S.vue = ''; await recharge();
   } catch (x) { b.disabled = false; dit(x.message); }
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (attend && !occupe()) dessine(); }, 200));

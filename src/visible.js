@@ -22,3 +22,15 @@ export function voitCommande(db, u, id) {
   const c = db.un(COMMANDE + ' WHERE c.id=?', String(id));
   return c && vueDe(u, c) ? c : null;
 }
+
+/** Ce qu'une personne peut faire sur la place de marché : 0 rien, 1 voir, 2 publier et réserver. Un chantier n'y a pas accès. */
+export const droitMarche = (u, objet, d = droitsDe(u)) => (['loueur', 'recyclerie'].includes(u.role) && objet === 'matiere' ? Math.min(2, d.matiere) : 0);
+/**
+ * Une annonce : son auteur et celui qui l'a réservée la voient toujours. Les autres seulement tant qu'elle est ouverte,
+ * et si elle leur est destinée. confrere : l'auteur a choisi cette organisation comme confrère. l.suspendu vient de l'organisation de l'auteur.
+ */
+export function voitLot(u, l, confrere, d = droitsDe(u)) {
+  if (!droitMarche(u, l.objet, d)) return false;
+  if ([l.organisation, l.preneur].includes(u.organisation)) return true;
+  return l.statut === 'ouvert' && !l.suspendu && (l.portee === 'tous' || confrere);
+}

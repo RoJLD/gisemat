@@ -3,6 +3,7 @@ import { vuePistes, dialoguesPistes } from './pistes.js';
 import { vueAchat } from './achat.js';
 import { vueVentes, dialoguesVentes } from './ventes.js';
 import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
+import { vueMarche, vueAnnonces, dialoguesMarche } from './marche.js';
 import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
 import { dialoguesSignature } from './signature.js';
 import { vueClients, voitClients, grille } from './clients.js';
@@ -53,6 +54,7 @@ const AIDE = [
   ['parc', 'Où retrouver une ancienne commande ?', 'Dans Historique. Une commande close y passe après 90 jours, à la fin du mois. Elle se consulte, mais ne se modifie plus.'],
   ['bascule', 'Le poids de la bascule ne s’affiche pas', 'Choisis « Taper le poids à la main ». Le bon indiquera que le poids a été tapé.'],
   ['parc', 'Pourquoi une benne libre n’est-elle pas proposée ?', 'Elle est sans doute déjà promise à une commande acceptée pour une date à venir.'],
+  ['matiere', 'Quand mon contact est-il montré sur le marché ?', 'Seulement quand une annonce est réservée, et seulement à l’autre entreprise. Avant, on voit le nom de ton entreprise et la ville.'],
   ['equipe', 'Quelqu’un a perdu son mot de passe', 'Dans Équipe, choisis « Modifier », puis « Créer un nouveau lien d’accès ».'],
 ];
 const suivi = S => monCamion(S) + (!S.E.suivi?.permis ? '' : S.suivi ? `<p class="discret">Ta position est partagée avec ton entreprise. Garde l’appli ouverte à l’écran. ${bouton('arreterSuivi', '', 'Arrêter', 'lien')}</p>` : `<p class="discret">Ta position n’est pas partagée. ${bouton('suivi', '', 'Partager pendant ma tournée', 'lien')}</p>`) + (S.E.suivi?.permis ? `<div>${bouton('va', 'trajets', 'Mes trajets, et qui les a ouverts', 'lien')}</div>` : '');
@@ -82,12 +84,13 @@ export const urgent = c => (c.statut === 'pleine' ? c.enlPrio : c.prio);
 const enPremier = c => (!urgent(c) ? '' : c.rang ? ', prioritaire' : ', en premier');
 
 export function onglets(S) {
-  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['facturation', 'Facturation'], ['prospects', 'À démarcher'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
+  if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['facturation', 'Facturation'], ['prospects', 'À démarcher'], ['annonces', 'Annonces'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
   if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
-  if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
-  return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], voitClients(S) && ['clients', 'Clients'], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['facturation', 'Facturation'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
+  const marche = S.E.marche && ['marche', 'Marché', S.E.marche.aConfirmer];
+  if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], marche, d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
+  return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c)).length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], voitClients(S) && ['clients', 'Clients'], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], marche, S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['facturation', 'Facturation'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
 export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : v === 'repartir' ? !client && peutRepartir(S) : false; };
 
@@ -162,7 +165,7 @@ export const VUES = {
   clients: vueClients,
   repartir: vueRepartir,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
-  facturation: vueFacturation, pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, historique: vueHistorique, trajets: vueTrajets,
+  facturation: vueFacturation, pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, marche: vueMarche, annonces: vueAnnonces, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
     const fil = t => `<article class="carte"><div class="rang bords"><div><h2>${esc(t.sujet)}</h2><p class="discret">${[t.entreprise, t.loueur && 'chez ' + t.loueur, t.ref].filter(Boolean).map(esc).join(' · ')}</p></div><strong>${t.ferme ? 'Terminée' : attendNous(t) ? (nous ? 'À répondre' : 'Réponse attendue') : nous ? 'Réponse envoyée' : 'Le support a répondu'}</strong></div>
@@ -203,8 +206,8 @@ ${P.map(p => `<section class="pile"><div class="rang bords"><h2>${esc(p.nom)}</h
   },
   matiere(S) {
     const { stock, dechets, sorties } = S.E, T = Object.entries(stock).filter(([, x]) => x.entre || x.sorti), agit = S.E.moi.droits.matiere >= 2, D = T.filter(([, x]) => x.reste > 0);
-    return `<h1>${kg(T.reduce((t, [, x]) => t + Math.max(0, x.reste), 0))} de matière en stock</h1>${T.length ? `<div class="defile"><table><thead><tr><th>Matière</th><th>Entré</th><th>Sorti</th><th>En stock</th></tr></thead><tbody>${T.map(([k, x]) => `<tr><td>${dechets[k]}</td><td>${kg(x.entre)}</td><td>${kg(x.sorti)}</td><td><strong>${kg(x.reste)}</strong></td></tr>`).join('')}</tbody></table></div>` : '<p>Le stock se remplit à chaque benne pesée.</p>'}
-${agit && D.length ? `<section class="carte"><h2>Enregistrer une sortie</h2><div class="champs">${choisir(S, 'so-d', 'Matière', D.map(([k]) => [k, dechets[k]]))}${champ(S, 'so-kg', 'Quantité, en kg', 'inputmode="numeric"')}${champ(S, 'so-v', 'Destination ou acheteur')}</div>${bouton('sortirMatiere', '', 'Enregistrer la sortie', 'go')}</section>` : ''}
+    return `<h1>${kg(T.reduce((t, [, x]) => t + Math.max(0, x.reste), 0))} de matière en stock</h1>${T.length ? `<div class="defile"><table><thead><tr><th>Matière</th><th>Entré</th><th>Sorti</th><th>En stock</th></tr></thead><tbody>${T.map(([k, x]) => `<tr><td>${dechets[k]}</td><td>${kg(x.entre)}</td><td>${kg(x.sorti)}</td><td><strong>${kg(x.reste)}</strong>${x.annonce ? `<br><span class="discret">dont ${kg(x.annonce)} en annonce</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p>Le stock se remplit à chaque benne pesée.</p>'}
+${agit && D.length ? `<section class="carte"><h2>Enregistrer une sortie</h2><div class="champs">${choisir(S, 'so-d', 'Matière', D.map(([k]) => [k, dechets[k]]))}${champ(S, 'so-kg', 'Quantité, en kg', 'inputmode="numeric"')}${champ(S, 'so-v', 'Destination ou acheteur')}</div><div class="rang">${bouton('sortirMatiere', '', 'Enregistrer la sortie', 'go')}${S.E.marche ? bouton('lotNouveau', '', 'Mettre un lot en vente') : ''}</div></section>` : ''}
 ${sorties.length ? `<section class="pile"><h2>Dernières sorties</h2><div class="defile"><table><thead><tr><th>Matière</th><th>Quantité</th><th>Vers</th><th>Par</th><th>Date</th></tr></thead><tbody>${sorties.map(x => `<tr><td>${dechets[x.dechet]}</td><td>${kg(x.kg)}</td><td>${esc(x.vers)}</td><td>${esc(x.par)}</td><td>${new Date(x.le).toLocaleDateString('fr-FR')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
   },
   releve(S) {
@@ -253,7 +256,7 @@ ${fin.length ? `<section class="pile"><h2>Terminées</h2><div class="defile"><ta
   },
 
   accueil(S) {
-    return `<h1>Bienvenue ${esc(S.E.moi.entreprise)}</h1><p>Ton entreprise est inscrite.${S.E.moi.droits.equipe ? ' Tu peux déjà inviter ton équipe.' : ''}</p><p class="discret">L’achat et la récupération de matière ne sont pas encore ouverts.</p>`;
+    return `<h1>Bienvenue ${esc(S.E.moi.entreprise)}</h1><p>Ton entreprise est inscrite.${S.E.moi.droits.equipe ? ' Tu peux déjà inviter ton équipe.' : ''}</p>${S.E.marche ? `<p>Vends tes lots, ou trouve de la matière chez les loueurs et les autres recycleries.</p><div>${bouton('va', 'marche', 'Voir le marché', 'go')}</div>` : '<p class="discret">L’achat et la vente de matière ne sont pas encore ouverts.</p>'}`;
   },
   loueurs(S) {
     const L = S.E.loueurs;
@@ -369,6 +372,7 @@ export const dialogues = {
   ...dialoguesRachat,
   ...dialoguesVentes,
   ...dialoguesProspects,
+  ...dialoguesMarche,
   ...dialoguesIdentite,
   ...dialoguesSignature,
   ...dialoguesCorrections,

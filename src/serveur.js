@@ -18,6 +18,7 @@ import { creePositions, arrete } from './positions.js';
 import { geocodeur, GEOCODEUR } from './lieux.js';
 import { pistes } from './pistes.js';
 import { ventes } from './ventes.js';
+import { marche } from './marche.js';
 import { mesures } from './achat.js';
 import { cibles, creeCibles } from './cibles.js';
 import { facturation } from './facturation.js';
@@ -86,6 +87,7 @@ export function creeServeur(config) {
     'GET /api/achat': req => ({ corps: mesures(db, connecte(req)) }),
     'GET /api/facturation': (req, url) => ({ corps: facturation(db, connecte(req), { mois: url.searchParams.get('mois') }) }),
     'GET /api/ventes': (req, url) => ({ corps: ventes(db, connecte(req), { vue: url.searchParams.get('vue'), n: url.searchParams.get('n'), rayon: url.searchParams.get('rayon') }) }),
+    'GET /api/marche': (req, url) => ({ corps: marche(db, connecte(req), { vue: url.searchParams.get('vue'), dechet: url.searchParams.get('dechet') }) }),
     'GET /api/cibles': req => ({ corps: cibles(db, connecte(req)) }),
     // Le compte est relu après la recherche : il a pu être fermé pendant ce temps.
     'POST /api/cible': async req => { X.verifie(connecte(req)); const o = await corps(req); return { corps: await X.cherche(connecte(req), o, () => connecte(req)) }; },

@@ -1,0 +1,125 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { lance, demande, demain, MDP } from './outils.js';
+
+let A, op;
+const monteOp = async S => {
+  S.db.ajoute('utilisateurs', { id: 'op', plateforme: 1, nom: 'Opérateur', email: 'op@exemple.fr', profils: '[]', cree: Date.now() });
+  const v = S.visiteur(); await v.post('/api/lien/utiliser', { jeton: S.comptes.creeLien('op').split('/').at(-1), mdp: MDP }); return v;
+};
+before(async () => { A = await lance(); op = await monteOp(A); assert.equal((await op.agit('ouvrirMarche', { ouvert: true })).code, 200); });
+after(() => A.ferme());
+
+const lot = (o = {}) => ({ sens: 'offre', dechet: 'bois', kg: 2000, ville: '69200 Vénissieux', prix: 100, regime: 'dechet', portee: 'tous', tel: '04 00 00 00 01', note: 'Palettes', ...o });
+const orgDe = async (v, S = A) => S.db.un('SELECT organisation FROM utilisateurs WHERE id=?', (await v.etat()).moi.id).organisation;
+const lit = (v, vue = 'offre', plus = '') => v.appel('GET', `/api/marche?vue=${vue}${plus}`);
+const voit = async (v, id, vue) => (await lit(v, vue)).lots?.find(l => l.id === id);
+/** Un loueur avec 3 000 kg de bois en stock. */
+const loueur = async (nom = 'Loueur Marché') => {
+  const v = await A.entreprise(nom);
+  await v.agit('ajouterBennes', { num: 'B-1', vol: 8, nb: 1 }); const { id: client } = await v.agit('ajouterClient', { nom: 'Client Discret' });
+  await v.agit('commander', demande({ client, source: 'Téléphone' })); const [{ id }] = (await v.etat()).commandes;
+  for (const [a, d] of [['poser', { num: 'B-1' }], ['demanderEnlevement', { jour: demain(), creneau: 1 }], ['enlever', { num: 'B-1' }], ['peserPlein', { kg: 15000 }], ['peserVide', { kg: 12000, constate: 'bois', bonEtat: true }]]) assert.equal((await v.agit(a, { id, ...d })).code, 200, a);
+  return v;
+};
+const recyclerie = (nom = 'Recyclerie Marché') => A.entreprise(nom, 'recyclerie');
+const lie = async (a, b) => assert.equal((await a.agit('relierConfrere', { code: (await b.agit('codeConfrere')).codeLoueur })).code, 200);
+
+test('une vente, de l’annonce au départ : contact, stock et registre', async () => {
+  const v = await loueur(), r = await recyclerie(), autre = await recyclerie('Autre');
+  const { id } = await v.agit('publierLot', lot()), vu = await voit(r, id);
+  assert.deepEqual([vu.de, vu.prix, vu.regime], ['Loueur Marché', 100, 'dechet']);
+  for (const k of ['contact', 'avec', 'portee']) assert.ok(!(k in vu), k);
+  assert.ok(!JSON.stringify(await lit(r)).includes('04 00 00'), 'pas de téléphone avant la réservation');
+  assert.deepEqual((await v.etat()).stock.bois, { entre: 3000, sorti: 0, reste: 3000, annonce: 2000 });
+  assert.equal((await r.agit('reserverLot', { id, tel: '04 00 00 00 02' })).code, 200);
+  assert.equal((await autre.agit('reserverLot', { id })).code, 404); assert.equal(await voit(autre, id), undefined);
+  const a = await voit(v, id, 'miens'), b = await voit(r, id, 'miens');
+  assert.equal(a.contact.tel, '04 00 00 00 02'); assert.equal(b.contact.tel, '04 00 00 00 01'); assert.match(b.contact.email, /@/);
+  assert.deepEqual([(await v.etat()).marche.aConfirmer, (await r.etat()).marche.aConfirmer], [1, 0]);
+  assert.equal((await r.agit('conclureLot', { id, kg: 2000 })).code, 403, 'le vendeur confirme le départ');
+  assert.equal((await v.agit('conclureLot', { id, kg: 3001 })).code, 400); assert.equal((await v.agit('conclureLot', { id, kg: 1900 })).code, 200);
+  const e = await v.etat(); assert.deepEqual(e.stock.bois, { entre: 3000, sorti: 1900, reste: 1100 }); assert.equal(e.sorties[0].vers, 'Recyclerie Marché');
+  assert.equal((await voit(r, id, 'miens')).kgReel, 1900);
+  assert.equal((await r.agit('libererLot', { id })).code, 409);
+});
+
+test('deux acheteurs en même temps : un seul a le lot', async () => {
+  const v = await loueur(), L = [await recyclerie(), await recyclerie()], { id } = await v.agit('publierLot', lot());
+  assert.deepEqual((await Promise.all(L.map(r => r.agit('reserverLot', { id })))).map(x => x.code).sort(), [200, 404]);
+});
+
+test('les droits de chaque profil', async () => {
+  const v = await loueur(), r = await recyclerie(), { id: client } = await v.agit('ajouterClient', { nom: 'Client Droits' }), { id } = await (await loueur('Vendeur')).agit('publierLot', lot());
+  const agit = [v, r, await A.invite(v, ['matiere']), await A.invite(r, ['acheteur']), await A.invite(r, ['responsable'])], regarde = [await A.invite(v, ['finances'])];
+  const rien = await Promise.all([[['chauffeur']], [['peseur']], [['camions']], [['exploitation']], [['chantiers']], [['siege'], client], [['chef'], client]].map(a => A.invite(v, ...a)));
+  for (const p of agit) { const x = await voit(p, id); assert.equal(x?.agit, true); assert.equal((await p.agit('reserverLot', { id })).code, 200); assert.equal((await p.agit('libererLot', { id })).code, 200); }
+  for (const p of regarde) { assert.equal((await voit(p, id)).agit, false); for (const [a, d] of [['reserverLot', { id }], ['publierLot', lot()]]) assert.equal((await p.agit(a, d)).code, 403, a); }
+  for (const p of [...rien, await A.entreprise('Chantier', 'chantier')]) {
+    assert.equal((await lit(p)).code, 403); assert.ok(!('marche' in await p.etat()));
+    for (const [a, d] of [['reserverLot', { id }], ['publierLot', lot()], ['retirerLot', { id }], ['libererLot', { id }], ['conclureLot', { id, kg: 1 }], ['ouvrirMarche', { ouvert: false }]]) assert.equal((await p.agit(a, d)).code, 403, a);
+  }
+  assert.equal((await A.visiteur().appel('GET', '/api/marche')).code, 401); assert.equal((await v.agit('ouvrirMarche', { ouvert: false })).code, 403);
+  assert.equal((await op.agit('reserverLot', { id })).code, 403);
+});
+
+test('la recherche d’un loueur, ou un lot réservé aux confrères, n’est vue que d’eux', async () => {
+  const v = await loueur('Demandeur'), ami = await loueur('Ami'), inconnu = await loueur('Inconnu'), r = await recyclerie();
+  assert.match((await v.agit('publierLot', lot({ sens: 'recherche' }))).erreur, /confrère/);
+  await lie(v, ami);
+  const { id } = await v.agit('publierLot', lot({ sens: 'recherche', portee: 'tous' })), { id: prive } = await v.agit('publierLot', lot({ kg: 500, portee: 'confreres' }));
+  for (const [x, vue] of [[id, 'recherche'], [prive, 'offre']]) {
+    assert.ok(await voit(ami, x, vue)); for (const p of [inconnu, r]) { assert.equal(await voit(p, x, vue), undefined); assert.equal((await p.agit('reserverLot', { id: x })).code, 404); }
+  }
+  await v.agit('retirerConfrere', { id: await orgDe(ami) }); assert.equal(await voit(ami, prive), undefined);
+});
+
+test('répondre à une recherche : celui qui répond est le vendeur', async () => {
+  const r = await recyclerie(), v = await loueur(), acheteur = await loueur('Pas concerné');
+  const { id } = await r.agit('publierLot', lot({ sens: 'recherche', kg: 2500, prix: 300 })); assert.equal((await voit(acheteur, id, 'recherche')).regime, null);
+  assert.equal((await r.agit('reserverLot', { id })).code, 400, 'pas sa propre annonce');
+  assert.equal((await v.agit('reserverLot', { id })).code, 200); assert.equal((await v.etat()).stock.bois.annonce, 2500);
+  assert.equal((await r.agit('conclureLot', { id, kg: 2500 })).code, 403); assert.equal((await v.agit('conclureLot', { id, kg: 2500 })).code, 200);
+  assert.equal((await v.etat()).stock.bois.reste, 500);
+  const { id: trop } = await r.agit('publierLot', lot({ sens: 'recherche', kg: 9000 }));
+  assert.match((await v.agit('reserverLot', { id: trop })).erreur, /500 kg/);
+});
+
+test('un loueur ne vend pas deux fois la même matière, et ce qu’il achète entre en stock', async () => {
+  const v = await loueur(), w = await loueur('Acheteur'), { id } = await v.agit('publierLot', lot());
+  assert.match((await v.agit('publierLot', lot())).erreur, /1.000 kg/); assert.match((await v.agit('sortirMatiere', { dechet: 'bois', kg: 1500, vers: 'X' })).erreur, /annonces/);
+  await w.agit('reserverLot', { id }); await v.agit('conclureLot', { id, kg: 2000 }); assert.equal((await w.etat()).stock.bois.entre, 5000);
+});
+
+test('annuler rouvre l’annonce, retirer la ferme', async () => {
+  const v = await loueur(), r = await recyclerie(), { id } = await v.agit('publierLot', lot()); await r.agit('reserverLot', { id });
+  assert.equal((await v.agit('retirerLot', { id })).code, 409); assert.equal((await r.agit('libererLot', { id })).code, 200);
+  assert.ok(await voit(r, id)); assert.ok(!('contact' in await voit(v, id, 'miens')));
+  assert.equal((await r.agit('retirerLot', { id })).code, 403); assert.equal((await v.agit('retirerLot', { id })).code, 200);
+  assert.equal((await r.agit('reserverLot', { id })).code, 404); assert.ok(!('annonce' in (await v.etat()).stock.bois));
+});
+
+test('la plateforme retire une annonce avec un motif, et une entreprise suspendue ne vend plus', async () => {
+  const v = await loueur(), r = await recyclerie(), { id } = await v.agit('publierLot', lot({ kg: 1000 })), { id: deux } = await v.agit('publierLot', lot({ kg: 1000 }));
+  const L = (await op.appel('GET', '/api/marche')).lots; assert.ok(L.some(l => l.id === id)); assert.ok(!JSON.stringify(L).includes('04 00 00'), 'pas de contact pour la plateforme');
+  assert.equal((await op.agit('retirerLot', { id })).code, 400); assert.equal((await op.agit('retirerLot', { id, motif: 'Annonce trompeuse' })).code, 200);
+  assert.equal((await voit(v, id, 'miens')).motif, 'Annonce trompeuse');
+  await op.agit('suspendre', { id: await orgDe(v), motif: 'Test' });
+  assert.equal(await voit(r, deux), undefined); assert.equal((await r.agit('reserverLot', { id: deux })).code, 404); assert.equal((await v.agit('publierLot', lot({ kg: 10 }))).code, 409);
+});
+
+test('annonces illisibles refusées, prix dans les deux sens acceptés', async () => {
+  const r = await recyclerie();
+  for (const o of [{ kg: 0 }, { kg: '12' }, { prix: 1.5 }, { prix: null }, { dechet: 'or' }, { sens: 'don' }, { regime: 'propre' }, { ville: '' }, { ville: 'Quelque part' }]) assert.equal((await r.agit('publierLot', lot(o))).code, 400, JSON.stringify(o));
+  for (const prix of [-450, 0, 1200]) assert.equal((await r.agit('publierLot', lot({ prix }))).code, 200);
+});
+
+test('marché fermé par défaut : rien ne se publie, mais une réservation se termine', async () => {
+  const B = await lance(), o = await monteOp(B), r = await B.entreprise('R', 'recyclerie'), s = await B.entreprise('S', 'recyclerie');
+  assert.ok(!('marche' in await r.etat())); assert.equal((await r.agit('publierLot', lot())).code, 409);
+  await o.agit('ouvrirMarche', { ouvert: true }); const { id } = await r.agit('publierLot', lot()), { id: deux } = await r.agit('publierLot', lot()); await s.agit('reserverLot', { id });
+  await o.agit('ouvrirMarche', { ouvert: false });
+  assert.equal((await s.agit('reserverLot', { id: deux })).code, 409); assert.deepEqual((await lit(s)).lots, []);
+  assert.equal((await r.etat()).marche.aConfirmer, 1); assert.equal((await r.agit('conclureLot', { id, kg: 2000 })).code, 200);
+  await B.ferme();
+});

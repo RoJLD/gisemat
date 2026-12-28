@@ -10,6 +10,7 @@ import * as V from './ventes.js';
 import * as F from './facturation.js';
 import { suitCibles, litPrive } from './cibles.js';
 import { litSignature } from './signatures.js';
+import { actionsMarche, enAnnonce, achete } from './marche.js';
 import { importe } from './importe.js';
 import { tientClients, litFacturation, litTarifs, differences } from './clients.js';
 import { trace, jourDePose } from './corrections.js';
@@ -45,11 +46,11 @@ export function commandeVue(db, u, droits, id) {
   return c;
 }
 
-/** Entré moins sorti, par matière. La matière est chez celui qui a pesé la benne. */
+/** Entré moins sorti, par matière. La matière est chez celui qui a pesé la benne, ou qui l'a achetée. annonce : la part déjà proposée sur la place de marché. */
 export const stock = (db, prestataire) => Object.fromEntries(Object.keys(m.DECHETS).map(d => {
-  const entre = db.un("SELECT coalesce(sum(net),0) AS kg FROM commandes WHERE coalesce(confieA, prestataire)=? AND statut='terminee' AND constate=?", prestataire, d).kg;
+  const entre = db.un("SELECT coalesce(sum(net),0) AS kg FROM commandes WHERE coalesce(confieA, prestataire)=? AND statut='terminee' AND constate=?", prestataire, d).kg + achete(db, prestataire, d), annonce = enAnnonce(db, prestataire, d);
   const sorti = db.un('SELECT coalesce(sum(kg),0) AS kg FROM sorties WHERE prestataire=? AND dechet=?', prestataire, d).kg;
-  return [d, { entre, sorti, reste: entre - sorti }];
+  return [d, { entre, sorti, reste: entre - sorti, ...(annonce ? { annonce } : {}) }];
 }));
 
 /** Commission entre confrères, en %. null tant que la plateforme ne l'a pas fixée. */
@@ -525,10 +526,14 @@ export function actions(db, comptes, bascule, positions, identite) {
 
     // ---- Matière
     sortirMatiere: [interne('matiere', 2), (x, d) => {
-      const dechet = parmi(d.dechet, Object.keys(m.DECHETS), 'la matière'), kg = entier(d.kg, 1, 1e7, 'la quantité, en kg'), vers = texte(d.vers, 'la destination'), reste = stock(db, x.u.organisation)[dechet].reste;
+      const dechet = parmi(d.dechet, Object.keys(m.DECHETS), 'la matière'), kg = entier(d.kg, 1, 1e7, 'la quantité, en kg'), vers = texte(d.vers, 'la destination'), { reste, annonce = 0 } = stock(db, x.u.organisation)[dechet];
       if (kg > reste) throw new Refus(`Il ne reste que ${Math.max(0, reste).toLocaleString('fr-FR')} kg en stock.`);
+      if (kg > reste - annonce) throw new Refus(`${annonce.toLocaleString('fr-FR')} kg sont dans tes annonces. Retire l’annonce d’abord.`);
       db.ajoute('sorties', { prestataire: x.u.organisation, dechet, kg, vers, par: x.u.nom, le: x.t }); note(x, null, 'Sortie de matière', `${kg} kg, ${dechet}, vers ${vers}`);
     }],
+
+    // ---- Place de marché
+    ...actionsMarche(db, { stock, plateforme, note: (x, organisation, quoi, detail, objet) => db.ajoute('journal', { organisation, commande: null, par: organisation === x.u.organisation ? x.u.nom : x.u.plateforme ? 'Plateforme' : db.un('SELECT nom FROM organisations WHERE id=?', x.u.organisation).nom, quoi, detail, objet, le: x.le, recu: x.t }) }),
 
     // ---- Plateforme : nous, au-dessus des entreprises
     suspendre: [plateforme, (x, d) => {

@@ -26,7 +26,7 @@ test('une commande se corrige, et l’ancienne valeur reste', async () => {
   assert.ok(L.some(e => e.quoi === 'Prix corrigé' && /310 € HT.*330 € HT/.test(e.detail)));
   // Le siège voit le prix, le chef non, et aucun des deux ne voit qui a corrigé.
   assert.ok((await fil(siege)).some(e => e.quoi === 'Prix corrigé'));
-  const F = await fil(chef); assert.ok(F.some(e => e.quoi === 'Taille corrigée')); assert.ok(!/Prix corrigé|310|Patron/.test(JSON.stringify(F)));
+  const F = await fil(chef); assert.ok(F.some(e => e.quoi === 'Taille corrigée')); assert.ok(!/Prix corrigé|\b310\b|Patron/.test(JSON.stringify(F)));
 });
 
 test('un prix convenu reste la base, et peut être fixé à la main', async () => {
