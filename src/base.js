@@ -292,6 +292,13 @@ CREATE TABLE lignes (
   besoin TEXT UNIQUE REFERENCES besoins(id), quoi TEXT NOT NULL, centimes INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX lignesParLoueur ON lignes(loueur, mois);
+`, `
+-- Signature sur l'écran du chauffeur. traits : les tracés, en JSON. On ajoute, on ne modifie pas : une pose annulée puis refaite en a deux.
+CREATE TABLE signatures (
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), benne TEXT NOT NULL REFERENCES bennes(id), moment TEXT NOT NULL CHECK (moment IN ('Pose','Enlèvement')),
+  nom TEXT NOT NULL, traits TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX signaturesParCommande ON signatures(commande);
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
