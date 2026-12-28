@@ -46,6 +46,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Reprise d'un tableur :** le patron colle son tableau ou ouvre un CSV, voit le bilan ligne par ligne, puis reprend d'un coup ses bennes, ses clients et les bennes déjà posées avec leur vraie date. Une seule erreur, et rien n'est écrit. Les jours de location déjà passés sont comptés ou non, au choix. Mille lignes au plus à la fois.
 - **Corrections :** adresse, contact, taille, déchet, prix, numéro de benne et date de pose se corrigent, et une pose confirmée par erreur s'annule. L'ancienne valeur, l'auteur et la date restent dans l'historique, et la base refuse de les modifier. C'est vrai aussi pour un bon de pesée. Le client voit les corrections de sa commande, le chef de chantier sans les prix.
 - **Clients :** chaque client a sa fiche chez son loueur, avec nom légal, SIRET, TVA, adresse et e-mail de facturation, délai de paiement et prix négociés. Un prix laissé vide suit la grille. Les prix négociés sont lus par le loueur et par le siège du client, jamais par un chef de chantier ni par un confrère. Chaque changement garde l'ancienne valeur, l'auteur et la date.
+- **Passage à vide :** le chauffeur qui repart sans avoir pu travailler le note avec une photo, même sans réseau. L'appli garde l'heure et, s'il partage sa position, sa distance au chantier. Le bureau décide ensuite de facturer ou non. Le montant de départ, 90 €, est un exemple.
 - **Benne pleine, sans compte :** l'étiquette ouvre une page publique qui prévient le loueur et son client. Elle ne montre que le numéro de la benne. L'un des deux confirme avant tout enlèvement. L'étiquette contient l'adresse de l'appli : choisis l'adresse définitive avant d'imprimer.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
@@ -123,6 +124,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/importe.js` | Reprise d'un tableur : lecture, contrôle, écriture |
 | `src/clients.js`, `public/clients.js` | Fiche client et prix négociés |
 | `src/signalements.js`, `public/benne.js`, `public/etiquette.js` | Étiquette et signalement sans compte |
+| `src/passages.js` | Passages à vide : preuve et facturation |
 | `src/registre.js`, `public/registre.js` | Registre des déchets, codes et colonnes |
 | `src/exutoires.js`, `public/exutoires.js` | Sites de vidage et codes de traitement |
 | `src/corrections.js` | Trace des corrections : ancienne valeur, auteur, date |

@@ -20,9 +20,12 @@ export async function envoieLot(id, fichier) {
   let image; try { image = await reduit(fichier); } catch { throw new Error('Cette image ne s’ouvre pas. Choisis-en une autre.'); }
   await envoieFichier('/api/photo-lot?' + new URLSearchParams({ id }), image);
 }
+/** Renvoie le numéro de la photo, connu avant son envoi. */
 export async function garde(utilisateur, commande, moment, fichier) {
+  const id = crypto.randomUUID();
   let image; try { image = await reduit(fichier); } catch { throw new Error('Cette image ne s’ouvre pas. Reprends la photo.'); }
-  try { await fais('readwrite', s => s.put({ id: crypto.randomUUID(), utilisateur, commande, moment, le: Date.now(), image })); } catch { throw new Error('Plus de place sur ce téléphone pour garder la photo.'); }
+  try { await fais('readwrite', s => s.put({ id, utilisateur, commande, moment, le: Date.now(), image })); } catch { throw new Error('Plus de place sur ce téléphone pour garder la photo.'); }
+  return id;
 }
 export const enAttente = async utilisateur => { try { return (await fais('readonly', s => s.getAll())).filter(p => p.utilisateur === utilisateur).sort((a, b) => a.le - b.le); } catch { return []; } };
 /** Renvoie les raisons des photos refusées. S'arrête à la première coupure. */

@@ -15,6 +15,7 @@ import { importe } from './importe.js';
 import { tientClients, litFacturation, litTarifs, differences } from './clients.js';
 import { litIdentite, identiteDe } from './registre.js';
 import { litExutoire, traitementDe, changementsExutoire } from './exutoires.js';
+import { notePassage, decide } from './passages.js';
 import { ferme } from './signalements.js';
 import { trace, jourDePose } from './corrections.js';
 import * as m from './metier.js';
@@ -166,7 +167,7 @@ export function actions(db, comptes, bascule, positions, identite) {
     const auto = !attend && !o.fileMax && o.sol === 'prive' && m.disponibles(p, o.vol, o.jour, x.t) > 0 && (!client(x) || (p.reglages.auto && o.jour !== m.jourDe(x.t)));
     const r = grilleDe(db, o.client), c = {
       id: randomUUID(), ref: 'UW-' + randomInt(36 ** 5, 36 ** 6).toString(36).toUpperCase(), auteur: x.u.id,
-      statut: auto ? 'acceptee' : 'attente', prix: m.prixCommande(r, o), ...m.termes(r, o.dechet), cree: x.t, ...o, prio: o.prio ? 1 : 0,
+      statut: auto ? 'acceptee' : 'attente', prix: m.prixCommande(r, o), ...m.termes(r, o.dechet), fraisVide: r.passage, cree: x.t, ...o, prio: o.prio ? 1 : 0,
     };
     db.ajoute('commandes', c);
     note(x, c, auto ? 'Commande acceptée automatiquement' : o.fileMax ? 'Mise en file d’attente' : 'Commande');
@@ -499,6 +500,14 @@ export function actions(db, comptes, bascule, positions, identite) {
       const c = terrain(x, d.id, 'acceptee', 'posee', 'pleine');
       db.ajoute('problemes', { commande: c.id, type: parmi(d.type, m.PROBLEMES, 'le problème'), note: libre(d.note), par: x.u.nom, le: x.le });
       change(c, { route: null }); note(x, c, 'Problème signalé', d.type);
+      if (d.passage && c.statut !== 'posee' && notePassage(db, x, c, { type: d.type, note: libre(d.note), photo: d.passage.photo })) note(x, c, 'Passage à vide', d.type);
+    }],
+    /** facture : oui ou non. Le bureau peut changer d'avis tant que la commande n'est pas archivée. */
+    deciderPassage: [interne('commandes', 2), (x, d) => {
+      const c = vendue(x, d.id), facture = d.facture === true;
+      if (c.closLe && c.closLe < m.archivesAvant(x.t)) throw new Refus('Cette commande est archivée. Elle ne se modifie plus.', 409);
+      const prixVide = decide(db, x, c, Number(d.passage), facture);
+      change(c, { prixVide }); note(x, c, facture ? 'Passage à vide facturé' : 'Passage à vide non facturé');
     }],
     /** La benne signalée par un passant n'est pas pleine. Sans commande, le signalement vient d'une benne au dépôt. */
     ecarterSignalement: [ou(client, interne('commandes', 2)), (x, d) => {

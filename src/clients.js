@@ -5,9 +5,9 @@ import { Refus } from './refus.js';
 import * as m from './metier.js';
 
 /** Ce qu'un prix négocié peut remplacer dans la grille du loueur. La capacité et les automatismes restent les mêmes pour tous. */
-export const NEGOCIABLES = [...m.VOLUMES.map(v => 'v' + v), ...Object.keys(m.DECHETS), 'prio', 'jours', 'location', 'incGravats', 'supGravats', 'incAutres', 'supAutres'];
+export const NEGOCIABLES = [...m.VOLUMES.map(v => 'v' + v), ...Object.keys(m.DECHETS), 'prio', 'passage', 'jours', 'location', 'incGravats', 'supGravats', 'incAutres', 'supAutres'];
 const TITRES = { raison: 'Nom légal', siret: 'SIRET', adresse: 'Adresse de facturation', tva: 'Numéro de TVA', contact: 'Contact', tel: 'Téléphone', email: 'E-mail de facturation', delai: 'Délai de paiement',
-  ...Object.fromEntries(m.VOLUMES.map(v => ['v' + v, `${v} m³`])), ...m.DECHETS, prio: 'Supplément prioritaire', jours: 'Jours inclus', location: 'Jour en plus', incGravats: 'Tonnes de gravats incluses', supGravats: 'Tonne de gravats en plus', incAutres: 'Tonnes incluses, autres déchets', supAutres: 'Tonne en plus, autres déchets' };
+  ...Object.fromEntries(m.VOLUMES.map(v => ['v' + v, `${v} m³`])), ...m.DECHETS, prio: 'Supplément prioritaire', passage: 'Passage à vide', jours: 'Jours inclus', location: 'Jour en plus', incGravats: 'Tonnes de gravats incluses', supGravats: 'Tonne de gravats en plus', incAutres: 'Tonnes incluses, autres déchets', supAutres: 'Tonne en plus, autres déchets' };
 const unite = k => (k === 'delai' || k === 'jours' ? ' jours' : k.startsWith('inc') ? ' t' : ' €');
 
 export const tientClients = u => { const d = droitsDe(u); return u.role === 'loueur' && (d.commandes >= 3 || d.finances >= 3); };
