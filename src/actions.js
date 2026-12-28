@@ -190,6 +190,11 @@ export function actions(db, comptes, bascule, positions, identite) {
     if (!p || ![p.organisation, p.gerant].includes(x.u.organisation)) throw new Refus('Cette personne est introuvable.', 404);
     return p;
   };
+  // Par personne et par 24 heures : assez pour un vrai échange, trop peu pour noyer le support.
+  const DEMANDES = 10, MESSAGES = 60;
+  const peutEcrire = x => {
+    if (!x.u.plateforme && db.un('SELECT count(*) AS n FROM messages m JOIN tickets k ON k.id=m.ticket WHERE k.auteur=? AND m.plateforme=0 AND m.le>?', x.u.id, x.t - 864e5).n >= MESSAGES) throw new Refus('Tu as envoyé beaucoup de messages aujourd’hui. Le support te répondra : recommence demain.', 429);
+  };
   const ticket = (x, id) => {
     const k = db.un('SELECT * FROM tickets WHERE id=?', String(id));
     if (!k || (!x.u.plateforme && k.auteur !== x.u.id)) throw new Refus('Cette demande est introuvable.', 404);
@@ -801,13 +806,15 @@ export function actions(db, comptes, bascule, positions, identite) {
 
     // ---- Support : la personne et la plateforme, personne d'autre
     ouvrirTicket: [x => !x.u.plateforme, (x, d) => {
+      if (db.un('SELECT count(*) AS n FROM tickets WHERE auteur=? AND cree>?', x.u.id, x.t - 864e5).n >= DEMANDES) throw new Refus('Tu as déjà envoyé beaucoup de demandes aujourd’hui. Ajoute un message à l’une d’elles.', 429);
+      peutEcrire(x);
       const id = randomUUID(), sujet = parmi(d.sujet, m.SUJETS, 'le sujet'), t = texte(d.texte, 'ta demande', 4000);
       db.ajoute('tickets', { id, organisation: x.u.organisation, auteur: x.u.id, commande: d.commande ? visible(x, d.commande) : null, sujet, cree: x.t });
       db.ajoute('messages', { ticket: id, plateforme: 0, par: x.u.nom, texte: t, le: x.t });
       return { id };
     }],
     repondreTicket: [() => true, (x, d) => {
-      const k = ticket(x, d.id);
+      const k = ticket(x, d.id); peutEcrire(x);
       db.ajoute('messages', { ticket: k.id, plateforme: x.u.plateforme ? 1 : 0, par: x.u.nom, texte: texte(d.texte, 'ton message', 4000), le: x.t });
       db.change('tickets', k.id, { ferme: 0 });
     }],
