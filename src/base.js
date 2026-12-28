@@ -366,6 +366,13 @@ ALTER TABLE sorties ADD COLUMN camion TEXT REFERENCES camions(id);
 -- Ce que le registre des déchets dit du loueur, en JSON : raison, siret, adresse, recepisse, traitement au dépôt.
 ALTER TABLE organisations ADD COLUMN registre TEXT NOT NULL DEFAULT '{}';
 `, `
+-- Le tarif propre à un loueur, à partir d'un mois. general : la grille de la plateforme. convenu : prix, en euros HT par mois, sans compter camions ni bennes.
+CREATE TABLE tarifsLoueur (
+  loueur TEXT NOT NULL REFERENCES organisations(id), depuis TEXT NOT NULL, par TEXT NOT NULL CHECK (par IN ('general','camion','benne','convenu')), prix INTEGER,
+  PRIMARY KEY (loueur, depuis), CHECK ((par='convenu') = (prix IS NOT NULL))
+) STRICT;
+`, `
+`, `
 -- La vente d'où vient une sortie, pour connaître le statut de la matière. Les ventes déjà conclues se retrouvent par leur vendeur, leur poids et leur heure.
 ALTER TABLE sorties ADD COLUMN lot TEXT REFERENCES lots(id);
 UPDATE sorties SET lot=(SELECT l.id FROM lots l WHERE l.objet='matiere' AND l.statut='conclu' AND l.dechet=sorties.dechet AND l.kgReel=sorties.kg AND l.concluLe=sorties.le

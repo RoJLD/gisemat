@@ -4,6 +4,9 @@ const euros = c => (c / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2,
 const jour = t => new Date(t).toLocaleDateString('fr-FR');
 const nomMois = (m, seul) => new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', ...(seul ? {} : { year: 'numeric' }) });
 const Maj = s => s[0].toUpperCase() + s.slice(1);
+/** Ce qu'on compte pour un loueur. */
+const base = x => (x.par === 'convenu' ? 'prix convenu' : nb(x.n, x.par));
+const nb = (n, par) => `${n} ${par}${n > 1 ? 's' : ''}`;
 const pct = n => String(n).replace('.', ',') + '\u00a0%';
 const choixMois = (S, B) => `<div class="court ecran">${choisir(S, 'fa-mois', 'Mois', B.mois.map(m => [m, Maj(nomMois(m))]), B.choisi)}</div>`;
 
@@ -34,28 +37,49 @@ function loueur(S, B) {
 ${brouillon(B, B)}
 ${entreConfreres('À recevoir de tes confrères', B.recevoir, 'De')}${entreConfreres('À payer à tes confrères', B.payer, 'À')}
 ${B.recevoir.length || B.payer.length ? '<p class="discret">Entre confrères, celui qui a fait le travail facture l’autre directement. L’appli ne le fait pas à sa place et ne prélève rien.</p>' : ''}
-<p>${a ? `Abonnement depuis ${nomMois(a.depuis)}${a.fin ? `, arrêté fin ${nomMois(a.fin)}` : ''}\u00a0: ${euros(a.prix * 100)} HT par mois pour ton parc de ${a.bennes} ${a.bennes > 1 ? 'bennes' : 'benne'}.` : 'Tu n’as pas d’abonnement en cours.'} La commission est due par le loueur qui prend la commande d’un confrère. Tes propres clients n’en génèrent aucune.</p>
+<p>${a ? `Abonnement depuis ${nomMois(a.depuis)}${a.fin ? `, arrêté fin ${nomMois(a.fin)}` : ''}\u00a0: ${a.prix === null ? 'prix sur devis' : `${euros(a.prix * 100)} HT par mois`}${a.par === 'convenu' ? ', prix convenu' : ` pour ${base(a)}`}${a.par === 'camion' ? ', bennes illimitées' : ''}.` : 'Tu n’as pas d’abonnement en cours.'} La commission est due par le loueur qui prend la commande d’un confrère. Tes propres clients n’en génèrent aucune.</p>
 ${regle ? identite(B, B.identite, 'Qui facturer', 'Ces informations iront sur tes factures. Seules ton entreprise et la plateforme les voient.') : ''}`;
 }
 
+const CHOIX = { general: 'Grille générale', camion: 'Toujours par camion', benne: 'Toujours par benne', convenu: 'Modifier le prix' };
+/** Les prix d'une grille. Les deux restent modifiables, même celle qui ne sert pas. */
+function grille(S, B, par) {
+  const X = B.exemples.grilles[par], T = B.grilles[par], id = (k, i) => `ab-${par}-${k}-${i}`, chiffre = x => `inputmode="numeric" placeholder="Exemple : ${x}"`;
+  return `<h3>Grille par ${par}${par === B.grille.actuelle ? ', en cours' : ''}</h3><p>${par === 'camion' ? 'Compte les camions en service. Les bennes sont illimitées.' : 'Compte les bennes du parc. Les camions sont illimités.'}</p>
+${X.paliers.map((p, i) => `<div class="champs">${champ(S, id('max', i), `Palier ${i + 1}\u00a0: jusqu’à combien de ${par}s\u00a0?`, chiffre(p.max), T?.paliers[i].max)}${champ(S, id('prix', i), `Prix du palier ${i + 1}, en €`, chiffre(p.prix), T?.paliers[i].prix)}</div>`).join('')}
+<div class="court">${champ(S, `ab-${par}-audela`, 'Prix au-delà, en €. Vide\u00a0: sur devis', X.audela === null ? 'inputmode="numeric" placeholder="Sur devis"' : chiffre(X.audela), T?.audela ?? '')}</div>
+<div>${bouton('fixerAbonnement', par, `${T ? 'Changer' : 'Fixer'} les prix par ${par}`, 'fort')}</div>${JSON.stringify(T) === JSON.stringify(X) ? '<p class="discret">Ce sont les valeurs d’exemple, pas des prix décidés.</p>' : ''}`;
+}
+
 function plateforme(S, B) {
-  const T = B.tarifs, X = B.exemples, ouvert = B.loueurs.find(l => l.id === S.F.brouillon), fini = B.etat === 'prepare';
+  const X = B.exemples, G = B.grille, autre = G.actuelle === 'camion' ? 'benne' : 'camion', ouvert = B.loueurs.find(l => l.id === S.F.brouillon), fini = B.etat === 'prepare';
   if (ouvert) return `<div class="rang bords"><h1>${esc(ouvert.nom)}, ${nomMois(B.choisi)}</h1><div class="rang ecran">${bouton('brouillon', '', 'Retour')}${bouton('imprimer', '', 'Imprimer')}</div></div><p class="alerte"><strong>Brouillon, ce n’est pas une facture.</strong> Il n’a pas de numéro et n’a pas été envoyé.</p>${brouillon(B, ouvert)}`;
   const tot = B.loueurs.reduce((n, l) => n + l.total.ht, 0), com = l => l.lignes.filter(x => x.ref).reduce((n, x) => n + x.centimes, 0), c30 = S.E.confreres30;
   const manque = [!B.emetteur && 'l’identité de ta société', B.loueurs.some(l => l.lignes.length && !l.identite) && 'le SIREN et l’adresse de chaque loueur, tapés par lui', 'les délais de paiement, les pénalités de retard et l’indemnité de 40 €', 'une plateforme agréée par l’État pour envoyer les factures électroniques'].filter(Boolean);
   return `<h1>${Maj(nomMois(B.choisi))}\u00a0: ${euros(tot)} HT à facturer</h1>${choixMois(S, B)}
 <div class="rang bords"><p>${fini ? 'Mois préparé : ces montants ne changent plus.' : B.etat === 'encours' ? 'Le mois n’est pas fini. Les montants suivent l’activité.' : B.peutPreparer ? 'Mois fini. Prépare-le pour figer les montants.' : `Prépare d’abord ${nomMois(B.suivant)}.`}</p>${B.peutPreparer ? bouton('preparerMois', B.choisi, `Préparer ${nomMois(B.choisi, true)}`, 'go') : B.peutRefaire ? bouton('preparerMois', B.choisi, 'Recalculer ce mois') : ''}</div>
-<div class="defile"><table class="histo"><thead><tr><th>Loueur</th><th>Bennes</th><th>Abonnement</th><th>Commissions</th><th>Total HT</th><th></th></tr></thead><tbody>${B.loueurs.map(l => { const a = l.abonnement; return `<tr><td data-l="Loueur"><strong>${esc(l.nom)}</strong>${l.identite ? '' : '<br><span class="discret">SIREN manquant</span>'}</td><td data-l="Bennes"><span>${l.bennes}</span></td><td data-l="Abonnement"><span>${euros(l.total.ht - com(l))}</span><br>${a?.fin ? `<span class="discret">Arrêté fin ${nomMois(a.fin)}</span>` : bouton('abonnement', l.id, a ? `Depuis ${nomMois(a.depuis)}` : 'Démarrer', 'lien')}</td><td data-l="Commissions"><span>${euros(com(l))}</span></td><td data-l="Total HT"><strong>${euros(l.total.ht)}</strong></td><td data-l="">${l.lignes.length ? bouton('brouillon', l.id, 'Voir le brouillon', 'lien') : ''}</td></tr>`; }).join('')}</tbody></table></div>
-<section class="pile"><h2>Prix de l’abonnement, HT par mois</h2><div class="champs">${champ(S, 'ab-seuil', 'Petit parc : jusqu’à combien de bennes ?', `inputmode="numeric" placeholder="Exemple : ${X.seuil}"`, T?.seuil)}${champ(S, 'ab-petit', 'Petit parc, en €', `inputmode="numeric" placeholder="Exemple : ${X.petit}"`, T?.petit)}${champ(S, 'ab-grand', 'Au-dessus, en €', `inputmode="numeric" placeholder="Exemple : ${X.grand}"`, T?.grand)}</div><div>${bouton('fixerAbonnement', '', T ? 'Changer les prix' : 'Fixer les prix', 'fort')}</div><p class="discret">${T && ['petit', 'grand', 'seuil'].every(k => T[k] === X[k]) ? 'Ce sont les valeurs d’exemple, pas des prix décidés. ' : ''}Un nouveau prix vaut pour tous les mois qui ne sont pas encore préparés.</p></section>
+<div class="defile"><table class="histo"><thead><tr><th>Loueur</th><th>Compté sur</th><th>Abonnement</th><th>Commissions</th><th>Total HT</th><th></th></tr></thead><tbody>${B.loueurs.map(l => { const a = l.abonnement; return `<tr><td data-l="Loueur"><strong>${esc(l.nom)}</strong>${l.identite ? '' : '<br><span class="discret">SIREN manquant</span>'}</td><td data-l="Compté sur"><span>${Maj(base(l.vu))}</span><br>${bouton('tarifLoueur', l.id, CHOIX[l.choix], 'lien')}</td><td data-l="Abonnement"><span>${l.devis ? 'Sur devis' : euros(l.total.ht - com(l))}</span><br>${a?.fin ? `<span class="discret">Arrêté fin ${nomMois(a.fin)}</span>` : bouton('abonnement', l.id, a ? `Depuis ${nomMois(a.depuis)}` : 'Démarrer', 'lien')}</td><td data-l="Commissions"><span>${euros(com(l))}</span></td><td data-l="Total HT"><strong>${euros(l.total.ht)}</strong></td><td data-l="">${l.lignes.length ? bouton('brouillon', l.id, 'Voir le brouillon', 'lien') : ''}</td></tr>`; }).join('')}</tbody></table></div>${B.loueurs.some(l => l.devis) ? `<p class="alerte"><strong>Sur devis\u00a0: ${B.loueurs.filter(l => l.devis).map(l => esc(l.nom)).join(', ')}.</strong> Au-delà du dernier palier, l’abonnement n’est pas compté dans le total. Saisis le prix convenu en ouvrant sa grille.</p>` : ''}
+<section class="pile"><h2>Prix de l’abonnement, HT par mois</h2><p>${G.change ? `Prix par ${G.actuelle} jusqu’à fin ${nomMois(B.mois[0])}, puis par ${G.change.par}.` : `Prix par ${G.actuelle}.`} Un changement de grille part toujours du mois suivant. Il ne touche pas les loueurs qui ont leur propre grille ou un prix convenu.</p><div>${G.change ? bouton('choisirGrille', G.actuelle, `Garder le prix par ${G.actuelle}`) : bouton('choisirGrille', autre, `Passer au prix par ${autre} en ${nomMois(G.prochain)}`)}</div>
+${grille(S, B, 'camion')}${grille(S, B, 'benne')}<p class="discret">Un nouveau prix vaut pour tous les mois qui ne sont pas encore préparés.</p></section>
 <section class="pile"><h2>Commission entre confrères</h2><div class="court">${champ(S, 'taux-c', 'Taux, en %', `inputmode="decimal" placeholder="Exemple : ${X.taux}"`, B.taux === null ? '' : String(B.taux).replace('.', ','))}</div><div>${bouton('tauxConfreres', '', B.taux === null ? 'Fixer le taux' : 'Changer le taux', 'fort')}</div><p class="discret">${B.taux === X.taux ? 'C’est la valeur d’exemple, pas un taux décidé. ' : ''}Payée par le loueur qui prend la commande, sur le prix convenu. Le taux s’applique aux prochaines commandes proposées. Sur 30 jours\u00a0: ${c30.n} ${c30.n > 1 ? 'commandes terminées' : 'commande terminée'}, ${euros(c30.prix * 100)} HT entre confrères, ${euros(c30.commission * 100)} de commission.</p></section>
 <section class="pile"><h2>Avant de vraies factures</h2><p>L’appli prépare les montants. Il manque encore\u00a0:</p><ul>${manque.map(x => `<li>${x}</li>`).join('')}</ul></section>
 ${identite(B, B.emetteur, 'Identité de ta société', 'Elle figurera en haut de chaque facture.')}`;
 }
 
+const dit = x => (x.prix === null ? `${Maj(base(x))}\u00a0: sur devis, non compté par l’appli.` : `${euros(x.prix * 100)} HT par mois${x.par === 'convenu' ? ', prix convenu' : `, pour ${base(x)}`}.`);
+const ditTarif = (B, l) => dit(l.tarif) + (l.ensuite.par !== l.tarif.par || l.ensuite.prix !== l.tarif.prix ? `<br>Dès ${nomMois(B.grille.prochain)}\u00a0: ${dit(l.ensuite)}` : '');
+
 export const dialoguesFacturation = {
+  tarifLoueur(S, l) {
+    const B = S.B, defaut = l.devis ? B.choisi : l.tarif.devis ? B.mois[0] : B.grille.prochain, general = B.grille.change?.par ?? B.grille.actuelle;
+    const sansPrix = !B.grilles[l.tarif.par] && l.tarif.par !== 'convenu';
+    return boite('Tarif d’un loueur', `<p>${esc(l.nom)}<br>${sansPrix ? 'La grille n’a pas encore de prix.' : ditTarif(B, l)}</p>
+<label>Grille de ce loueur, dès ${nomMois(B.grille.prochain)}<select id="tl-par">${[['general', `Grille générale, par ${general}`], ['camion', 'Toujours par camion'], ['benne', 'Toujours par benne']].map(([v, n]) => `<option value="${v}" ${v === l.choix ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${bouton('choisirTarif', l.id, 'Choisir cette grille', 'fort')}
+<div class="champs"><label>Ou un prix convenu, en € HT par mois<input id="tl-prix" inputmode="numeric" value="${l.ensuite.par === 'convenu' ? l.ensuite.prix : ''}"></label><label>À partir de<select id="tl-depuis">${B.ouverts.map(m => `<option value="${m}" ${m === defaut ? 'selected' : ''}>${Maj(nomMois(m))}</option>`).join('')}</select></label></div><p class="discret">Il remplace la grille, quel que soit le nombre de camions ou de bennes.</p>${bouton('convenirPrix', l.id, 'Enregistrer ce prix', 'fort')}${fermer}`);
+  },
   abonnement(S, l) {
-    const a = l.abonnement, B = S.B, prix = l.prix === null ? '' : `${euros(l.prix * 100)} HT par mois, pour ${l.bennes} ${l.bennes > 1 ? 'bennes' : 'benne'}.`;
-    if (!B.tarifs) return boite('Démarrer un abonnement', `<p>Fixe d’abord le prix de l’abonnement, plus bas sur cette page.</p>${fermer}`);
+    const a = l.abonnement, B = S.B, prix = ditTarif(B, l);
+    if (l.tarif.par !== 'convenu' && !B.grilles[l.tarif.par]) return boite('Démarrer un abonnement', `<p>Fixe d’abord le prix de l’abonnement, plus bas sur cette page.</p>${fermer}`);
     return a ? boite('Arrêter l’abonnement', `<p>${esc(l.nom)}<br>${prix}</p><p>Le mois commencé reste compté en entier.</p>${bouton('arreterAbonnement', l.id, 'Arrêter l’abonnement', 'go')}${fermer}`)
       : boite('Démarrer un abonnement', `<p>${esc(l.nom)}<br>${prix}</p><label>Premier mois compté<select id="ab-depuis">${B.debuts.map(m => `<option value="${m}">${Maj(nomMois(m))}</option>`).join('')}</select></label>${bouton('abonner', l.id, 'Démarrer', 'go')}${fermer}`);
   },
