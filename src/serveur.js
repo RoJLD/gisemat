@@ -25,6 +25,7 @@ import { cibles, creeCibles } from './cibles.js';
 import { facturation } from './facturation.js';
 import { prospects } from './prospects.js';
 import { sauvegarde } from './sauvegarde.js';
+import { bilan } from './bilan.js';
 import { registre } from './registre.js';
 import { creeSignalements } from './signalements.js';
 import { Refus } from './refus.js';
@@ -86,6 +87,7 @@ export function creeServeur(config) {
     'GET /api/etat': req => { const u = connecte(req); return { corps: { ...etat(db, u), historique: onglets(u) } }; },
     'GET /api/historique': (req, url) => ({ corps: H.liste(connecte(req), { type: url.searchParams.get('type'), q: url.searchParams.get('q') ?? '', n: Number(url.searchParams.get('n')) }) }),
     'GET /api/fiche': (req, url) => ({ corps: H.fiche(connecte(req), { type: url.searchParams.get('type'), id: url.searchParams.get('id') }) }),
+    'GET /api/bilan': (req, url) => ({ corps: bilan(db, connecte(req), Object.fromEntries(['periode', 'chantier', 'client'].map(k => [k, url.searchParams.get(k)]))) }),
     'GET /api/registre': (req, url) => ({ corps: registre(db, connecte(req), { type: url.searchParams.get('type'), periode: url.searchParams.get('periode') }) }),
     'GET /api/mes-trajets': req => ({ corps: H.mesTrajets(connecte(req)) }),
     // Ouvrir un trajet laisse une trace pour le chauffeur : ce n'est donc pas une simple lecture.

@@ -8,6 +8,7 @@ import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
 import { dialoguesSignature } from './signature.js';
 import { vueClients, voitClients, grille } from './clients.js';
 import { aVider, vider, vidage, sectionExutoires, dialoguesExutoires } from './exutoires.js';
+import { vueBilan } from './bilan.js';
 import { vueRegistre, voitRegistre } from './registre.js';
 import { corriger, dialoguesCorrections } from './corrections.js';
 import { nomChauffeur, peutRepartir, vueRepartir } from './repartir.js';
@@ -92,12 +93,12 @@ export function onglets(S) {
   if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['identites', 'Identités', S.E.identites.filter(x => x.statut === 'attente').length], ['facturation', 'Facturation'], ['prospects', 'À démarcher'], ['annonces', 'Annonces'], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
-  if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], voitRegistre(S) && ['registre', 'Registre des déchets'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
+  if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], voitRegistre(S) && ['bilan', 'Bilan des déchets'], voitRegistre(S) && ['registre', 'Registre des déchets'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   const marche = S.E.marche && ['marche', 'Marché', S.E.marche.aConfirmer];
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], marche, d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   return [d.commandes && ['commandes', 'Commandes', S.commandes.filter(c => aTraiter(S, c) || c.signalee).length + S.E.signalees.length], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], voitClients(S) && ['clients', 'Clients'], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], marche, S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], voitRegistre(S) && ['registre', 'Registre des déchets'], d.finances && ['facturation', 'Facturation'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
-export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : v === 'repartir' ? !client && peutRepartir(S) : false; };
+export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'importer' ? peutImporter(S) : v === 'trajets' ? d.camions >= 2 : v === 'bilan' ? voitRegistre(S) : v === 'repartir' ? !client && peutRepartir(S) : false; };
 
 const POUR = { gravats: 'des gravats', melange: 'du mélange', bois: 'du bois', metaux: 'des métaux', platre: 'du plâtre', cartons: 'des cartons' };
 export const jourArret = c => (c.statut === 'pleine' ? c.enlJour : c.jour), creneauArret = c => (c.statut === 'pleine' ? c.enlCreneau : c.creneau);
@@ -172,7 +173,7 @@ export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + 
 export const VUES = {
   importer: vueImporter,
   clients: vueClients,
-  registre: vueRegistre,
+  registre: vueRegistre, bilan: vueBilan,
   repartir: vueRepartir,
   achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
   facturation: vueFacturation, pistes: vuePistes, prospects: vueProspects, identites: vueIdentites, marche: vueMarche, annonces: vueAnnonces, historique: vueHistorique, trajets: vueTrajets,
