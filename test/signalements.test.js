@@ -59,3 +59,16 @@ test('une pose annulée emporte son signalement, et les anciens s’effacent', a
 });
 
 test('la page de l’étiquette s’ouvre sans compte', async () => { const r = await fetch(A.url + '/benne'); assert.equal(r.status, 200); assert.match(await r.text(), /benne\.js/); });
+
+test('corriger le numéro de la benne laisse le signalement à la benne scannée', async () => {
+  const { patron, id, scan, voit } = await monte(); await scan({ nom: 'Un voisin' }); assert.equal((await patron.agit('corriger', { id, num: 'B-2' })).code, 200);
+  assert.equal((await voit(patron)).signalee, undefined); assert.deepEqual((await patron.etat()).signalees.map(s => s.num), ['B-1']);
+});
+
+test('une étiquette refaite coupe l’ancienne et remet le compte à zéro', async () => {
+  const { patron, chef, chauffeur, id, b1, scan, voit } = await monte();
+  for (let i = 0; i < 3; i++) { await scan(); await chef.agit('ecarterSignalement', { id }); }
+  assert.equal((await chauffeur.agit('renouvelerEtiquette', { num: 'B-1' })).code, 403); assert.equal((await patron.agit('renouvelerEtiquette', { num: 'B-1' })).code, 200);
+  assert.equal((await scan()).code, 404); const { jeton } = (await patron.etat()).bennes.find(b => b.num === 'B-1'); assert.match(jeton, /^[0-9a-f]{24}$/); assert.notEqual(jeton, b1.jeton);
+  assert.equal((await scan({ jeton, note: 'Ple\u202eine\u200b, vraiment\u0007' })).code, 200); assert.equal((await voit(patron)).signalee.note, 'Pleine, vraiment');
+});

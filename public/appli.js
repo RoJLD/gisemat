@@ -543,6 +543,8 @@ const A = {
   filtre: v => { S.F.filtre = S.F.filtre === v ? '' : v; dessine(); },
   async ajouterBennes() { const n = val('b-num'), nb = Number(val('b-nb') || 1); if (await agit('ajouterBennes', { num: n, vol: Number(val('b-vol') || 8), nb }, 'Bennes', nb > 1 ? nb + ' bennes ajoutées.' : 'Benne ajoutée.')) { vide('b-num', 'b-nb'); dessine(); } },
   benne: v => ouvre(dialogues.benne(S, v)),
+  etiquetteNeuve: v => ouvre(dialogues.etiquetteNeuve(S, v)),
+  renouvelerEtiquette: v => agit('renouvelerEtiquette', { num: v }, 'Étiquette', 'Nouvelle étiquette prête à imprimer.'),
   retirerBenne: v => agit('retirerBenne', { num: v }, 'Retirer', 'Benne retirée du parc.'),
   remettreBenne: v => agit('remettreBenne', { num: v }, 'Contrôle', 'Benne remise au parc.'),
   imprimer: () => print(),
