@@ -20,13 +20,26 @@ const FUSEAU = 'Europe/Paris';
 export const jourDe = t => new Intl.DateTimeFormat('sv-SE', { timeZone: FUSEAU }).format(t);
 export const heureDe = t => Number(new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, hour: '2-digit', hourCycle: 'h23' }).format(t));
 const enDate = j => new Date(j + 'T00:00:00Z');
-const plus = (j, n) => { const d = enDate(j); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const plus = (j, n) => { const d = enDate(j); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /**
  * Une commande close depuis plus de 90 jours passe aux archives, par mois entiers pour que le relevé d'un mois reste complet.
  * Renvoie l'instant avant lequel tout est archivé. Deux heures de marge couvrent le décalage avec l'heure de Paris.
  */
 export const archivesAvant = t => Date.parse(jourDe(t - 90 * 864e5).slice(0, 8) + '01T00:00:00Z') - 72e5;
-export const ouvre = j => enDate(j).getUTCDay() % 6 !== 0;
+/** Dimanche de Pâques, calendrier grégorien (algorithme de Meeus). */
+const paques = a => {
+  const g = a % 19, s = Math.floor(a / 100), r = a % 100, e = (19 * g + s - Math.floor(s / 4) - Math.floor((s - Math.floor((s + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (s % 4) + 2 * Math.floor(r / 4) - e - (r % 4)) % 7, n = e + l - 7 * Math.floor((g + 11 * e + 22 * l) / 451) + 114;
+  return `${a}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String((n % 31) + 1).padStart(2, '0')}`;
+};
+const FIXES = ['01-01', '05-01', '05-08', '07-14', '08-15', '11-01', '11-11', '12-25'], feries = new Map();
+/** Les 11 jours fériés nationaux. Ceux propres à l'Alsace-Moselle et à l'outre-mer n'y sont pas. */
+export const ferie = j => {
+  const a = j.slice(0, 4);
+  if (!feries.has(a)) { const p = paques(Number(a)); feries.set(a, new Set([...FIXES.map(x => a + '-' + x), ...[1, 39, 50].map(n => plus(p, n))])); }
+  return feries.get(a).has(j);
+};
+export const ouvre = j => enDate(j).getUTCDay() % 6 !== 0 && !ferie(j);
 export const ecart = (a, b) => Math.round((enDate(b) - enDate(a)) / 864e5);
 export const ouvreSuivant = j => { do j = plus(j, 1); while (!ouvre(j)); return j; };
 
@@ -59,9 +72,26 @@ export function disponibles({ bennes, commandes }, vol, jour, t, { sauf, ferme =
     .map(j => libres + retours.filter(r => r <= j).length - besoins.filter(c => c.jour <= j).length));
 }
 
-// Un échange plein contre vide ne compte que pour un arrêt.
+/** Le client attend la première benne libre, jusqu'à fileMax. Passé ce jour, la commande redevient une demande à traiter. */
+export const enFile = (c, jour) => c.statut === 'attente' && !!c.fileMax && c.fileMax >= jour;
+export const FILE_MAX = 60;
+/**
+ * Premier passage possible pour une commande en file, ou null. Jamais le jour même : le client doit être prévenu avant.
+ * Les demandes arrivées avant elle gardent leur benne, celles arrivées après ne comptent pas.
+ */
+export function placeEnFile({ bennes, commandes, reglages }, c, t) {
+  const devant = commandes.filter(x => x.statut !== 'attente' || x.cree < c.cree || (x.cree === c.cree && x.id < c.id)), p = { bennes, commandes, reglages };
+  for (const jour of joursReservables(t)) {
+    if (jour === jourDe(t) || jour < c.jour || jour > c.fileMax) continue;
+    const creneau = CRENEAUX.findIndex((_, i) => !empechement(p, { jour, creneau: i, prio: false, sol: c.sol, sauf: c.id }, t));
+    if (creneau >= 0 && disponibles({ bennes, commandes: devant }, c.vol, jour, t, { sauf: c.id }) > 0) return { jour, creneau };
+  }
+  return null;
+}
+
+// Un échange plein contre vide ne compte que pour un arrêt. Une commande en file n'a pas encore de jour de passage.
 export const arrets = (commandes, jour, sauf) => commandes.filter(c => c.id !== sauf &&
-  (c.statut === 'pleine' ? c.enlJour === jour : DEMANDE.includes(c.statut) && c.jour === jour && !source(c, commandes))).length;
+  (c.statut === 'pleine' ? c.enlJour === jour : DEMANDE.includes(c.statut) && !c.fileMax && c.jour === jour && !source(c, commandes))).length;
 export const prioritaires = (commandes, jour, sauf) => commandes.filter(c => c.id !== sauf &&
   (c.statut === 'pleine' ? c.enlPrio && c.enlJour === jour : DEMANDE.includes(c.statut) && c.prio && c.jour === jour && !source(c, commandes))).length;
 

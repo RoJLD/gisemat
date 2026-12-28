@@ -21,7 +21,7 @@ const deuxLoueurs = async () => {
   return { un, deux, fiche, siege, chef, codeLoueur, lie: await deux.agit('relierClient', { code: codeLoueur }) };
 };
 /** Le siège reprend la gestion de ses accès, avec un nouveau mot de passe. */
-const NEUF = 'nouveau-mot-de-passe', reprise = async v => assert.equal((await v.post('/api/reprise', { mdp: NEUF })).code, 200);
+const NEUF = 'nouveau-mot-de-passe', reprise = async v => assert.equal((await v.post('/api/reprise', { mdp: NEUF, code: await A.codeIdentite(v) })).code, 200);
 const org = async v => (await v.etat()).moi;
 
 test('un chantier commande chez deux loueurs avec un seul compte', async () => {
@@ -72,9 +72,10 @@ test('quand le client reprend ses accès, ceux que le loueur a ouverts sont ferm
   await chef.agit('commander', demande());
   const { email } = (await siege.etat()).moi, chefMail = (await chef.etat()).moi.email, autreMail = (await autre.etat()).moi.email;
   const second = A.visiteur(); await second.post('/api/connexion', { email, mdp: MDP }); assert.equal((await second.etat()).code, 200);
-  for (const [v, mdp, code] of [[chef, NEUF, 403], [un, NEUF, 403], [A.visiteur(), NEUF, 401], [siege, 'court', 400], [siege, MDP, 400]]) assert.equal((await v.post('/api/reprise', { mdp })).code, code);
+  const code = await A.codeIdentite(siege);
+  for (const [v, mdp, attendu] of [[chef, NEUF, 403], [un, NEUF, 403], [A.visiteur(), NEUF, 401], [siege, 'court', 400], [siege, MDP, 400]]) assert.equal((await v.post('/api/reprise', { mdp, code })).code, attendu);
   assert.equal((await autre.etat()).code, 200, 'un refus ne ferme rien');
-  await reprise(siege);
+  assert.equal((await siege.post('/api/reprise', { mdp: NEUF, code })).code, 200);
   assert.equal((await siege.etat()).code, 200); assert.equal((await siege.post('/api/reprise', { mdp: MDP })).code, 409);
   for (const v of [second, autre, chef]) assert.equal((await v.etat()).code, 401);
   for (const [e, mdp, code] of [[email, MDP, 401], [autreMail, MDP, 401], [chefMail, MDP, 401], [email, NEUF, 200]]) assert.equal((await A.visiteur().post('/api/connexion', { email: e, mdp })).code, code);
