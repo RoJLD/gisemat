@@ -378,8 +378,9 @@ ALTER TABLE sorties ADD COLUMN lot TEXT REFERENCES lots(id);
 UPDATE sorties SET lot=(SELECT l.id FROM lots l WHERE l.objet='matiere' AND l.statut='conclu' AND l.dechet=sorties.dechet AND l.kgReel=sorties.kg AND l.concluLe=sorties.le
   AND CASE l.sens WHEN 'offre' THEN l.organisation ELSE l.preneur END=sorties.prestataire);
 `, `
--- Le code secret de l'étiquette collée sur la benne : lui seul permet de la signaler pleine sans compte. commande vide : la benne n'était sur aucun chantier.
+-- Le code secret de l'étiquette collée sur la benne : lui seul permet de la signaler pleine sans compte. jetonLe : quand il a été refait. commande vide : la benne n'était sur aucun chantier.
 ALTER TABLE bennes ADD COLUMN jeton TEXT;
+ALTER TABLE bennes ADD COLUMN jetonLe INTEGER NOT NULL DEFAULT 0;
 UPDATE bennes SET jeton=lower(hex(randomblob(12)));
 CREATE UNIQUE INDEX bennesParJeton ON bennes(jeton);
 CREATE TRIGGER bennesJeton AFTER INSERT ON bennes WHEN NEW.jeton IS NULL BEGIN UPDATE bennes SET jeton=lower(hex(randomblob(12))) WHERE id=NEW.id; END;
