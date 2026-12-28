@@ -349,12 +349,12 @@ const A = {
   abonnement: v => ouvre(dialogues.abonnement(S, S.B.loueurs.find(l => l.id === v))),
   abonner: v => agit('abonner', { id: v, depuis: val('ab-depuis') }, 'Abonnement', 'Abonnement démarré.'),
   arreterAbonnement: v => agit('arreterAbonnement', { id: v }, 'Abonnement', 'Abonnement arrêté.'),
-  async fixerAbonnement() {
-    const L = ['seuil', 'petit', 'grand'].map(k => val('ab-' + k) || String(S.B.tarifs?.[k] ?? ''));
-    if (L.some(x => !/^\d+$/.test(x))) { dit('Tape les trois nombres, sans virgule.'); return; }
-    const [seuil, petit, grand] = L.map(Number);
-    if (await agit('fixerAbonnement', { seuil, petit, grand }, 'Abonnement', 'Prix enregistrés.')) { vide('ab-seuil', 'ab-petit', 'ab-grand'); dessine(); }
+  async fixerAbonnement(par) {
+    const K = S.B.exemples.grilles[par].paliers.map((_, i) => [`ab-${par}-max-${i}`, `ab-${par}-prix-${i}`]), fin = `ab-${par}-audela`, ids = [...K.flat(), fin];
+    if (ids.some(id => !(id === fin ? /^\d*$/ : /^\d+$/).test(val(id)))) { dit('Remplis chaque palier, sans virgule.'); return; }
+    if (await agit('fixerAbonnement', { par, paliers: K.map(([max, prix]) => ({ max: Number(val(max)), prix: Number(val(prix)) })), audela: val(fin) ? Number(val(fin)) : null }, 'Abonnement', 'Prix enregistrés.')) { vide(...ids); dessine(); }
   },
+  choisirGrille: v => agit('choisirGrille', { par: v }, 'Abonnement', 'Grille enregistrée.'),
   async noterFacturation() { const K = ['raison', 'siren', 'adresse', 'tva']; if (await agit('noterFacturation', Object.fromEntries(K.map(k => [k, val('fi-' + k)])), 'Facturation', 'Enregistré.')) { vide(...K.map(k => 'fi-' + k)); dessine(); } },
   async deposer(v) {
     const f = $('do-f-' + v).files[0], expire = val('do-d-' + v);
