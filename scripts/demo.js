@@ -91,7 +91,7 @@ fais(patron2, 'relierClient', { code: codeLoueur });
 fais(parMail('siege@demo.test'), 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(Date.now())[1], creneau: 0, prio: false });
 // Les deux loueurs sont confrères : le deuxième cherche quelqu'un pour une commande.
 fais(patron2, 'relierConfrere', { code: fais(patron, 'codeConfrere', {}).codeLoueur });
-fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240 });
+fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240, tonnes: 2, prixSup: 120 });
 await comptes.inscrit({ code: CODE, role: 'recyclerie', entreprise: 'Recyclerie Exemple (fictif)', nom: 'Charlie, recyclerie', email: 'recyclerie@demo.test', mdp: MDP }, 'demo');
 
 // Des chantiers inventés en Auvergne-Rhône-Alpes. CHANTIERS=chemin/chantiers.json charge la vraie liste à la place.
@@ -138,7 +138,7 @@ fais(patron, 'noterFacturation', { raison: 'Bennes du Rhône (fictif)', siren: '
 for (const [t, prix] of [[Date.parse(mois + '-01T10:00:00Z') - 6 * J, 260], [Date.now() - 4 * J, 310]]) {
   const alix = parMail('siege@demo.test');
   const { ref } = fais(alix, 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(t)[1], creneau: 1, prio: false }, t), { id } = db.un('SELECT id FROM commandes WHERE ref=?', ref);
-  fais(patron2, 'confier', { id, zone: '13001 Marseille', prix }, t); fais(patron, 'prendre', { id: db.un("SELECT id FROM besoins WHERE commande=? AND statut='ouvert'", id).id }, t);
+  fais(patron2, 'confier', { id, zone: '13001 Marseille', prix, tonnes: 2, prixSup: 120 }, t); fais(patron, 'prendre', { id: db.un("SELECT id FROM besoins WHERE commande=? AND statut='ouvert'", id).id }, t);
   pose(id, 'B-104', t + J); fais(alix, 'demanderEnlevement', { id, jour: joursReservables(t + J)[1], creneau: 1 }, t + J);
   fais(gens.chauffeur, 'enlever', { id, num: 'B-104' }, t + 2 * J); fais(gens.bascule, 'peserPlein', { id, kg: 13900 }, t + 2 * J); fais(gens.bascule, 'peserVide', { id, kg: 11200, constate: 'bois', bonEtat: true }, t + 2 * J);
 }

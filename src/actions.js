@@ -109,8 +109,9 @@ export function actions(db, comptes, bascule, positions) {
     P.posee(db, c, b, ou, x.t); passe(x, c, b.id, 'pose'); note(x, c, 'Pose', b.num);
     return b;
   };
-  const cree = (x, o, p) => {
-    const auto = o.sol === 'prive' && m.disponibles(p, o.vol, o.jour, x.t) > 0 && (!client(x) || (p.reglages.auto && o.jour !== m.jourDe(x.t)));
+  /** attend : la commande reste à traiter, même si une benne est libre. */
+  const cree = (x, o, p, attend = false) => {
+    const auto = !attend && o.sol === 'prive' && m.disponibles(p, o.vol, o.jour, x.t) > 0 && (!client(x) || (p.reglages.auto && o.jour !== m.jourDe(x.t)));
     const c = {
       id: randomUUID(), ref: 'UW-' + randomInt(36 ** 5, 36 ** 6).toString(36).toUpperCase(), auteur: x.u.id,
       statut: auto ? 'acceptee' : 'attente', prix: m.prixCommande(p.reglages, o), ...m.termes(p.reglages, o.dechet), cree: x.t, ...o, prio: o.prio ? 1 : 0,
@@ -119,6 +120,16 @@ export function actions(db, comptes, bascule, positions) {
     note(x, c, auto ? 'Commande acceptée automatiquement' : 'Commande');
     if (auto) annonceDate(x, c);
     return c;
+  };
+  /** Un échange se fait au même passage. Si un autre loueur reprend la pleine, la vide devient une pose ordinaire. */
+  const delie = c => {
+    const s = c.echangeDe && db.un('SELECT * FROM commandes WHERE id=?', c.echangeDe);
+    if (s && executant(s) !== executant(c)) change(c, { echangeDe: null });
+  };
+  /** Le poids d'une commande confiée change ce que reçoit le confrère. */
+  const peseConfrere = c => {
+    const b = c.confieA && db.un("SELECT * FROM besoins WHERE commande=? AND statut='pris'", c.id);
+    if (b) db.change('besoins', b.id, { surpoids: m.surpoidsConfrere(b, c.net) });
   };
   const passage = d => ({ jour: libre(d.jour, 10), creneau: d.creneau, prio: !!d.prio });
   /** Une personne de mon organisation, ou d'un client dont je gère les accès. */
@@ -190,13 +201,13 @@ export function actions(db, comptes, bascule, positions) {
     accepter: [interne('commandes', 2), (x, d) => {
       const c = vendue(x, d.id, 'attente');
       if (m.disponibles(planning(db, c.prestataire), c.vol, c.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${c.vol} m³ libre ce jour-là. Propose une autre date.`, 409);
-      change(c, { statut: 'acceptee' }); note(x, c, 'Commande acceptée'); annonceDate(x, c);
+      delie(c); change(c, { statut: 'acceptee' }); note(x, c, 'Commande acceptée'); annonceDate(x, c);
     }],
     proposer: [interne('commandes', 2), (x, d) => {
       const c = vendue(x, d.id, 'attente'), o = { ...passage(d), prio: c.prio, sol: c.sol, sauf: c.id }, p = planning(db, c.prestataire);
       possible(p, o, x.t);
       if (m.disponibles(p, c.vol, o.jour, x.t, { sauf: c.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${c.vol} m³ libre ce jour-là.`, 409);
-      change(c, { statut: 'proposee', jourDemande: c.jour, jour: o.jour, creneau: o.creneau });
+      delie(c); change(c, { statut: 'proposee', jourDemande: c.jour, jour: o.jour, creneau: o.creneau });
       note(x, c, 'Autre date proposée', o.jour);
       previens(x, c, `nous te proposons une autre date, ${jourTexte(c.jour)}. Réponds dans l’appli.`);
     }],
@@ -220,14 +231,13 @@ export function actions(db, comptes, bascule, positions) {
     }],
     demanderEnlevement: [ou(client, interne('commandes', 2)), (x, d) => {
       const c = vendue(x, d.id, 'posee'), o = { ...passage(d), sol: 'prive' };
-      if (d.remplacer && c.confieA) throw new Refus('L’échange n’est pas possible pour cette benne. Demande l’enlèvement, puis une nouvelle benne.');
       const p = planning(db, executant(c));
       possible(p, o, x.t);
       change(c, { statut: 'pleine', enlJour: o.jour, enlCreneau: o.creneau, enlPrio: o.prio ? 1 : 0, prixPrioEnl: o.prio ? reglagesDe(db, c.prestataire).prio : 0, location: m.locationDue(c, x.t), route: null });
       note(x, c, 'Enlèvement demandé', o.jour);
       if (!d.remplacer) return;
       // La priorité est déjà payée sur l'enlèvement : c'est le même arrêt.
-      const n = cree(x, { prestataire: c.prestataire, client: c.client, source: client(x) ? 'Appli' : 'Autre', dechet: c.dechet, vol: c.vol, adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel, sol: c.sol, jour: o.jour, creneau: o.creneau, prio: false, echangeDe: c.id }, planning(db, c.prestataire));
+      const n = cree(x, { prestataire: c.prestataire, client: c.client, source: client(x) ? 'Appli' : 'Autre', dechet: c.dechet, vol: c.vol, adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel, sol: c.sol, jour: o.jour, creneau: o.creneau, prio: false, echangeDe: c.id }, planning(db, c.prestataire), !!c.confieA);
       return { ref: n.ref, statut: n.statut };
     }],
     decaler: [ou(interne('commandes', 2), interne('camions', 2)), (x, d) => {
@@ -239,6 +249,8 @@ export function actions(db, comptes, bascule, positions) {
       if (aPoser && m.disponibles(p, aPoser.vol, o.jour, x.t, { sauf: aPoser.id, ferme: true }) < 1) throw new Refus(`Aucune benne de ${aPoser.vol} m³ libre ce jour-là.`, 409);
       change(c, enl ? { enlJour: o.jour, enlCreneau: o.creneau, route: null } : { jour: o.jour, creneau: o.creneau, route: null });
       if (lie) change(lie, { jour: o.jour, creneau: o.creneau });
+      // La benne vide pas encore accordée suit la date de la pleine.
+      if (enl) db.fait("UPDATE commandes SET jour=?, creneau=? WHERE echangeDe=? AND statut='attente'", o.jour, o.creneau, c.id);
       note(x, c, 'Date changée', o.jour);
       previens(x, c, `nouvelle date de passage, ${jourTexte(o.jour)}, plutôt ${m.CRENEAUX[o.creneau].nom}.`);
     }],
@@ -257,14 +269,18 @@ export function actions(db, comptes, bascule, positions) {
       note(x, null, 'Confrère retiré', libre(d.id));
     }],
     confier: [interne('commandes', 2), (x, d) => {
+      const tonnes = d.tonnes ?? null, prixSup = tonnes === null ? null : entier(d.prixSup, 0, 2000, 'le prix de la tonne en plus');
+      if (tonnes !== null && !(typeof tonnes === 'number' && tonnes >= 0 && tonnes <= 40)) throw new Refus('Vérifie les tonnes incluses.');
       const c = vendue(x, d.id, 'attente', 'acceptee'), zone = texte(d.zone, 'la zone, par exemple la ville', 60), prix = entier(d.prix, 0, 20000, 'le prix pour le confrère');
       if (c.confieA) throw new Refus('Un confrère a déjà pris cette commande.', 409);
       if (c.route) throw new Refus('Le camion est déjà en route.', 409);
-      if (c.echangeDe) throw new Refus('Cette benne remplace une pleine : c’est le même camion qui doit passer.');
+      const pleine = c.echangeDe && db.un("SELECT * FROM commandes WHERE id=? AND statut='pleine'", c.echangeDe), pour = pleine?.confieA ?? null;
+      if (pleine && !pour) throw new Refus('Cette benne remplace une pleine : c’est le même camion qui doit passer.');
       if (zone.toLowerCase() === c.adresse.toLowerCase()) throw new Refus('Indique seulement la ville ou le quartier, pas l’adresse.');
       if (!db.un('SELECT 1 FROM confreres WHERE loueur=?', x.u.organisation)) throw new Refus('Ajoute d’abord un confrère.');
+      if (pour && !db.un('SELECT 1 FROM confreres WHERE loueur=? AND confrere=?', x.u.organisation, pour)) throw new Refus('Celui qui reprend la pleine n’est plus ton confrère. Accepte la commande pour la poser toi-même.', 409);
       if (db.un("SELECT 1 FROM besoins WHERE commande=? AND statut='ouvert'", c.id)) throw new Refus('Cette commande est déjà proposée à tes confrères.', 409);
-      db.ajoute('besoins', { id: randomUUID(), commande: c.id, zone, prix, taux: tauxConfreres(db), cree: x.t }); note(x, c, 'Proposée aux confrères', `${zone}, ${prix} €`);
+      db.ajoute('besoins', { id: randomUUID(), commande: c.id, zone, prix, tonnes, prixSup, pour, taux: tauxConfreres(db), cree: x.t }); note(x, c, 'Proposée aux confrères', `${zone}, ${prix} €${tonnes === null ? '' : `, puis ${prixSup} € la tonne au-delà de ${tonnes} t`}`);
     }],
     reprendre: [interne('commandes', 2), (x, d) => {
       const c = vendue(x, d.id);
@@ -272,12 +288,13 @@ export function actions(db, comptes, bascule, positions) {
       note(x, c, 'Plus proposée aux confrères');
     }],
     prendre: [interne('commandes', 2), (x, d) => {
-      const moi = x.u.organisation, b = db.un(`SELECT b.* FROM besoins b JOIN commandes c ON c.id=b.commande JOIN confreres k ON k.loueur=c.prestataire AND k.confrere=? WHERE b.id=?`, moi, String(d.id));
+      const moi = x.u.organisation, b = db.un(`SELECT b.* FROM besoins b JOIN commandes c ON c.id=b.commande JOIN confreres k ON k.loueur=c.prestataire AND k.confrere=?1 WHERE b.id=?2 AND (b.pour IS NULL OR b.pour=?1)`, moi, String(d.id));
       if (!b) throw new Refus('Cette demande est introuvable.', 404);
       if (b.statut !== 'ouvert') throw new Refus('Trop tard : cette demande n’est plus ouverte.', 409);
       if (db.un('SELECT suspendu FROM organisations WHERE id=?', moi).suspendu) throw new Refus('Ton compte est suspendu : tu ne peux pas prendre de nouvelle commande.', 409);
       const c = db.un('SELECT * FROM commandes WHERE id=?', b.commande), p = planning(db, moi), nouvelle = c.statut === 'attente';
-      possible(p, c, x.t);
+      // Pour un échange, le camion passe déjà ce jour-là : la pleine ne compte pas en plus.
+      possible(p, { ...c, sauf: c.echangeDe }, x.t);
       if (m.disponibles(p, c.vol, c.jour, x.t, { ferme: true }) < 1) throw new Refus(`Tu n’as aucune benne de ${c.vol} m³ libre ce jour-là.`, 409);
       db.change('besoins', b.id, { statut: 'pris', par: moi });
       change(c, { statut: 'acceptee', confieA: moi }); note(x, c, 'Prise à un confrère');
@@ -287,7 +304,7 @@ export function actions(db, comptes, bascule, positions) {
     rendre: [interne('commandes', 2), (x, d) => {
       const c = terrain(x, d.id, 'acceptee');
       if (!c.confieA) throw new Refus('Cette commande est la tienne.');
-      if (c.route) throw new Refus('Le camion est déjà en route.', 409);
+      if (c.route || (c.echangeDe && db.un('SELECT route FROM commandes WHERE id=?', c.echangeDe).route)) throw new Refus('Le camion est déjà en route.', 409);
       db.fait("UPDATE besoins SET statut='rendu' WHERE commande=? AND statut='pris'", c.id);
       change(c, { statut: 'attente', confieA: null }); note(x, c, 'Rendue au confrère');
     }],
@@ -300,7 +317,7 @@ export function actions(db, comptes, bascule, positions) {
     partir: [interne('camions', 2), (x, d) => {
       const c = terrain(x, d.id, 'acceptee', 'pleine');
       if (c.route) return;
-      change(c, { route: x.le, routePar: x.u.id }); note(x, c, 'Camion en route'); previens(x, c, 'le camion est en route vers ton chantier.');
+      change(c, { route: x.le, routePar: x.u.id }); note(x, c, 'Camion en route'); previens(x, c, `le camion${c.confieA && reglagesDe(db, c.prestataire).nomConfrere ? ' de ' + db.un('SELECT nom FROM organisations WHERE id=?', c.confieA).nom : ''} est en route vers ton chantier.`);
     }],
     poser: [interne('camions', 2), (x, d) => {
       const c = terrain(x, d.id, 'acceptee'), b = pose(x, c, d.num, d.receptionne, d.ou);
@@ -310,7 +327,7 @@ export function actions(db, comptes, bascule, positions) {
       const c = terrain(x, d.id, 'pleine'), b = benneDe(x, d.num);
       if (b.id !== c.benne) throw new Refus(`La benne ${b.num} n’est pas celle de ce chantier.`);
       if (d.numVide) {
-        const n = db.un("SELECT * FROM commandes WHERE echangeDe=? AND statut='acceptee'", c.id);
+        const n = db.un("SELECT * FROM commandes WHERE echangeDe=? AND statut='acceptee' AND coalesce(confieA, prestataire)=?", c.id, x.u.organisation);
         if (!n) throw new Refus('La benne vide de cet échange n’est pas encore accordée.', 409);
         if (benneDe(x, d.numVide).id === c.benne) throw new Refus('La benne vide et la benne pleine ont le même numéro.');
         pose(x, n, d.numVide, d.receptionne, d.ou);
@@ -338,7 +355,7 @@ export function actions(db, comptes, bascule, positions) {
       const p = poids(x, d), vide = p.kg;
       if (vide >= c.plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
       const r = m.pesee(c, reglagesDe(db, c.prestataire), c.plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté'));
-      change(c, { ...r, videPar: p.par, statut: 'terminee', peseLe: x.le, pesePar: x.u.nom });
+      change(c, { ...r, videPar: p.par, statut: 'terminee', peseLe: x.le, pesePar: x.u.nom }); peseConfrere(c);
       if (d.bonEtat !== true) { db.change('bennes', c.benne, { etat: 'controle' }); note(x, null, 'Benne à contrôler', '', c.benne); }
       note(x, c, 'Pesée vide', `${vide} kg, ${p.par}`); previens(x, c, `ta benne est pesée, ${r.net} kg net. Le bon est dans l’appli.`);
       return { net: r.net };
@@ -348,7 +365,7 @@ export function actions(db, comptes, bascule, positions) {
       if (c.closLe < m.archivesAvant(x.t)) throw new Refus('Cette commande est archivée. Elle ne se modifie plus.', 409);
       if (vide >= plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
       note(x, c, 'Bon corrigé', `Avant : ${c.plein} kg plein, ${c.vide} kg vide, ${m.DECHETS[c.constate].toLowerCase()}`);
-      change(c, { ...m.pesee(c, reglagesDe(db, c.prestataire), plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté')), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) });
+      change(c, { ...m.pesee(c, reglagesDe(db, c.prestataire), plein, vide, parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté')), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) }); peseConfrere(c);
     }],
     brancherBascule: [interne('bascule', 3), x => { const cle = bascule.cree(x.u.organisation); note(x, null, 'Clé de bascule créée'); return { secret: cle }; }],
 

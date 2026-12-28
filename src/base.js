@@ -278,6 +278,13 @@ CREATE TABLE lignes (
   besoin TEXT UNIQUE REFERENCES besoins(id), quoi TEXT NOT NULL, centimes INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX lignesParLoueur ON lignes(loueur, mois);
+`, `
+-- Au-delà de tonnes, le confrère reçoit prixSup par tonne. tonnes NULL : prix ferme. surpoids : ce que la pesée ajoute, HT.
+ALTER TABLE besoins ADD COLUMN tonnes REAL;
+ALTER TABLE besoins ADD COLUMN prixSup INTEGER;
+ALTER TABLE besoins ADD COLUMN surpoids INTEGER NOT NULL DEFAULT 0;
+-- Un échange se fait au même passage : la benne vide est proposée au seul confrère qui reprend la pleine.
+ALTER TABLE besoins ADD COLUMN pour TEXT REFERENCES organisations(id);
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
