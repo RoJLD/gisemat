@@ -299,6 +299,15 @@ CREATE TABLE signatures (
   nom TEXT NOT NULL, traits TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX signaturesParCommande ON signatures(commande);
+`, `
+-- Chaque correction d'une commande, d'une pose ou d'une pesée. On ajoute, on ne modifie ni n'efface jamais.
+CREATE TABLE corrections (
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), organisation TEXT NOT NULL REFERENCES organisations(id), utilisateur TEXT NOT NULL REFERENCES utilisateurs(id),
+  par TEXT NOT NULL, champ TEXT NOT NULL, avant TEXT NOT NULL, apres TEXT NOT NULL, le INTEGER NOT NULL
+) STRICT;
+CREATE INDEX correctionsParCommande ON corrections(commande);
+CREATE TRIGGER correctionsFigees BEFORE UPDATE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne se modifie pas.'); END;
+CREATE TRIGGER correctionsGardees BEFORE DELETE ON corrections BEGIN SELECT raise(ABORT, 'Une correction ne s''efface pas.'); END;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

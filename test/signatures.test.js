@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as attends } from 'node:timers/promises';
 import { lance, demande, demain } from './outils.js';
 
 let A;
@@ -47,14 +48,21 @@ test('un échange se signe une fois pour les deux bennes', async () => {
 
 test('une pose annulée puis refaite garde les deux signatures, et montre la dernière', async () => {
   const { patron, chauffeur, id } = await monte(), noms = async () => (await patron.etat()).commandes[0].signatures.map(s => s.nom);
-  const annule = () => A.db.fait("UPDATE commandes SET statut='acceptee', benne=NULL, poseLe=NULL WHERE id=?", id);
-  await chauffeur.agit('poser', { id, num: 'B-1', signature }); annule();
+  // La signature et l'annulation se comparent à la milliseconde.
+  const annule = async () => { await attends(5); assert.equal((await patron.agit('annulerPose', { id })).code, 200); await attends(5); };
+  await chauffeur.agit('poser', { id, num: 'B-1', signature }); await annule();
   assert.deepEqual(await noms(), []); assert.equal((await lit(patron, id)).code, 404);
   assert.equal((await chauffeur.agit('poser', { id, num: 'B-1', signature: { ...signature, nom: 'Autre Test' } })).code, 200);
   assert.deepEqual(await noms(), ['Autre Test']); assert.equal((await lit(patron, id)).nom, 'Autre Test');
-  annule(); await chauffeur.agit('poser', { id, num: 'B-2', sansSignature: true });
-  assert.deepEqual(await noms(), [], 'la signature d’une autre benne ne se montre pas');
+  await annule(); await chauffeur.agit('poser', { id, num: 'B-2', sansSignature: true });
+  assert.deepEqual(await noms(), [], 'une pose refaite sans signature n’emprunte pas l’ancienne');
   assert.equal(A.db.tous('SELECT 1 FROM signatures WHERE commande=?', id).length, 2);
+});
+
+test('corriger un numéro de benne mal tapé garde la signature', async () => {
+  const { patron, chauffeur, id } = await monte(); await chauffeur.agit('poser', { id, num: 'B-1', signature });
+  assert.equal((await patron.agit('corriger', { id, num: 'B-2' })).code, 200);
+  assert.equal((await lit(patron, id)).nom, 'Sam Test');
 });
 
 test('une signature est effacée un an après la fin, sauf si un problème reste ouvert', async () => {
