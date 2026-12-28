@@ -1,12 +1,13 @@
 import { empreinte, nouveauJeton } from './comptes.js';
 import { droitsDe } from './droits.js';
 import { distance, exacte, lieu } from './lieux.js';
+import { jourDe } from './metier.js';
 import { Refus } from './refus.js';
 
 const JOUR = 864e5, ECART = 300, MUET = 2 * JOUR;
 /** Un suivi oublié s'arrête seul au bout de 10 heures. */
 export const SUIVI_MAX = 10 * 36e5;
-const VISIBLE = 30 * 60e3, GARDE_TRAJET = 60 * JOUR;
+const VISIBLE = 30 * 60e3, GARDE_TRAJET = 60 * JOUR, GARDE_PHOTO = 365 * JOUR;
 const nombre = (v, min, max) => typeof v === 'number' && v >= min && v <= max;
 
 export const position = (d, t) => {
@@ -52,17 +53,21 @@ export const voitCamions = d => d.camions >= 3 || d.parc >= 3 || d.commandes >= 
 const ouvert = (db, utilisateur, t) => db.un('SELECT * FROM suivis WHERE utilisateur=? AND fin IS NULL AND debut>? ORDER BY debut DESC', utilisateur, t - SUIVI_MAX);
 export const suiviDe = (db, u, t) => ouvert(db, u.id, t)?.debut ?? null;
 export const arrete = (db, utilisateur, t) => db.fait('UPDATE suivis SET fin=? WHERE utilisateur=? AND fin IS NULL', t, utilisateur);
+/** Le camion choisi par ce chauffeur ce jour-là. */
+export const camionDe = (db, utilisateur, t) => db.un('SELECT k.id, k.nom FROM conduites c JOIN camions k ON k.id=c.camion WHERE c.utilisateur=? AND c.jour=?', utilisateur, jourDe(t));
 export function demarre(db, u, t) {
-  if (ouvert(db, u.id, t)) return;
+  const camion = camionDe(db, u.id, t)?.id ?? null, s = ouvert(db, u.id, t);
+  // Un autre camion : le trajet du premier s'arrête ici.
+  if (s && s.camion === camion) return;
   arrete(db, u.id, t);
-  db.ajoute('suivis', { id: crypto.randomUUID(), loueur: u.organisation, utilisateur: u.id, debut: t });
+  db.ajoute('suivis', { id: crypto.randomUUID(), loueur: u.organisation, utilisateur: u.id, camion, debut: t });
 }
 /** Les camions suivis en ce moment. Sans nouvelle depuis 30 minutes, un camion disparaît de la carte. */
-export const camions = (db, loueur, t) => db.tous('SELECT s.id, s.debut, s.utilisateur, u.nom FROM suivis s JOIN utilisateurs u ON u.id=s.utilisateur WHERE s.loueur=? AND s.fin IS NULL AND s.debut>?', loueur, t - SUIVI_MAX).flatMap(s => {
+export const camions = (db, loueur, t) => db.tous('SELECT s.id, s.debut, s.utilisateur, s.camion, u.nom, k.nom AS vehicule FROM suivis s LEFT JOIN camions k ON k.id=s.camion JOIN utilisateurs u ON u.id=s.utilisateur WHERE s.loueur=? AND s.fin IS NULL AND s.debut>?', loueur, t - SUIVI_MAX).flatMap(s => {
   const p = derniere(db, 'suivi', s.id);
   if (!p || t - p.le > VISIBLE) return [];
   const c = db.un('SELECT id FROM commandes WHERE coalesce(confieA, prestataire)=? AND routePar=? AND route IS NOT NULL ORDER BY route DESC LIMIT 1', loueur, s.utilisateur);
-  return [{ id: s.id, nom: s.nom.split(/[ ,]/)[0], lat: p.lat, lon: p.lon, precis: p.precis, le: p.le, vers: c?.id ?? null }];
+  return [{ id: s.id, nom: s.nom.split(/[ ,]/)[0], camion: s.camion, vehicule: s.vehicule, lat: p.lat, lon: p.lon, precis: p.precis, le: p.le, vers: c?.id ?? null }];
 });
 
 export function creePositions(db) {
@@ -108,6 +113,13 @@ export function creePositions(db) {
     /** Le trajet d'un camion, ou d'une benne en transport, est aussi celui d'un chauffeur : effacé après 60 jours. */
     purge(t = Date.now()) {
       db.fait("DELETE FROM positions WHERE le<? AND (objet='suivi' OR commande IS NULL)", t - GARDE_TRAJET);
+      // Les heures de tournée partent avec le trajet. Les arrêts faits restent, dans passages.
+      db.fait('DELETE FROM suivis WHERE debut<?', t - GARDE_TRAJET - SUIVI_MAX);
+      db.fait('DELETE FROM conduites WHERE jour<?', jourDe(t - GARDE_TRAJET));
+      db.fait('DELETE FROM consultations WHERE le<?', t - GARDE_PHOTO);
+      // Une photo sert de preuve : elle reste tant qu'un problème ou une demande au support concerne sa commande.
+      db.fait(`DELETE FROM photos WHERE le<? AND commande NOT IN (SELECT commande FROM problemes WHERE regle=0) AND commande NOT IN (SELECT commande FROM tickets WHERE commande IS NOT NULL)
+        AND commande IN (SELECT id FROM commandes WHERE closLe IS NOT NULL)`, t - GARDE_PHOTO);
       db.fait('UPDATE suivis SET fin=debut+? WHERE fin IS NULL AND debut<?', SUIVI_MAX, t - SUIVI_MAX);
     },
   };

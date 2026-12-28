@@ -1,11 +1,14 @@
 import { chantiers, parties, distance } from './carte.js';
 import { vuePistes, dialoguesPistes } from './pistes.js';
 import { vueAchat } from './achat.js';
+import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
+// Ce module se charge avant fiche.js : appli.js passe toujours par ici.
+export { aTracer } from './fiche.js';
 import qrcode from '/vendor/qrcode.mjs';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const eur = n => Number(n).toLocaleString('fr-FR') + ' €', kg = n => Number(n).toLocaleString('fr-FR') + ' kg', nj = n => n + (n > 1 ? ' jours' : ' jour');
-const heure = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+export const eur = n => Number(n).toLocaleString('fr-FR') + ' €', kg = n => Number(n).toLocaleString('fr-FR') + ' kg', nj = n => n + (n > 1 ? ' jours' : ' jour');
+export const heure = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 export const dateLongue = j => { const s = new Date(j + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); return s[0].toUpperCase() + s.slice(1); };
 const jourDit = (S, j) => (j === S.E.jour ? 'aujourd’hui' : dateLongue(j).toLowerCase());
 const Maj = s => s[0].toUpperCase() + s.slice(1);
@@ -13,7 +16,7 @@ const CADRE = 'M2 18.5L19.32 18.5L37.32 72.5L134.68 72.5L152.68 18.5L170 18.5L17
 const PLEIN = { libre: ['', 0], acceptee: ['', 0], posee: ['M42.3 27.37H129.7L120.99 53.5H51.01Z', '#8FA09C'], pleine: ['M35.18 6H136.82L120.99 53.5H51.01Z', 'var(--plein)'], enlevee: ['M35.18 6H136.82L120.99 53.5H51.01Z', 'var(--encre)'], controle: ['', 0] };
 const icone = (e, l = 72) => `<svg viewBox="0 0 172 78" width="${l}" height="${Math.round(l * 0.4535)}" aria-hidden="true"><path d="${CADRE}" fill="${e === 'controle' ? 'none' : 'var(--encre)'}" ${e === 'controle' ? 'stroke="var(--discret)" stroke-width="4" stroke-dasharray="10 7"' : ''}/>${PLEIN[e]?.[0] ? `<path d="${PLEIN[e][0]}" fill="${PLEIN[e][1]}"/>` : ''}</svg>`;
 const ETATS = { libre: 'Libre', posee: 'Posée', pleine: 'À enlever', enlevee: 'À peser', controle: 'À contrôler' };
-const num = n => `<span class="num">${esc(n)}</span>`;
+export const num = n => `<span class="num">${esc(n)}</span>`;
 const val = (S, id, d = '') => esc(S.V[id] ?? d);
 export const champ = (S, id, nom, plus = '', d = '') => `<label>${nom}<input id="${id}" value="${val(S, id, d)}" ${plus}></label>`;
 const choisir = (S, id, nom, L, d = '') => `<label>${nom}<select id="${id}">${L.map(([v, n]) => `<option value="${esc(v)}" ${String(S.V[id] ?? d) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
@@ -24,7 +27,7 @@ const metres = m => (m < 1000 ? m + '\u00a0m' : (m / 1000).toLocaleString('fr-FR
 const ilya = le => { const s = Math.max(0, (Date.now() - le) / 1000); return s < 90 ? 'à l’instant' : s < 5400 ? `il y a ${Math.round(s / 60)}\u00a0min` : s < 129600 ? `il y a ${Math.round(s / 3600)}\u00a0h` : `il y a ${Math.round(s / 86400)} jours`; };
 const ouDit = o => ({ traceur: `Position du traceur, ${ilya(o.le)}`, pose: 'Position relevée à la pose', adresse: 'Placée à l’adresse exacte', commune: 'Adresse exacte introuvable : placée au centre de la commune' })[o.source] ?? '';
 const attendNous = t => !t.ferme && !t.messages.at(-1)?.plateforme;
-const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.map(p => `<a href="/api/photo?id=${esc(p.id)}" target="_blank" rel="noopener"><img src="/api/photo?id=${esc(p.id)}" loading="lazy" alt="${esc(p.moment)}, ${new Date(p.le).toLocaleDateString('fr-FR')} à ${heure(p.le)}"></a>`).join('')}</div>` : '');
+export const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.map(p => `<a href="/api/photo?id=${esc(p.id)}" target="_blank" rel="noopener"><img src="/api/photo?id=${esc(p.id)}" loading="lazy" alt="${esc(p.moment)}, ${new Date(p.le).toLocaleDateString('fr-FR')} à ${heure(p.le)}"></a>`).join('')}</div>` : '');
 const prendre = (S, c, moment) => { const n = S.photos.filter(p => p.commande === c.id).length; return `<label class="bt">${n ? `${n} photo${n > 1 ? 's' : ''} à envoyer` : 'Ajouter une photo'}<input class="invisible" id="ph-${c.id}" type="file" accept="image/*" capture="environment" data-photo="${c.id}" data-moment="${moment}"></label>`; };
 const AIDE = [
   ['client', 'L’heure du passage est-elle garantie ?', 'Non. La date est confirmée par le prestataire, l’heure dépend de la tournée.'],
@@ -32,14 +35,15 @@ const AIDE = [
   ['client', 'Quelle différence entre enlever et remplacer ?', 'Avec « Remplacer », le camion pose une benne vide et reprend la pleine au même passage.'],
   ['camions', 'Que faire sans réseau ?', 'Continue normalement. Tes actions et tes photos restent sur ce téléphone et partent quand tu captes.'],
   ['camions', 'L’étiquette ne se lit pas', 'Tape le numéro peint sur la benne. Pour refaire l’étiquette, demande à la personne qui gère le parc.'],
-  ['camions', 'Qui voit ma position ?', 'Seulement ton entreprise, et seulement quand tu la partages. Tu peux l’arrêter à tout moment dans Tournée.'],
+  ['camions', 'Qui voit ma position ?', 'Seulement ton entreprise, et seulement quand tu la partages. Tu peux l’arrêter à tout moment dans Tournée. « Mes trajets » montre qui a ouvert tes trajets passés.'],
   ['parc', 'Une benne est signalée comme déplacée', 'Elle est à plus de 300 mètres de l’endroit prévu. Si c’est normal, garde ce nouvel endroit depuis la carte.'],
+  ['parc', 'Où retrouver une ancienne commande ?', 'Dans Historique. Une commande close y passe après 90 jours, à la fin du mois. Elle se consulte, mais ne se modifie plus.'],
   ['bascule', 'Le poids de la bascule ne s’affiche pas', 'Choisis « Taper le poids à la main ». Le bon indiquera que le poids a été tapé.'],
   ['parc', 'Pourquoi une benne libre n’est-elle pas proposée ?', 'Elle est sans doute déjà promise à une commande acceptée pour une date à venir.'],
   ['equipe', 'Quelqu’un a perdu son mot de passe', 'Dans Équipe, choisis « Modifier », puis « Créer un nouveau lien d’accès ».'],
 ];
-const suivi = S => (!S.E.suivi?.permis ? '' : S.suivi ? `<p class="discret">Ta position est partagée avec ton entreprise. Garde l’appli ouverte à l’écran. ${bouton('arreterSuivi', '', 'Arrêter', 'lien')}</p>` : `<p class="discret">Ta position n’est pas partagée. ${bouton('suivi', '', 'Partager pendant ma tournée', 'lien')}</p>`);
-const titre = (S, c) => `${S.E.dechets[c.dechet]}, ${c.vol}\u00a0m³`;
+const suivi = S => monCamion(S) + (!S.E.suivi?.permis ? '' : S.suivi ? `<p class="discret">Ta position est partagée avec ton entreprise. Garde l’appli ouverte à l’écran. ${bouton('arreterSuivi', '', 'Arrêter', 'lien')}</p>` : `<p class="discret">Ta position n’est pas partagée. ${bouton('suivi', '', 'Partager pendant ma tournée', 'lien')}</p>`) + (S.E.suivi?.permis ? `<div>${bouton('va', 'trajets', 'Mes trajets, et qui les a ouverts', 'lien')}</div>` : '');
+export const titre = (S, c) => `${S.E.dechets[c.dechet]}, ${c.vol}\u00a0m³`;
 const contact = c => [esc(c.contactNom), c.contactTel ? `<a href="tel:${esc(c.contactTel.replace(/[^\d+]/g, ''))}">${esc(c.contactTel)}</a>` : ''].filter(Boolean).join(' · ') || 'Contact non renseigné';
 const creneau = (S, i) => S.E.creneaux[i].replaceAll(' h', '\u00a0h');
 const quand = (S, j, i) => `${Maj(jourDit(S, j))}, plutôt ${creneau(S, i)}`;
@@ -63,11 +67,11 @@ export function onglets(S) {
   if (S.E.moi.plateforme) return [['plateforme', 'Entreprises', S.E.prestataires.reduce((t, p) => t + aControler(p).length, 0)], ['aide', 'Support', S.E.tickets.filter(t => attendNous(t)).length], ['decisions', 'Décisions']];
   const { client, droits: d } = S.E.moi, n = (...s) => de(S, ...s).length;
   const aide = ['aide', 'Aide', S.E.tickets.filter(t => !t.ferme && t.messages.at(-1)?.plateforme).length];
-  if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
+  if (client) return [['commander', 'Commander'], ['mes', 'Mes commandes', n('attente', 'proposee', 'acceptee', 'posee', 'pleine', 'enlevee')], ['bons', 'Bons de pesée'], ['carte', 'Carte'], ['historique', 'Historique'], d.prix && ['releve', 'Relevé du mois'], d.prix && ['loueurs', 'Loueurs'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
   if (S.E.moi.role === 'recyclerie') return [['accueil', 'Accueil'], d.equipe && ['equipe', 'Équipe'], aide].filter(Boolean);
-  return [d.commandes && ['commandes', 'Commandes', n('attente')], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
+  return [d.commandes && ['commandes', 'Commandes', n('attente')], d.parc && ['parc', 'Parc'], d.commandes && ['confreres', 'Confrères', S.E.besoins.length], d.commandes >= 2 && ['pistes', 'Pistes'], d.camions && ['tournee', 'Tournée', arretsAFaire(S).length], (d.commandes || d.camions || d.parc) && ['carte', 'Carte'], d.bascule && ['bascule', 'Bascule', ici(S, 'enlevee').length], (d.bascule || d.finances) && ['bons', 'Bons de pesée'], d.matiere && ['matiere', 'Matière'], S.E.historique?.length && ['historique', 'Historique'], d.finances && ['releve', 'Relevé du mois'], d.finances && ['achat', 'Acheter'], d.equipe && ['equipe', 'Équipe'], d.equipe && ['documents', 'Documents', Object.values(S.E.documents ?? {}).filter(x => !x.jusque).length], d.finances && ['reglages', 'Réglages'], aide].filter(Boolean);
 }
-export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : false; };
+export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : v === 'trajets' ? d.camions >= 2 : false; };
 
 const POUR = { gravats: 'des gravats', melange: 'du mélange', bois: 'du bois', metaux: 'des métaux', platre: 'du plâtre', cartons: 'des cartons' };
 const jourArret = c => (c.statut === 'pleine' ? c.enlJour : c.jour), creneauArret = c => (c.statut === 'pleine' ? c.enlCreneau : c.creneau);
@@ -127,7 +131,7 @@ const proches = (S, c, L) => {
 export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + S.F.sol;
 
 export const VUES = {
-  pistes: vuePistes,
+  pistes: vuePistes, historique: vueHistorique, trajets: vueTrajets,
   achat: vueAchat,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
@@ -146,9 +150,9 @@ ${nous ? '' : `<section class="carte"><h2>Écrire au support</h2><p>Seule l’é
     return `<div class="rang bords"><h1>${L.length ? L.length + (L.length > 1 ? ' chantiers en cours' : ' chantier en cours') : 'Aucun chantier en cours'}${camions.length ? `, ${camions.length} ${camions.length > 1 ? 'camions suivis' : 'camion suivi'}` : ''}</h1><div class="rang">${bouton('zoom', '2', 'Zoomer')}${bouton('zoom', '0.5', 'Dézoomer')}${bouton('zoom', '0', 'Tout voir')}</div></div>
 ${alertes.length || muettes.length ? `<div class="alerte pile" style="gap:8px">${alertes.map(([v, t]) => `<p><strong>${esc(t)}.</strong> ${bouton('point', v, 'Voir', 'lien')}</p>`).join('')}${muettes.length ? `<p><strong>Traceur muet depuis plus de 48 heures :</strong> ${muettes.map(b => esc(b.num)).join(', ')}</p>` : ''}</div>` : ''}
 <div class="deux"><div class="pile"><svg id="carte" role="group" aria-label="Carte des chantiers"></svg><p class="discret">${[['plein', 'à enlever, en retard ou déplacée'], ['encre', 'posée'], ['bleu', 'à venir']].map(([c, t]) => `<span class="pastille" style="background:var(--${c})"></span> ${t}`).join(', ')}${S.E.camions ? ', <span class="pastille camion" style="background:var(--bleu)"></span> camion' : ''}.</p>${perdus.length ? `<p class="alerte"><strong>Sans position, il manque le code postal :</strong> ${perdus.map(c => esc(c.adresse)).join(' ; ')}</p>` : ''}</div>
-<div class="pile">${k ? `<h2>Camion de ${esc(k.nom)}</h2><p>Position reçue ${ilya(k.le)}${k.precis ? `, à ${k.precis}\u00a0m près` : ''}.</p>${k.vers ? `<p>En route vers ${esc(S.commandes.find(c => c.id === k.vers)?.adresse ?? 'un chantier')}</p>` : ''}${loin(k)}`
+<div class="pile">${k ? `<h2>Camion de ${esc(k.nom)}</h2>${k.vehicule ? `<p>${esc(k.vehicule)}</p>` : ''}<p>Position reçue ${ilya(k.le)}${k.precis ? `, à ${k.precis}\u00a0m près` : ''}.</p>${k.vers ? `<p>En route vers ${esc(S.commandes.find(c => c.id === k.vers)?.adresse ?? 'un chantier')}</p>` : ''}${loin(k)}${k.camion && S.E.historique.includes('camions') ? bouton('fiche', k.camion, 'Voir son historique', 'fort', 'camion') : ''}`
     : b ? `<h2>${num(b.num)}</h2><p>À ${metres(b.partie.distance)} du dépôt, sans commande et sans camion en route.</p><p class="discret">Traceur, ${ilya(b.partie.le)}</p><div class="rang">${y(b.partie, 'Aller à la benne')}${normal(b.num)}</div>`
-      : choisis.length ? `${loin(choisis[0].ou)}${choisis.map(c => `<div class="carte"><strong>${titre(S, c)}${c.num ? ' · ' + num(c.num) : ''}</strong><p>${esc(c.adresse)}</p><p class="discret">${dit[c.statut]}. ${ouDit(c.ou)}</p>${c.bouge ? `<p class="alerte"><strong>Elle s’est éloignée de ${metres(c.bouge)}.</strong></p><div class="rang">${y(c.ou, 'Aller à la benne')}${normal(c.num)}</div>` : ''}</div>`).join('')}` : `<p>Touche un point pour voir ses bennes${S.E.camions ? ' ou le camion' : ''}.</p>`}
+      : choisis.length ? `${loin(choisis[0].ou)}${choisis.map(c => `<div class="carte"><strong>${titre(S, c)}${c.num ? ' · ' + num(c.num) : ''}</strong><p>${esc(c.adresse)}</p><p class="discret">${dit[c.statut]}. ${ouDit(c.ou)}</p>${c.bouge ? `<p class="alerte"><strong>Elle s’est éloignée de ${metres(c.bouge)}.</strong></p><div class="rang">${y(c.ou, 'Aller à la benne')}${normal(c.num)}</div>` : ''}${S.E.historique.includes('commandes') ? bouton('fiche', c.id, 'Voir l’historique', 'lien', 'commande') : ''}</div>`).join('')}` : `<p>Touche un point pour voir ses bennes${S.E.camions ? ' ou le camion' : ''}.</p>`}
 ${S.E.camions && !camions.length ? `<p class="discret">Aucun camion suivi en ce moment. ${S.E.tarifs && !S.E.tarifs.suivi ? 'Le suivi s’ouvre dans Réglages.' : 'Un chauffeur apparaît quand il partage sa position.'}</p>` : ''}
 ${moi.droits.parc >= 3 ? `<details id="det-depot" ${dep ? '' : 'open'}><summary>Adresse du dépôt</summary><div class="pile">${champ(S, 'depot', 'Avec le code postal', '', dep?.adresse ?? '')}${dep?.ou?.source === 'commune' ? '<p class="discret">Adresse exacte introuvable : le dépôt est placé au centre de la commune.</p>' : ''}${bouton('placerDepot', '', 'Enregistrer', 'fort')}</div></details>` : ''}</div></div><p class="discret">Fond : IGN, Plan IGN. Adresses : Base Adresse Nationale. Communes : geo.api.gouv.fr. Sans réseau, contours : Natural Earth.</p>`;
   },
@@ -324,6 +328,7 @@ export function arretsAFaire(S) {
 
 export const fermer = '<button data-a="ferme">Fermer</button>', boite = (t, c) => `<div class="pile" style="gap:18px"><h2>${t}</h2>${c}</div>`;
 export const dialogues = {
+  ...dialoguesFiche,
   ...dialoguesPistes,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),
@@ -343,14 +348,14 @@ ${k === 'proposer' ? `<label>Motif, en cas de refus<input id="motif"></label>${b
   },
   benne(S, n) {
     const b = S.E.bennes.find(x => x.num === n), c = S.commandes.find(x => x.num === n && ['posee', 'pleine', 'enlevee'].includes(x.statut)), d = S.E.moi.droits.parc;
-    return boite(num(n), `<div>${icone(b.etat, 120)}</div><p><strong>${ETATS[b.etat]}</strong>, ${b.vol}\u00a0m³</p>${c ? `<p>${S.E.dechets[c.dechet]}, ${esc(c.adresse)}</p>` : ''}${b.etat === 'controle' && d >= 2 ? bouton('remettreBenne', n, 'Bon état, remettre au parc', 'fort') : ''}${b.traceur ? `<p class="${b.traceur.muet ? 'alerte' : ''}">Traceur ${esc(b.traceur.ref)} : ${b.traceur.vu ? 'dernier signal ' + ilya(b.traceur.vu) : 'aucun signal reçu'}${b.traceur.pile == null ? '' : `, pile à ${b.traceur.pile}\u00a0%`}.</p>` : ''}${d >= 3 ? `<label>Numéro de série du traceur<input id="tr-ref" autocomplete="off" value="${esc(b.traceur?.ref ?? '')}"></label>${bouton('poserTraceur', n, b.traceur ? 'Changer ou retirer le traceur' : 'Poser ce traceur')}` : ''}${!c && d >= 3 ? bouton('retirerBenne', n, 'Retirer du parc') : ''}${fermer}`);
+    return boite(num(n), `<div>${icone(b.etat, 120)}</div><p><strong>${ETATS[b.etat]}</strong>, ${b.vol}\u00a0m³</p>${c ? `<p>${S.E.dechets[c.dechet]}, ${esc(c.adresse)}</p>` : ''}${b.etat === 'controle' && d >= 2 ? bouton('remettreBenne', n, 'Bon état, remettre au parc', 'fort') : ''}${b.traceur ? `<p class="${b.traceur.muet ? 'alerte' : ''}">Traceur ${esc(b.traceur.ref)} : ${b.traceur.vu ? 'dernier signal ' + ilya(b.traceur.vu) : 'aucun signal reçu'}${b.traceur.pile == null ? '' : `, pile à ${b.traceur.pile}\u00a0%`}.</p>` : ''}${d >= 3 ? `<label>Numéro de série du traceur<input id="tr-ref" autocomplete="off" value="${esc(b.traceur?.ref ?? '')}"></label>${bouton('poserTraceur', n, b.traceur ? 'Changer ou retirer le traceur' : 'Poser ce traceur')}` : ''}${S.E.historique.includes('bennes') ? bouton('fiche', n, 'Voir tout son historique', 'fort', 'benne') : ''}${!c && d >= 3 ? bouton('retirerBenne', n, 'Retirer du parc') : ''}${fermer}`);
   },
   confier: c => { const ville = c.adresse.match(/\b\d{5}\b.*$/)?.[0] ?? ''; return boite('Confier à un confrère', `<p>Tes confrères voient la zone, la date, la taille, le déchet et le prix. Celui qui accepte reçoit ensuite l’adresse et le contact. Ton client reste le tien, et tu lui factures comme d’habitude.</p><label>Zone, sans l’adresse<input id="c-zone" value="${esc(ville)}"></label><label>Ce que tu paies au confrère, en € HT<input id="c-prix" inputmode="numeric"></label>${bouton('confierOk', c.id, 'Proposer à mes confrères', 'go')}${fermer}`); },
   reprendre: S => boite('Gérer mes accès', `<p>Pour travailler avec plusieurs loueurs, c’est toi qui gères les accès de ton entreprise. Ton loueur actuel ne pourra plus en ajouter ni en modifier.</p><p><strong>Tous les autres accès de ton entreprise seront fermés.</strong> Réinvite ensuite ton équipe dans l’onglet « Équipe » : chacun retrouvera ses commandes.</p><form id="f-reprise"><input type="hidden" autocomplete="username" value="${esc(S.E.moi.email)}">${mdpNeuf}<button class="go" type="submit">Fermer les autres accès et créer le code</button></form>${fermer}`),
   code: c => (c ? boite('Ton code', `<p class="gros" style="font-size:30px">${esc(c)}</p><p>Il sert une seule fois, dans les 7 jours. Il ne sera plus affiché.</p>${fermer}`) : boite('Code créé', `<p>Le code n’a pas pu s’afficher à cause d’une coupure. Crée-en un nouveau.</p>${fermer}`)),
   suspendre: p => boite('Suspendre ' + esc(p.nom), `<p>Elle ne recevra plus de nouvelle commande. Celles en cours continuent.</p><label>Motif, visible par l’entreprise<input id="su-motif"></label>${bouton('suspendreOk', p.id, 'Suspendre', 'go')}${fermer}`),
   refusDoc: id => boite('Refuser ce document', `<label>Motif, visible par l’entreprise<input id="rd-motif"></label>${bouton('docNonOk', id, 'Refuser', 'go')}${fermer}`),
-  suivi: () => boite('Partager ta position ?', `<p>Ton responsable verra ton camion sur la carte pendant ta tournée. Les clients ne le voient pas.</p><p>Tu l’arrêtes quand tu veux, par exemple pendant ta pause. Il s’arrête aussi seul après ton dernier arrêt, ou au bout de 10 heures. Le trajet est effacé après 60 jours.</p><p>Ta position part seulement si l’appli reste ouverte à l’écran.</p>${bouton('suiviOui', '', 'Partager ma position', 'go')}${fermer}`),
+  suivi: () => boite('Partager ta position ?', `<p>Ton responsable verra ton camion sur la carte pendant ta tournée. Les clients ne le voient pas.</p><p>Le patron et le responsable camions peuvent aussi ouvrir ton trajet. Tu vois qui l’a fait dans « Mes trajets ».</p><p>Tu l’arrêtes quand tu veux, par exemple pendant ta pause. Il s’arrête aussi seul après ton dernier arrêt, ou au bout de 10 heures. Le trajet est effacé après 60 jours.</p><p>Ta position part seulement si l’appli reste ouverte à l’écran.</p>${bouton('suiviOui', '', 'Partager ma position', 'go')}${fermer}`),
   cle: (c, quoi = 'Clé de la bascule', qui = 'à la personne qui installe le boîtier') => boite(quoi, c ? `<p>Donne-la ${qui}. Elle ne sera plus affichée, et l’ancienne ne marche plus.</p><input id="lien" readonly value="${esc(c)}" aria-label="Clé"><button class="go" data-a="copierLien">Copier la clé</button>${fermer}` : `<p>La clé n’a pas pu s’afficher à cause d’une coupure. Crée-en une nouvelle.</p>${fermer}`),
   lien: l => (l ? boite('Son lien d’accès', `<p>Envoie-lui ce lien. Il sert une seule fois, dans les 7 jours, pour choisir son mot de passe. Il ne sera plus affiché.</p><input id="lien" readonly value="${esc(location.origin + l)}" aria-label="Lien d’accès"><button class="go" data-a="copierLien">Copier le lien</button>${fermer}`) : boite('Accès créé', `<p>Le lien n’a pas pu s’afficher à cause d’une coupure. Ouvre « Modifier » sur cette personne, puis crée un nouveau lien.</p>${fermer}`)),
   personne: S => boite(esc(S.personne.nom), `<p>${esc(S.personne.email)}</p><div class="choix">${Object.entries(S.personne.client ? S.E.profilsClient : S.E.profils).map(([k, p]) => option('profil', k, p.nom, '', S.F.profils.includes(k), false, 'profil')).join('')}</div><button class="go" data-a="changerProfils">Enregistrer les droits</button><button data-a="nouveauLien">Créer un nouveau lien d’accès</button><button data-a="retirerAcces">Retirer l’accès</button>${fermer}`),
