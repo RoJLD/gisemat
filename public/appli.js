@@ -6,10 +6,11 @@ import * as Suivi from './suivi.js';
 import { scanne } from './scan.js';
 import { resultatAchat, champsAchat } from './achat.js';
 import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
+import { MODELE } from './importe.js';
 import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
 import { lisFec, decode, nomFec } from './fec.js';
-import { VUES, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
+import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, offre, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
@@ -161,28 +162,46 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     Suivi.arrete(); if (dlg.open) dlg.close();
-    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.X = S.W = S.R = S.H = S.M = S.C = S.fiche = S.trajet = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.A = S.X = S.W = S.R = S.H = S.M = S.C = S.fiche = S.trajet = S.essai = null; S.F.pile = []; S.F.cible = ''; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
 
   // Choix du formulaire de commande
   choix: async (v, k) => {
-    S.F[k] = ['vol', 'creneau'].includes(k) ? Number(v) : k === 'prio' ? v === '1' : v;
+    S.F[k] = ['vol', 'creneau'].includes(k) ? Number(v) : ['prio', 'file'].includes(k) ? v === '1' : v;
     if (k === 'dechet' && v === 'gravats' && S.F.vol > 10) S.F.vol = 10;
     if (k === 'jour') S.F.creneau = -1;
     dessine();
     if (['vol', 'sol', 'dechet', 'loueur'].includes(k)) { await planning(); dessine(); }
   },
   async commander() {
-    const { F } = S, c = !S.E.moi.client, d = { dechet: F.dechet, vol: F.vol, sol: F.sol, jour: F.jour, creneau: F.creneau, prio: F.prio, adresse: val('adresse'), contactNom: val('contactNom'), contactTel: val('contactTel'), ...(c ? { client: val('client'), source: val('source') || 'Téléphone' } : { loueur: offre(S).id }) };
+    const passageVoulu = () => {
+      const j = S.K[cleK(S)]?.find(x => x.jour === F.jour), jour = F.jour || jourPlus(S.E.jour, 1);
+      return !j || (F.file && !j.benne) ? { jour, fileMax: jourPlus(jour, Number(val('delai')) || 14) } : { jour, creneau: F.creneau, prio: F.prio };
+    };
+    const { F } = S, c = !S.E.moi.client, d = { dechet: F.dechet, vol: F.vol, sol: F.sol, ...passageVoulu(), adresse: val('adresse'), contactNom: val('contactNom'), contactTel: val('contactTel'), ...(c ? { client: val('client'), source: val('source') || 'Téléphone' } : { loueur: offre(S).id }) };
     if (c && !d.client) { dit('Choisis le client, ou ajoute-le.'); return; }
     if (!d.adresse) { dit('Indique l’adresse du chantier.'); $('adresse').focus(); return; }
     const r = await agit('commander', d, 'Commande');
-    if (r) { vide('adresse', 'contactNom', 'contactTel'); F.jour = ''; F.prio = false; va(c ? 'commandes' : 'mes'); dit(r.statut === 'acceptee' ? `Commande ${r.ref} acceptée.` : `Commande ${r.ref} envoyée. La date reste à confirmer.`); }
+    if (r) { vide('adresse', 'contactNom', 'contactTel'); F.jour = ''; F.prio = F.file = false; va(c ? 'commandes' : 'mes'); dit(r.statut === 'acceptee' ? `Commande ${r.ref} acceptée.` : r.file ? `Commande ${r.ref} en file d’attente.` : `Commande ${r.ref} envoyée. La date reste à confirmer.`); }
   },
   recommander: v => { const c = par(v); Object.assign(S.F, { dechet: c.dechet, vol: c.vol, sol: c.sol, jour: '', loueur: c.loueur }); Object.assign(S.V, { adresse: c.adresse, contactNom: c.contactNom, contactTel: c.contactTel }); va('commander'); },
   async ajouterClient() { const nom = val('nouveauClient'); const r = await agit('ajouterClient', { nom }, 'Client', 'Client ajouté.'); if (r) { vide('nouveauClient'); S.V.client = r.id; dessine(); } },
+
+  // Reprise d'un tableur. Changer le tableau efface le bilan : on n'enregistre que ce qui vient d'être vérifié.
+  importerModele: () => copieTable(MODELE),
+  importerLocation: v => { S.F.location = v; S.essai = null; dessine(); },
+  async importerEssai() {
+    const texte = $('im-texte').value;
+    if (!texte.trim()) { dit('Colle d’abord ton tableau.'); return; }
+    try { S.essai = await S.file.agit('importer', { texte, location: S.F.location ?? 'reprise', essai: true }, 'Vérification'); } catch (e) { S.essai = null; dit(e.message); }
+    dessine(); $('im-bilan')?.scrollIntoView({ block: 'nearest' });
+  },
+  async importerOk() {
+    const r = await agit('importer', { texte: $('im-texte').value, location: S.F.location ?? 'reprise' }, 'Reprise du parc');
+    if (r) { vide('im-texte'); S.essai = null; va('parc'); dit(`Parc repris : ${r.bennes} bennes ajoutées, ${r.posees} sur chantier.`); }
+  },
 
   async relierClient() { if (await agit('relierClient', { code: val('l-code'), client: val('l-client') || null }, 'Relier un client', 'Client relié.')) { vide('l-code', 'l-client'); dessine(); } },
   reprendre: () => ouvre(dialogues.reprendre(S)),
@@ -204,7 +223,8 @@ const A = {
   async codeConfrere() { const r = await agit('codeConfrere', {}, 'Code'); if (r) ouvre(dialogues.code(r.codeLoueur)); },
 
   // Commandes
-  accepter: v => agit('accepter', { id: v }, 'Accepter', 'Commande acceptée.'),
+  accepter: v => agit('accepter', { id: v, ...par(v).place }, 'Accepter', 'Commande acceptée.'),
+  attendre: v => agit('attendre', { id: v, fileMax: jourPlus(S.E.jour, 14) }, 'Attendre', 'Ta commande reste en file d’attente.'),
   annuler: v => ouvre(dialogues.annuler(par(v))),
   annulerOui: v => agit('annuler', { id: v }, 'Annuler', 'Commande annulée.'),
   refuser: v => agit('refuser', { id: v, motif: val('motif') }, 'Refuser', 'Commande refusée.'),
@@ -476,13 +496,17 @@ document.addEventListener('click', async e => {
   b.dataset.occupe = '1';
   try { await A[b.dataset.a](b.dataset.v, b.dataset.k); } finally { delete b.dataset.occupe; }
 });
-document.addEventListener('input', e => { if (e.target.id && !['password', 'file'].includes(e.target.type)) S.V[e.target.id] = e.target.value; if (e.target.id.startsWith('ac-') && S.A) $('ac-resultat').innerHTML = resultatAchat(S); if (e.target.id.startsWith('ra-') && $('ra-resultat') && !['ra-note', 'ra-fec'].includes(e.target.id)) $('ra-resultat').innerHTML = resultatRachat(S); });
+document.addEventListener('input', e => { if (e.target.id && !['password', 'file'].includes(e.target.type)) S.V[e.target.id] = e.target.value; if (e.target.id === 'im-texte' && S.essai) { S.essai = null; $('im-bilan')?.remove(); } if (e.target.id.startsWith('ac-') && S.A) $('ac-resultat').innerHTML = resultatAchat(S); if (e.target.id.startsWith('ra-') && $('ra-resultat') && !['ra-note', 'ra-fec'].includes(e.target.id)) $('ra-resultat').innerHTML = resultatRachat(S); });
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.photo && t.files[0]) {
     try { await Photos.garde(S.E.moi.id, t.dataset.photo, t.dataset.moment, t.files[0]); } catch (x) { dit(x.message); return; }
     t.blur(); await recharge(); dit(S.photos.length ? 'Photo gardée. Elle partira dès que tu captes.' : 'Photo envoyée.');
     return;
+  }
+  if (t.id === 'im-fichier' && t.files[0]) {
+    if (t.files[0].size > 250000) { dit('Ce fichier est trop gros. Enregistre seulement la feuille des bennes, en CSV.'); t.value = ''; return; }
+    S.V['im-texte'] = decode(new Uint8Array(await t.files[0].arrayBuffer())); S.essai = null; t.blur(); dessine(); return;
   }
   if ((t.id === 'cr-vol' || t.id === 'cr-dechet') && $('cr-prix')) {
     const c = par(dlg.querySelector('[data-a=correctionOk]').dataset.v);

@@ -112,3 +112,11 @@ test('une commande confiée : l’adresse reste au premier loueur, la pose au co
   assert.equal((await un.agit('annulerPose', { id })).code, 403); assert.equal((await deux.agit('corriger', { id, num: 'D-2' })).code, 200);
   const F = JSON.stringify((await deux.appel('GET', '/api/fiche?type=commande&id=' + id)).etapes); assert.ok(!/Prix corrigé|400/.test(F)); assert.match(F, /Numéro de benne corrigé/);
 });
+
+test('une commande en file d’attente se corrige, et reçoit la benne de sa nouvelle taille', async () => {
+  const { patron, chef } = await monte(); await chef.agit('commander', demande({ vol: 10 }));
+  const { ref, file } = await chef.agit('commander', demande({ vol: 10, fileMax: jourDe(Date.now() + 21 * J) })), lit = async () => (await patron.etat()).commandes.find(c => c.ref === ref);
+  assert.equal(file, true); const { id } = await lit();
+  assert.match((await patron.agit('corriger', { id, vol: 30 })).erreur, /aucune de 30/); assert.equal((await patron.agit('corriger', { id, vol: 8 })).code, 200);
+  assert.deepEqual([(await lit()).statut, (await lit()).vol], ['acceptee', 8]);
+});

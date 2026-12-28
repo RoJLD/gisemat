@@ -70,3 +70,10 @@ test('les prix négociés restent entre le loueur et le siège du client', async
   }
   assert.equal((await siege.agit('modifierClient', { id, tarifs: { v8: 1 } })).code, 403);
 });
+
+test('une benne reprise du tableur suit les prix négociés du client déjà connu', async () => {
+  const { patron, id } = await monte(); await patron.agit('modifierClient', { id, tarifs: { v8: 240, location: 5 } });
+  const pose = new Date(Date.now() - 3 * 864e5).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+  assert.equal((await patron.agit('importer', { location: 'reprise', texte: `Benne\tTaille\tClient\tAdresse\tPosée le\tDéchet\nR-1\t8\tBTP Exemple\t5 rue du Test, 69000 Lyon\t${pose}\tBois` })).code, 200);
+  const c = (await patron.etat()).commandes.find(x => x.num === 'R-1'); assert.deepEqual([c.prix, c.locJour, c.client], [260, 5, id]);
+});

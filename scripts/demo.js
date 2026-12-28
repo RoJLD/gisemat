@@ -61,6 +61,10 @@ conduit('chauffeur', 0, Date.now() - 36e5);
 const d = commande(Date.now() - 6 * J, { dechet: 'cartons', vol: 30, adresse: '8 allée Modèle, 69100 Villeurbanne' }); pose(d, 'B-401', Date.now() - 5 * J); enl(d, Date.now() - 2 * J); fais(gens.chauffeur, 'enlever', { id: d, num: 'B-401' }, Date.now() - 36e5);
 const e = commande(Date.now() - 4 * J, { dechet: 'metaux', vol: 10, adresse: '15 rue Inventée, 69500 Bron' }); pose(e, 'B-202', Date.now() - 3 * J);
 commande(Date.now(), { prio: true }); commande(Date.now(), { dechet: 'platre', vol: 10, sol: 'rue', adresse: '4 quai du Test, 69007 Lyon' });
+// Plus de benne de 10 m³ : cette commande attend dans la file. Celle de 8 m³ est sur la rue, donc le patron la confirme lui-même.
+const dansJours = n => jourDe(Date.now() + n * J);
+commande(Date.now(), { dechet: 'melange', vol: 10, adresse: '8 allée Modèle, 69100 Villeurbanne', jour: dansJours(1), fileMax: dansJours(15) });
+commande(Date.now(), { dechet: 'cartons', vol: 8, sol: 'rue', adresse: '15 rue Inventée, 69500 Bron', jour: dansJours(1), fileMax: dansJours(15) });
 
 // Traceurs et camion simulés. B-202 a quitté son chantier sans mission : la carte le signale. Le traceur de B-102 est muet.
 const cleTraceurs = fais(patron, 'cleTraceurs', {}).secret, traceurs = { 'B-201': [45.7374, 4.8266], 'B-202': [45.7203, 4.9437], 'B-301': [45.7577, 4.8617] };
