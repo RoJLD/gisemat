@@ -4,6 +4,7 @@ import { vueAchat } from './achat.js';
 import { vueVentes, dialoguesVentes } from './ventes.js';
 import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
 import { identite, vueIdentites, dialoguesIdentite } from './identite.js';
+import { dialoguesSignature } from './signature.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
 import { vueFacturation, dialoguesFacturation } from './facturation.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
@@ -33,7 +34,7 @@ const metres = m => (m < 1000 ? m + '\u00a0m' : (m / 1000).toLocaleString('fr-FR
 const ilya = le => { const s = Math.max(0, (Date.now() - le) / 1000); return s < 90 ? 'à l’instant' : s < 5400 ? `il y a ${Math.round(s / 60)}\u00a0min` : s < 129600 ? `il y a ${Math.round(s / 3600)}\u00a0h` : `il y a ${Math.round(s / 86400)} jours`; };
 const ouDit = o => ({ traceur: `Position du traceur, ${ilya(o.le)}`, pose: 'Position relevée à la pose', adresse: 'Placée à l’adresse exacte', commune: 'Adresse exacte introuvable : placée au centre de la commune' })[o.source] ?? '';
 const attendNous = t => !t.ferme && !t.messages.at(-1)?.plateforme;
-export const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.map(p => `<a href="/api/photo?id=${esc(p.id)}" target="_blank" rel="noopener"><img src="/api/photo?id=${esc(p.id)}" loading="lazy" alt="${esc(p.moment)}, ${new Date(p.le).toLocaleDateString('fr-FR')} à ${heure(p.le)}"></a>`).join('')}</div>` : '');
+export const photos = c => (c.photos?.length ? `<div class="photos">${c.photos.map(p => `<a href="/api/photo?id=${esc(p.id)}" target="_blank" rel="noopener"><img src="/api/photo?id=${esc(p.id)}" loading="lazy" alt="${esc(p.moment)}, ${new Date(p.le).toLocaleDateString('fr-FR')} à ${heure(p.le)}"></a>`).join('')}</div>` : '') + (c.signatures?.length ? `<div class="rang">${c.signatures.map(s => bouton('signature', c.id, `Signature à ${s.moment === 'Pose' ? 'la pose' : 'l’enlèvement'} : ${esc(s.nom)}`, 'lien', s.moment)).join('')}</div>` : '');
 const prendre = (S, c, moment) => { const n = S.photos.filter(p => p.commande === c.id).length; return `<label class="bt">${n ? `${n} photo${n > 1 ? 's' : ''} à envoyer` : 'Ajouter une photo'}<input class="invisible" id="ph-${c.id}" type="file" accept="image/*" capture="environment" data-photo="${c.id}" data-moment="${moment}"></label>`; };
 const AIDE = [
   ['client', 'L’heure du passage est-elle garantie ?', 'Non. La date est confirmée par le prestataire, l’heure dépend de la tournée.'],
@@ -42,6 +43,7 @@ const AIDE = [
   ['client', 'Que se passe-t-il après les jours inclus ?', 'Chaque jour en plus est facturé jusqu’à ta demande d’enlèvement.'],
   ['client', 'Quelle différence entre enlever et remplacer ?', 'Avec « Remplacer », le camion pose une benne vide et reprend la pleine au même passage.'],
   ['camions', 'Que faire sans réseau ?', 'Continue normalement. Tes actions et tes photos restent sur ce téléphone et partent quand tu captes.'],
+  ['camions', 'Et si personne ne peut signer ?', 'Choisis « Personne ne peut signer », et prends une photo de la benne. L’historique de la commande indique qu’il n’y a pas de signature.'],
   ['camions', 'L’étiquette ne se lit pas', 'Tape le numéro peint sur la benne. Pour refaire l’étiquette, demande à la personne qui gère le parc.'],
   ['camions', 'Qui voit ma position ?', 'Seulement ton entreprise, et seulement quand tu la partages. Tu peux l’arrêter à tout moment dans Tournée. « Mes trajets » montre qui a ouvert tes trajets passés.'],
   ['parc', 'Une benne est signalée comme déplacée', 'Elle est à plus de 300 mètres de l’endroit prévu. Si c’est normal, garde ce nouvel endroit depuis la carte.'],
@@ -302,7 +304,7 @@ ${faites.length ? `<section class="pile"><h2>Travail fait pour des confrères</h
     const action = !agit ? '' : attendu && S.V['t-' + attendu] !== undefined
       ? `<label for="t-${attendu}">${attendu === X ? 'Numéro de la benne vide' : 'Numéro de la benne'}</label><div class="scan"><input id="t-${attendu}" autocapitalize="characters" autocomplete="off" value="${val(S, 't-' + attendu)}">${bouton('valider', attendu, 'Valider', 'go')}</div>`
       : attendu ? bouton('scan', attendu, attendu === X ? 'Scanner la vide' : pose ? 'Scanner la benne à poser' : 'Scanner ' + esc(c.num), 'go grand')
-        : (pose || ech ? champ(S, 'r-' + c.id, 'Qui réceptionne ?', 'autocomplete="off"') : '') + bouton(pose ? 'poser' : 'enlever', c.id, pose ? 'Confirmer la pose' : ech ? 'Confirmer l’échange' : 'Confirmer l’enlèvement', 'go grand');
+        : bouton(pose ? 'poser' : 'enlever', c.id, pose ? 'Confirmer la pose' : ech ? 'Confirmer l’échange' : 'Confirmer l’enlèvement', 'go grand');
     return `<h1>${t}</h1><div class="tour"><article class="arret">${n ? `<div class="fait" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<i class="${i < n ? 'ok' : ''}"></i>`).join('')}</div>` : ''}
 ${pose ? `<div class="sujet"><strong>Poser une vide</strong><p class="num">${lu ? esc(lu) : c.vol + '\u00a0m³'}</p></div>${lu ? `<div class="contre"><span>${c.vol}\u00a0m³, ${S.E.dechets[c.dechet].toLowerCase()}</span>${relire(N)}</div>` : ''}`
     : `<div class="sujet pleine"><strong>Reprendre la pleine</strong><p class="num">${esc(c.num)}</p></div>${lu ? `<div class="contre"><span>${esc(c.num)} est lue</span>${relire(N)}</div>` : ''}${ech ? `<div class="contre"><span>${luVide ? 'Laisser la vide ' + num(luVide) : `Laisser une vide de ${lie.vol}\u00a0m³`}</span>${luVide ? relire(X) : icone('libre', 62)}</div>` : ''}`}
@@ -356,6 +358,7 @@ export const dialogues = {
   ...dialoguesVentes,
   ...dialoguesProspects,
   ...dialoguesIdentite,
+  ...dialoguesSignature,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),
   commande(S, c) {

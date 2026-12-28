@@ -9,6 +9,7 @@ import { suitPistes, TYPES, RAYONS } from './pistes.js';
 import * as V from './ventes.js';
 import * as F from './facturation.js';
 import { suitCibles, litPrive } from './cibles.js';
+import { litSignature } from './signatures.js';
 import { importe } from './importe.js';
 import * as m from './metier.js';
 
@@ -123,13 +124,18 @@ export function actions(db, comptes, bascule, positions, identite) {
     if (!b) throw new Refus(k ? `Aucune benne ${String(num).slice(0, 20)} dans ton parc.` : 'Scanne ou tape le numéro de la benne.');
     return b;
   };
-  const pose = (x, c, num, receptionne, ou) => {
+  /** Une signature, ou la trace que personne n'était là pour signer. Un ancien téléphone n'envoie ni l'une ni l'autre. */
+  const signe = (x, c, moment, s, sans) => {
+    if (s) db.ajoute('signatures', { commande: c.id, benne: c.benne, moment, ...s, par: x.u.nom, le: x.le });
+    else if (sans === true) note(x, c, moment + ' sans signature');
+  };
+  const pose = (x, c, num, d, s) => {
     const b = benneDe(x, num);
     if (b.vol !== c.vol) throw new Refus(`La benne ${b.num} fait ${b.vol} m³, la commande demande ${c.vol} m³.`);
     if (b.etat !== 'ok') throw new Refus(`La benne ${b.num} attend un contrôle.`);
     if (db.un("SELECT 1 FROM commandes WHERE benne=? AND statut IN ('posee','pleine','enlevee')", b.id)) throw new Refus(`La benne ${b.num} est déjà sortie.`, 409);
-    change(c, { statut: 'posee', benne: b.id, poseLe: x.le, posePar: x.u.nom, receptionne: libre(receptionne, 100), route: null });
-    P.posee(db, c, b, ou, x.t); passe(x, c, b.id, 'pose'); note(x, c, 'Pose', b.num);
+    change(c, { statut: 'posee', benne: b.id, poseLe: x.le, posePar: x.u.nom, receptionne: s?.nom ?? libre(d.receptionne, 100), route: null });
+    P.posee(db, c, b, d.ou, x.t); passe(x, c, b.id, 'pose'); note(x, c, 'Pose', b.num); signe(x, c, 'Pose', s, d.sansSignature);
     return b;
   };
   const cree = (x, o, p) => {
@@ -346,19 +352,19 @@ export function actions(db, comptes, bascule, positions, identite) {
       change(c, { route: x.le, routePar: x.u.id }); note(x, c, 'Camion en route'); previens(x, c, 'le camion est en route vers ton chantier.');
     }],
     poser: [interne('camions', 2), (x, d) => {
-      const c = terrain(x, d.id, 'acceptee'), b = pose(x, c, d.num, d.receptionne, d.ou);
+      const c = terrain(x, d.id, 'acceptee'), b = pose(x, c, d.num, d, litSignature(d.signature));
       previens(x, c, `la benne ${b.num} est posée. ${c.joursInclus} jours inclus.`);
     }],
     enlever: [interne('camions', 2), (x, d) => {
-      const c = terrain(x, d.id, 'pleine'), b = benneDe(x, d.num);
+      const c = terrain(x, d.id, 'pleine'), b = benneDe(x, d.num), s = litSignature(d.signature);
       if (b.id !== c.benne) throw new Refus(`La benne ${b.num} n’est pas celle de ce chantier.`);
       if (d.numVide) {
         const n = db.un("SELECT * FROM commandes WHERE echangeDe=? AND statut='acceptee'", c.id);
         if (!n) throw new Refus('La benne vide de cet échange n’est pas encore accordée.', 409);
         if (benneDe(x, d.numVide).id === c.benne) throw new Refus('La benne vide et la benne pleine ont le même numéro.');
-        pose(x, n, d.numVide, d.receptionne, d.ou);
+        pose(x, n, d.numVide, d, s);
       }
-      change(c, { statut: 'enlevee', enleveLe: x.le, enlevePar: x.u.nom, route: null }); db.change('bennes', b.id, { ancre: null }); passe(x, c, b.id, 'enlevement'); note(x, c, 'Enlèvement', b.num);
+      change(c, { statut: 'enlevee', enleveLe: x.le, enlevePar: x.u.nom, route: null }); db.change('bennes', b.id, { ancre: null }); passe(x, c, b.id, 'enlevement'); note(x, c, 'Enlèvement', b.num); signe(x, c, 'Enlèvement', s, d.sansSignature);
     }],
     signaler: [interne('camions', 2), (x, d) => {
       const c = terrain(x, d.id, 'acceptee', 'posee', 'pleine');

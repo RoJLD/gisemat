@@ -55,6 +55,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Racheter une exploitation :** à partir d'un SIREN, l'appli réunit les comptes publiés, les installations classées, la parcelle et l'urbanisme, et liste ce qui peut bloquer la vente. L'export comptable du vendeur (FEC) est lu sur l'appareil, sans être envoyé : seuls les totaux sont gardés. La simulation compare trois scénarios de fusion avec l'exploitation laissée seule. Visible du patron et du responsable financier de ce loueur seulement. `REGISTRES=0` coupe la lecture des registres.
 - **Ventes à surveiller :** les entreprises du déchet en redressement ou en liquidation autour du dépôt, d'après les annonces légales, classées avec la raison du rang. Le loueur ajoute aussi les ventes qu'il trouve ailleurs, vues de lui seul. Des prix de ventes passées servent de repère. L'appli ne met pas en relation et ne négocie pas.
 - **Loueurs à démarcher :** réservé à la plateforme. Les entreprises à qui proposer l'appli, par région, classées avec la raison du rang. Même suivi que les pistes. Après un refus, seuls le nom, le SIREN et la date sont gardés, et l'entreprise ne revient pas.
+- **Signature :** la personne sur place signe sur le téléphone du chauffeur à la pose et à l'enlèvement, même sans réseau. Si personne ne peut signer, l'historique l'indique. Elle est vue du client, de son loueur et du confrère qui fait le travail, ne se modifie pas, et est effacée un an après la fin de la commande, avec les mêmes exceptions que les photos. C'est un tracé avec un nom et une heure, pas une signature électronique certifiée.
 - **Photos :** réduites sur le téléphone, sans position GPS, gardées jusqu’au retour du réseau. Elles sont stockées dans la base : 3 Mo et 20 photos par commande au plus.
 - **Aide et support :** les demandes ne sont lues que par leur auteur et la plateforme.
 - **Carte en direct :** les bennes sont placées par leur traceur, sinon à l’endroit de la pose, sinon à l’adresse exacte. Une benne qui s’éloigne de plus de 300 m sans camion en route, ou un traceur muet depuis 48 h, est signalé. Le fond vient du Plan IGN et les adresses de la Base Adresse Nationale : l’IGN reçoit le texte des adresses et la zone affichée. `GEOCODAGE=0` coupe la recherche d’adresses.
@@ -122,6 +123,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
 | `src/facturation.js` | Abonnements, commissions et brouillons du mois |
 | `src/identite.js` | Vérification de l'identité d'un chantier |
+| `src/signatures.js`, `public/signature.js` | Signature sur place |
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |
 

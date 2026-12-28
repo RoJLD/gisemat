@@ -38,7 +38,9 @@ for (const [cle, nom, profils, cl] of [['chauffeur', 'Dominique, chauffeur', ['c
   gens[cle] = parMail(cle + '@demo.test');
 }
 const commande = (t, o) => { const [jour] = joursReservables(t).slice(1); const { ref } = fais(gens.chef, 'commander', { dechet: 'bois', vol: 8, adresse: '12 rue des Essais, 69003 Lyon', contactNom: 'Sacha', contactTel: '', sol: 'prive', jour, creneau: 1, prio: false, ...o }, t); return db.un('SELECT id FROM commandes WHERE ref=?', ref).id; };
-const pose = (id, num, t) => fais(gens.chauffeur, 'poser', { id, num, receptionne: 'Sacha' }, t);
+// Une signature inventée : une vague et un trait.
+const SIGNATURE = [Array.from({ length: 60 }, (_, i) => [60 + i * 7, Math.round(130 + Math.sin(i / 2.6) * (70 - i))]).flat(), [90, 205, 300, 196, 500, 200, 502, 201, 505, 202]];
+const pose = (id, num, t) => fais(gens.chauffeur, 'poser', { id, num, signature: { nom: 'Sacha', traits: SIGNATURE } }, t);
 const enl = (id, t, o = {}) => fais(gens.chef, 'demanderEnlevement', { id, jour: joursReservables(t)[1], creneau: 1, ...o }, t);
 // Deux camions, et une commande assez ancienne pour être archivée.
 const camions = ['Camion 1', 'Camion 2'].map((nom, i) => fais(patron, 'ajouterCamion', { nom, plaque: `ZZ-00${i + 1}-ZZ` }, t0).id);
