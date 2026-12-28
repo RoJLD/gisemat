@@ -1,6 +1,7 @@
 import { chantiers, parties, distance } from './carte.js';
 import { vuePistes, dialoguesPistes } from './pistes.js';
 import { vueAchat } from './achat.js';
+import { vueVentes, dialoguesVentes } from './ventes.js';
 import { vueRachat, voitRachat, dialoguesRachat } from './rachat.js';
 import { vueProspects, dialoguesProspects } from './prospects.js';
 import { vueHistorique, vueTrajets, monCamion, dialoguesFiche } from './fiche.js';
@@ -133,8 +134,7 @@ const proches = (S, c, L) => {
 export const cleK = S => (S.E.moi.client ? offre(S)?.id ?? '' : '') + S.F.vol + S.F.sol;
 
 export const VUES = {
-  pistes: vuePistes, historique: vueHistorique, trajets: vueTrajets,
-  achat: S => (S.F.achatVue === 'rachat' && voitRachat(S) ? vueRachat(S) : vueAchat(S)),
+  achat: S => ((voitRachat(S) && { rachat: vueRachat, ventes: vueVentes }[S.F.achatVue]) || vueAchat)(S),
   pistes: vuePistes, prospects: vueProspects, historique: vueHistorique, trajets: vueTrajets,
   aide(S) {
     const { E } = S, nous = E.moi.plateforme, d = E.moi.droits, Q = nous ? [] : AIDE.filter(([k]) => (k === 'client' ? E.moi.client : d[k])), L = E.tickets, n = L.filter(attendNous).length;
@@ -334,6 +334,7 @@ export const dialogues = {
   ...dialoguesFiche,
   ...dialoguesPistes,
   ...dialoguesRachat,
+  ...dialoguesVentes,
   ...dialoguesProspects,
   quitter: n => boite('Des actions ne sont pas parties', `<p>${n > 1 ? n + ' actions restent' : 'Une action reste'} sur ce téléphone. Elles partiront quand tu te reconnecteras ici avec ton compte.</p><button data-a="sortirQuandMeme">Quitter quand même</button>${fermer}`),
   annuler: c => boite('Annuler cette commande ?', `<p>${esc(c.adresse)}<br>${esc(c.ref)}</p>${bouton('annulerOui', c.id, 'Oui, annuler la commande', 'go')}${fermer}`),

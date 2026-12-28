@@ -6,6 +6,7 @@ import { voitCommande, executant } from './visible.js';
 import * as P from './positions.js';
 import { opposee } from './oppositions.js';
 import { suitPistes, TYPES, RAYONS } from './pistes.js';
+import * as V from './ventes.js';
 import { suitCibles, litPrive } from './cibles.js';
 import * as m from './metier.js';
 
@@ -536,6 +537,10 @@ export function actions(db, comptes, bascule, positions) {
     }],
     leverRefus: [pisteur, (x, d) => { if (!db.fait('DELETE FROM refus WHERE loueur=? AND siren=?', x.u.organisation, String(d.siren)).changes) throw new Refus('Ce refus est introuvable.', 404); }],
 
+    // ---- Ventes à surveiller : le suivi et les ajouts de ce loueur, jamais vus d'un autre
+    suivreVente: [acquereur, (x, d) => V.suis(db, x.u.organisation, d, x.t)],
+    ajouterVente: [acquereur, (x, d) => V.ajoute(db, x.u.organisation, d, x.t)],
+    effacerVente: [acquereur, (x, d) => V.efface(db, x.u.organisation, d.ref)],
     // ---- Loueurs à démarcher : la plateforme seulement. Rien n'est envoyé.
     suivreProspect: [plateforme, (x, d) => {
       const p = prospect(d.siren), statut = parmi(d.statut, ['contacter', 'contactee', 'sans_interet'], 'le suivi');

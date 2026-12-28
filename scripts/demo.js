@@ -6,6 +6,7 @@ import { creeServeur, configEnv } from '../src/serveur.js';
 import { joursReservables, jourDe } from '../src/metier.js';
 import { chargeChantiers } from '../src/pistes.js';
 import { garde } from '../src/cibles.js';
+import { chargeVentes } from '../src/ventes.js';
 import { chargeProspects } from '../src/prospects.js';
 import { noteOpposition } from '../src/oppositions.js';
 
@@ -118,6 +119,12 @@ for (const texte of process.env.PROSPECTS ? process.env.PROSPECTS.split(',').map
 000000105,BENNES DU LITTORAL (FICTIF),13001,MARSEILLE,12,PME,,,site lu,oui,60,,04 00 00 00 05,`]) chargeProspects(db, texte);
 // Ce que la base officielle dirait du démarchage. Le dernier reste « non vérifié ».
 if (!process.env.PROSPECTS && !process.env.CHANTIERS) for (const { siren } of db.tous('SELECT siren FROM prospects UNION SELECT siren FROM chantiers')) if (siren !== '000000104') noteOpposition(db, siren, false, Date.now());
+
+// Des ventes inventées, à surveiller dans « Acheter ».
+const annonce = (n, sorte, nom, activite, ville, lat, lon, age, o = {}) => ({ ref: 'demo:' + n, loueur: null, sorte, siren: null, nom, activite, ville, lat, lon, publie: jourDe(Date.now() - age * J), jugement: jourDe(Date.now() - (age + 8) * J), tribunal: 'Tribunal de commerce (fictif)', prix: null, url: null, ...o });
+chargeVentes(db, { annonces: [annonce(1, 'redressement', 'Bennes Exemple (fictif)', '38.11Z', 'Givors', 45.59, 4.77, 12), annonce(2, 'liquidation', 'Ferrailles Exemple (fictif)', '46.77Z', 'Bourgoin-Jallieu', 45.59, 5.27, 60), annonce(3, 'liquidation', 'Tri du Test (fictif)', '38.21Z', 'Valence', 44.93, 4.89, 140)],
+  cessions: [['a', 60, 'Collecte de déchets et location de bennes (fictif)', 'Grenoble', 'Isère', 310000], ['b', 200, 'Négoce de ferrailles (fictif)', 'Dijon', 'Côte-d’Or', 180000]].map(([ref, age, activite, ville, departement, prix]) => ({ ref: 'demo:' + ref, publie: jourDe(Date.now() - age * J), activite, ville, departement, prix, url: null })) });
+fais(patron, 'ajouterVente', { nom: 'Plateforme de tri, vue chez un notaire (fictif)', lieu: '38200 Vienne', prix: 450000 });
 
 // Un compte pour la vue de la plateforme
 db.ajoute('utilisateurs', { id: 'demo-plateforme', plateforme: 1, nom: 'Plateforme', email: 'plateforme@demo.test', profils: '[]', cree: Date.now() });
