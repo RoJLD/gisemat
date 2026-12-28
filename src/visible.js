@@ -22,3 +22,26 @@ export function voitCommande(db, u, id) {
   const c = db.un(COMMANDE + ' WHERE c.id=?', String(id));
   return c && vueDe(u, c) ? c : null;
 }
+
+export const OBJETS = ['matiere', 'benne', 'camion'];
+/**
+ * Ce qu'une personne peut faire sur la place de marché, par objet : 0 rien, 1 voir, 2 publier et réserver. Un chantier n'y a pas accès.
+ * Le matériel engage plus d'argent : il faut gérer le parc, les camions ou les finances. Dans une recyclerie, c'est le responsable.
+ */
+export function droitMarche(u, objet, d = droitsDe(u)) {
+  if (!['loueur', 'recyclerie'].includes(u.role)) return 0;
+  if (objet === 'matiere') return Math.min(2, d.matiere);
+  if (u.role === 'recyclerie') return d.matiere >= 3 ? 2 : Math.min(1, d.matiere);
+  const gere = objet === 'benne' ? d.parc : d.camions;
+  if (gere >= 3 || d.finances >= 3) return 2;
+  return (objet === 'benne' && d.parc >= 1) || d.finances >= 1 ? 1 : 0;
+}
+/**
+ * Une annonce : son auteur et celui qui l'a réservée la voient toujours. Les autres seulement tant qu'elle est ouverte,
+ * et si elle leur est destinée. confrere : l'auteur a choisi cette organisation comme confrère. l.suspendu vient de l'organisation de l'auteur.
+ */
+export function voitLot(u, l, confrere, d = droitsDe(u)) {
+  if (!droitMarche(u, l.objet, d)) return false;
+  if ([l.organisation, l.preneur].includes(u.organisation)) return true;
+  return l.statut === 'ouvert' && !l.suspendu && (l.portee === 'tous' || confrere);
+}
