@@ -7,6 +7,7 @@ import * as P from './positions.js';
 import { opposee } from './oppositions.js';
 import { suitPistes, TYPES, RAYONS } from './pistes.js';
 import * as V from './ventes.js';
+import * as F from './facturation.js';
 import { suitCibles, litPrive } from './cibles.js';
 import { importe } from './importe.js';
 import * as m from './metier.js';
@@ -415,15 +416,17 @@ export function actions(db, comptes, bascule, positions, identite) {
       const motif = d.ok === true ? null : texte(d.motif, 'le motif du refus', 500);
       db.change('documents', f.id, { statut: d.ok === true ? 'valide' : 'refuse', motif }); note(x, null, d.ok === true ? 'Document validé' : 'Document refusé', m.DOCUMENTS[f.type]);
     }],
-    fixerCommission: [plateforme, (x, d) => {
-      if (typeof d.taux !== 'number' || !(d.taux >= 0 && d.taux <= 50)) throw new Refus('Entre un pourcentage entre 0 et 50.');
-      db.fait("INSERT INTO plateforme VALUES ('commission', ?) ON CONFLICT (cle) DO UPDATE SET valeur=excluded.valeur", String(d.taux));
-    }],
-
     fixerCommissionConfreres: [plateforme, (x, d) => {
       if (typeof d.taux !== 'number' || !(d.taux >= 0 && d.taux <= 50)) throw new Refus('Entre un pourcentage entre 0 et 50.');
       db.fait("INSERT INTO plateforme VALUES ('commissionConfreres', ?) ON CONFLICT (cle) DO UPDATE SET valeur=excluded.valeur", String(d.taux));
     }],
+
+    // ---- Facturation : des brouillons, rien n'est émis
+    fixerAbonnement: [plateforme, (x, d) => F.fixeAbonnement(db, d)],
+    abonner: [plateforme, (x, d) => { const p = entreprise(x, d.id); F.abonne(db, p.id, d.depuis, x.t); note(x, null, 'Abonnement démarré', d.depuis); }],
+    arreterAbonnement: [plateforme, (x, d) => { const p = entreprise(x, d.id); F.arreteAbonnement(db, p.id, x.t); note(x, null, 'Abonnement arrêté'); }],
+    preparerMois: [plateforme, (x, d) => F.prepareMois(db, d.mois, x.u.nom, x.t)],
+    noterFacturation: [ou(plateforme, interne('finances', 3)), (x, d) => { F.noteIdentite(db, x.u.organisation, d); if (x.u.organisation) note(x, null, 'Identité de facturation changée'); }],
 
     // ---- Parc
     ajouterBennes: [interne('parc', 3), (x, d) => {

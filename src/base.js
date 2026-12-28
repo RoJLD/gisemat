@@ -278,6 +278,20 @@ CREATE TABLE verifications (
 -- File d'attente : la commande attend une benne entre jour et fileMax, le dernier jour accepté par le client. Vide : elle a une date précise.
 ALTER TABLE commandes ADD COLUMN fileMax TEXT;
 CREATE INDEX commandesEnFile ON commandes(prestataire) WHERE fileMax IS NOT NULL;
+`, `
+-- Ce que la plateforme facturerait à un loueur. Des brouillons sans numéro : aucune facture n'est émise ici.
+-- facturation : nom légal, SIREN, adresse du siège et numéro de TVA, tapés par ce loueur.
+ALTER TABLE organisations ADD COLUMN facturation TEXT;
+-- depuis et fin : des mois entiers, « 2026-12 ». Sans abonnement, rien n'est compté.
+CREATE TABLE abonnements (id INTEGER PRIMARY KEY, loueur TEXT NOT NULL REFERENCES organisations(id), depuis TEXT NOT NULL, fin TEXT) STRICT;
+CREATE INDEX abonnementsParLoueur ON abonnements(loueur);
+CREATE TABLE moisPrepares (mois TEXT PRIMARY KEY, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
+-- Une commission n'est comptée qu'une fois, quel que soit le mois.
+CREATE TABLE lignes (
+  id INTEGER PRIMARY KEY, mois TEXT NOT NULL REFERENCES moisPrepares(mois), loueur TEXT NOT NULL REFERENCES organisations(id),
+  besoin TEXT UNIQUE REFERENCES besoins(id), quoi TEXT NOT NULL, centimes INTEGER NOT NULL
+) STRICT;
+CREATE INDEX lignesParLoueur ON lignes(loueur, mois);
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
