@@ -19,5 +19,8 @@ services:
         value: "1"
       - key: PROXY
         value: "1"
+      # Render est derrière Cloudflare, qui écrit lui-même l'adresse du visiteur dans cet en-tête.
+      - key: IP_ENTETE
+        value: cf-connecting-ip
       - key: MDP_DEMO
         sync: false
