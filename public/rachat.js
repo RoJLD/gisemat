@@ -1,5 +1,5 @@
 import { esc, champ, bouton, boite, fermer } from './vues.js';
-import { compare } from './calcul-rachat.js';
+import { compare, avisFusion } from './calcul-rachat.js';
 
 const nb = (n, d = 0) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d }), eur = n => (n < 0 ? '−' : '') + nb(Math.abs(Math.round(n))) + '\u00a0€';
 const jour = j => new Date(typeof j === 'number' ? j : j + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -74,8 +74,8 @@ export function litMois(e) {
 export function resultatRachat(S) {
   const { erreur, r, economies } = calculeRachat(S);
   if (erreur) return `<p>${esc(erreur)}</p>`;
-  const C = r.scenarios.find(s => s.cle === 'c'), P = r.scenarios.find(s => s.cle === 'p'), tard = x => x ?? Infinity, mieux = r.scenarios.filter(s => tard(s.mois) < tard(r.seul.mois)).length;
-  const avis = mieux === 3 ? 'Fusionner fait gagner du temps dans les trois scénarios.' : mieux ? `Fusionner fait gagner du temps dans ${mieux} scénario${mieux > 1 ? 's' : ''} sur 3 seulement. Dans le cas prudent, l’exploitation laissée seule fait ${tard(P.mois) > tard(r.seul.mois) ? 'mieux' : 'aussi bien'}.` : 'Fusionner ne fait gagner du temps dans aucun scénario. Mieux vaut laisser l’exploitation tourner seule, ou revoir le prix.';
+  const C = r.scenarios.find(s => s.cle === 'c'), P = r.scenarios.find(s => s.cle === 'p');
+  const avis = avisFusion(r);
   const F = [12, 24, 36, 60], T = [{ nom: 'Sans fusion', ...r.seul }, ...r.scenarios];
   return `<h2>Scénario central : remboursé en ${duree(C.mois, r.max)}</h2><p><strong>${avis}</strong> Au plus bas, il te faut ${eur(-C.creux)} dans le scénario central, et ${eur(-P.creux)} dans le prudent.</p>
 ${courbe(r)}<div class="defile"><table><thead><tr><th>Scénario</th><th>Remboursé en</th><th>Gain par an ensuite</th>${F.map(m => `<th>Après ${m / 12} an${m > 12 ? 's' : ''}</th>`).join('')}</tr></thead><tbody>${T.map(s => `<tr><td>${s.nom}</td><td><strong>${duree(s.mois, r.max)}</strong></td><td>${eur(s.annuel)}</td>${F.map(m => `<td>${eur(s.cumul[m])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>

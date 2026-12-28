@@ -19,3 +19,13 @@ export const SEUL = { perte: 0, atteint: 0, duree: 1 };
 export function compare(h, scenarios) {
   return { seul: trajet({ ...h, fusion: 0 }, SEUL), scenarios: scenarios.map(s => ({ ...s, ...trajet(h, s) })), max: MAX };
 }
+
+/** Ce qu'il faut retenir : tous les scénarios où la fusion ne gagne pas de temps sont nommés, le central d'abord. */
+export function avisFusion(r) {
+  const tard = x => x ?? Infinity, seul = tard(r.seul.mois), rang = s => ['c', 'p', 'f'].indexOf(s.cle);
+  const nomme = L => { const N = L.sort((a, b) => rang(a) - rang(b)).map(s => s.nom.toLowerCase()); return N.length > 1 ? `les scénarios ${N.join(' et ')}` : `le scénario ${N[0]}`; };
+  const pire = r.scenarios.filter(s => tard(s.mois) > seul), egal = r.scenarios.filter(s => tard(s.mois) === seul), mieux = 3 - pire.length - egal.length;
+  if (mieux === 3) return 'Fusionner fait gagner du temps dans les trois scénarios.';
+  if (!mieux) return 'Fusionner ne fait gagner du temps dans aucun scénario. Mieux vaut laisser l’exploitation tourner seule, ou revoir le prix.';
+  return `Fusionner fait gagner du temps dans ${mieux} scénario${mieux > 1 ? 's' : ''} sur 3 seulement.${pire.length ? ` Dans ${nomme(pire)}, l’exploitation laissée seule est remboursée plus vite.` : ''}${egal.length ? ` Dans ${nomme(egal)}, le délai est le même.` : ''}`;
+}

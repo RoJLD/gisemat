@@ -2,7 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { lance } from './outils.js';
 import { comptesDe, points, sirenValide, sitesDe } from '../src/cibles.js';
-import { compare, trajet, SEUL } from '../public/calcul-rachat.js';
+import { avisFusion, compare, trajet, SEUL } from '../public/calcul-rachat.js';
 import { lisFec, nomFec, decode } from '../public/fec.js';
 
 const SIREN = '123456782', J = 864e5;
@@ -80,6 +80,14 @@ test('la simulation reproduit l’exemple : fusionner n’est pas toujours mieux
   const h = { prix: 450000, ebe: 110000, marge: 420000, economies: 96000, fusion: 90000 }, r = compare(h, [{ perte: 3, atteint: 100, duree: 9 }, { perte: 12, atteint: 50, duree: 21 }]);
   assert.equal(r.seul.mois, 50); assert.ok(r.scenarios[0].mois < 50 && r.scenarios[1].mois > 50); assert.equal(Math.round(r.scenarios[1].annuel), 107600);
   assert.equal(trajet({ ...h, ebe: -1 }, SEUL).mois, null); assert.equal(r.seul.creux, -450000); assert.ok(r.scenarios[1].creux < -450000);
+});
+
+test('l’avis nomme tous les scénarios où la fusion perd du temps, le central d’abord', () => {
+  const avis = (seul, f, c, p) => avisFusion({ seul: { mois: seul }, scenarios: [['f', 'Favorable', f], ['c', 'Central', c], ['p', 'Prudent', p]].map(([cle, nom, mois]) => ({ cle, nom, mois })) });
+  assert.match(avis(47, 45, 66, 111), /1 scénario sur 3.*les scénarios central et prudent, l’exploitation laissée seule/);
+  assert.match(avis(47, 40, 45, null), /2 scénarios sur 3.*le scénario prudent, l’exploitation laissée seule/);
+  const e = avis(47, 40, 47, 60); assert.match(e, /le scénario prudent, l’exploitation laissée seule/); assert.match(e, /le scénario central, le délai est le même/);
+  assert.match(avis(47, 1, 2, 3), /les trois/); assert.match(avis(47, 47, 50, null), /aucun/); assert.match(avis(null, null, null, null), /aucun/);
 });
 
 const TETE = 'JournalCode|JournalLib|EcritureNum|EcritureDate|CompteNum|CompteLib|CompAuxNum|CompAuxLib|PieceRef|PieceDate|EcritureLib|Debit|Credit|EcritureLet|DateLet|ValidDate|Montantdevise|Idevise';
