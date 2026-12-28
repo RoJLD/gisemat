@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { creeServeur } from '../src/serveur.js';
 import { joursReservables } from '../src/metier.js';
+import { sirenValide } from '../src/cibles.js';
 
 export const MDP = 'mot-de-passe-test';
 export async function lance(config = {}) {
@@ -32,8 +33,22 @@ export async function lance(config = {}) {
     await v.post('/api/lien/utiliser', { jeton: lien.split('/').at(-1), mdp: MDP });
     return v;
   };
-  return { ...s, url, visiteur, entreprise, invite, ferme: () => new Promise(o => { s.serveur.close(o); s.serveur.closeAllConnections(); }) };
+  const operateur = async () => {
+    const id = 'op' + ++n, v = visiteur();
+    s.db.ajoute('utilisateurs', { id, plateforme: 1, nom: 'Opérateur', email: id + '@exemple.fr', profils: '[]', cree: Date.now() });
+    await v.post('/api/lien/utiliser', { jeton: s.comptes.creeLien(id).split('/').at(-1), mdp: MDP });
+    return v;
+  };
+  /** La plateforme a appelé l'entreprise de cette personne : renvoie le code dicté. */
+  const codeIdentite = async (v, siren = sirenTest()) => {
+    await v.agit('demanderVerification', { siren });
+    return (await (await operateur()).agit('codeIdentite', { id: (await v.etat()).moi.id, contact: '01 00 00 00 00, site de l’entreprise' })).codeIdentite;
+  };
+  return { ...s, url, visiteur, entreprise, invite, operateur, codeIdentite, ferme: () => new Promise(o => { s.serveur.close(o); s.serveur.closeAllConnections(); }) };
 }
+let nSiren = 0;
+/** Un SIREN inventé à chaque appel, avec une clé de contrôle juste. */
+export const sirenTest = () => { for (;;) { const s = String(++nSiren).padStart(9, '0'); if (sirenValide(s)) return s; } };
 /** Un jour réservable qui n'est jamais aujourd'hui. */
 export const demain = (n = 1) => joursReservables(Date.now(), 12).slice(n)[0];
 export const demande = (o = {}) => ({ dechet: 'bois', vol: 8, adresse: '1 rue du Test, 69000 Lyon', contactNom: 'Sam', contactTel: '06 12 34 56 78', sol: 'prive', jour: demain(), creneau: 1, prio: false, ...o });

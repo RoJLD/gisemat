@@ -2,6 +2,7 @@ import { droitsDe, ROLES } from './droits.js';
 import { planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
+import { identites } from './identite.js';
 import { lieu } from './lieux.js';
 import { ouEst, suitBenne, camions, voitCamions, suiviDe, camionDe } from './positions.js';
 import * as m from './metier.js';
@@ -22,7 +23,7 @@ export function etat(db, u, t = Date.now()) {
     sujets: m.SUJETS, tickets: tickets(db, u), commandes: [],
   };
   if (d.equipe) { r.equipe = equipe(db, u); r.profils = ROLES[u.role].profils; }
-  if (u.role === 'chantier') return Object.assign(r, vueChantier(db, u, d, t), { gereParLoueur: !!u.gerant });
+  if (u.role === 'chantier') return Object.assign(r, vueChantier(db, u, d, t), { gereParLoueur: !!u.gerant, ...(d.prix ? { identite: identites(db).etat(u, t) } : {}) });
   if (u.role === 'loueur') return Object.assign(r, vueLoueur(db, u, d, t));
   return r;
 }
@@ -93,7 +94,7 @@ function vueLoueur(db, u, d, t) {
     r.arretsFaits = enleves.size + T.filter(c => le(c.poseLe) && !enleves.has(c.echangeDe)).length;
   }
   // gere : ce loueur gère encore les accès de ce client.
-  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, o.gerant IS k.prestataire AS gere FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org);
+  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org);
   if (d.commandes) r.sms = db.tous('SELECT s.id, s.texte, s.vers, s.statut, s.cree, c.ref FROM sms s JOIN commandes c ON c.id=s.commande WHERE s.prestataire=? ORDER BY s.id DESC LIMIT 50', org);
   if (d.commandes) {
     r.confreres = db.tous('SELECT o.id, o.nom FROM confreres k JOIN organisations o ON o.id=k.confrere WHERE k.loueur=? ORDER BY o.nom COLLATE NOCASE', org);
@@ -141,9 +142,9 @@ function etatPlateforme(db, u, t) {
   const confreres30 = { n: faites.length, prix: faites.reduce((n, b) => n + b.prix, 0), commission: Math.round(faites.reduce((n, b) => n + (m.commission(b.prix, b.taux) ?? 0), 0) * 100) / 100 };
   return {
     moi: { id: u.id, nom: u.nom, plateforme: true, client: false, droits: droitsDe(u), entreprise: 'Plateforme' }, commandes: [], dechets: m.DECHETS, jour: m.jourDe(t),
-    typesDocuments: m.DOCUMENTS, prestataires, commission: taux(db), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
+    typesDocuments: m.DOCUMENTS, prestataires, identites: identites(db).liste(t), commission: taux(db), tauxConfreres: tauxConfreres(db), confreres30, tickets: tickets(db, u),
     journal: db.tous(`SELECT j.quoi, j.detail, j.par, j.recu, p.nom FROM journal j JOIN organisations p ON p.id=j.organisation
-      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté') ORDER BY j.id DESC LIMIT 100`),
+      WHERE j.quoi IN ('Entreprise suspendue','Suspension levée','Document validé','Document refusé','Document consulté','Code d’identité donné','Identité vérifiée','Identité refusée') ORDER BY j.id DESC LIMIT 100`),
   };
 }
 

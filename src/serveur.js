@@ -8,6 +8,7 @@ import { comptes as creeComptes } from './comptes.js';
 import { actions } from './actions.js';
 import { etat, calendrier } from './etat.js';
 import { facteur } from './sms.js';
+import { identites } from './identite.js';
 import { creeBascule } from './bascule.js';
 import { creeDocuments } from './documents.js';
 import { creeHistorique, onglets } from './historique.js';
@@ -62,7 +63,7 @@ async function corps(req) {
 }
 
 export function creeServeur(config) {
-  const db = ouvreBase(config.base), C = creeComptes(db, config), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
+  const db = ouvreBase(config.base), I = identites(db), C = creeComptes(db, config, I), B = creeBascule(db), D = creeDocuments(db), P = creePhotos(db), H = creeHistorique(db), T = creePositions(db), X = creeCibles(db, config.registres), agit = actions(db, C, B, T, I), situeAdresses = geocodeur(db, config.geocodage ?? {}), envoie = facteur(db, config.sms), F = fichiers();
   const nomCookie = config.production ? '__Host-session' : 'session';
   const cookie = (jeton, duree) => `${nomCookie}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${duree}${config.production ? '; Secure' : ''}`;
   const jetonDe = req => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(nomCookie + '='))?.slice(nomCookie.length + 1);

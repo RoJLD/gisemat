@@ -28,9 +28,10 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Organisations :** loueur de bennes, entreprise de chantier, recyclerie ou acheteur de matière. Chacune a son compte et ses profils. Un chantier peut travailler avec plusieurs loueurs, qui ne se voient pas entre eux.
 - **Comptes :** chaque personne reçoit un lien, à usage unique, pour choisir son mot de passe.
 - **Droits :** les profils s'additionnent, et le serveur vérifie chaque action. Le chef de chantier voit ses propres commandes, sans les prix. Le siège voit celles de toute son entreprise, avec les prix.
-- **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Avant de donner un code à un autre loueur, le client reprend cette gestion : il choisit un nouveau mot de passe, tous les autres accès de son entreprise sont fermés, et il réinvite son équipe.
+- **Accès d'un client :** le loueur les gère tant que ce client n'a que lui. Avant de donner un code à un autre loueur, le client fait vérifier son identité, puis reprend cette gestion : il choisit un nouveau mot de passe, tous les autres accès de son entreprise sont fermés, et il réinvite son équipe.
+- **Identité d'un chantier :** un loueur pourrait ouvrir un faux compte « siège » au nom de son client. La personne donne donc le SIREN de son entreprise, la plateforme appelle celle-ci à un numéro public, et lui dicte un code. Seule la personne qui a demandé peut s'en servir. Un loueur ne peut relier une fiche qui a déjà des commandes qu'à une entreprise vérifiée.
 - **Confrères :** un loueur propose une commande aux confrères qu'il a choisis. Le premier qui accepte la prend, sans connaître avant le nom, l'adresse ni le téléphone. Le client et ses prix restent au premier loueur. La plateforme règle le taux de commission : elle est calculée, pas encore facturée.
-- **Commandes :** dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
+- **Commandes :** pas de passage le week-end ni les 11 jours fériés nationaux, dates limitées par les bennes et les camions, passage prioritaire payant, échange plein contre vide, acceptation automatique des cas simples.
 - **File d'attente :** sans benne libre, le client peut attendre la première qui se libère, entre deux dates qu'il choisit. Les commandes sont servies dans l'ordre d'arrivée et acceptées seules, au plus tard la veille du passage. Sur la rue, ou si l'acceptation automatique est coupée, le loueur confirme lui-même. Passé le délai, la commande redevient une demande à traiter.
 - **Tournée :** scan des étiquettes, départ, pose, enlèvement et problèmes. Sans réseau, les actions attendent sur le téléphone et repartent dans l'ordre, sans doublon.
 - **Bascule :** poids tapé à la main ou envoyé par la bascule, bon créé automatiquement, surpoids et mauvais tri calculés.
@@ -51,7 +52,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Durées :** trajets effacés après 60 jours, liste des consultations et photos après un an. Une photo reste si un problème n'est pas réglé ou si une demande au support cite la commande. Le reste n'est pas effacé automatiquement.
 - **Camions :** le chauffeur choisit son camion du jour, puis démarre et arrête le partage de sa position. Il faut d’abord l’ouvrir dans Réglages, après avoir informé les chauffeurs. Les clients ne voient jamais les camions. Le trajet est effacé après 60 jours. Une appli web ne donne la position que si elle reste ouverte à l’écran.
 
-Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, factures, paiement. Les jours fériés ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
+Pas encore fait : rôle ajouté à une organisation déjà inscrite, fin d'un lien entre un client et un loueur, supplément de poids entre confrères, vente de matière, factures, paiement. Les jours fériés propres à l'Alsace-Moselle et à l'outre-mer ne sont pas pris en compte. Tous les tarifs de départ sont des exemples.
 
 ## Brancher des traceurs
 
@@ -107,6 +108,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/ventes.js`, `scripts/ventes.js` | Ventes à surveiller : lecture des annonces légales, classement, suivi |
 | `src/prospects.js` | Loueurs à démarcher : chargement et classement |
 | `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
+| `src/identite.js` | Vérification de l'identité d'un chantier |
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |
 
