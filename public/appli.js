@@ -8,7 +8,7 @@ import { VUES, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuver
 
 const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
-const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, histo: '', histoN: 30, pile: [] }, K: {}, P: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
+const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, prospects: 'contacter', prospectsN: 30, region: 'ara', histo: '', histoN: 30, pile: [] }, K: {}, P: null, R: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
 const CLE_ETAT = 'uw-etat-5';
 let minuteur, eteint = null, attend = false;
@@ -51,6 +51,10 @@ async function chargePistes() {
   const vue = S.F.pistes, n = S.F.pistesN;
   try { const P = await appel('GET', `/api/pistes?vue=${vue}&n=${n}`); if (vue === S.F.pistes && n === S.F.pistesN) S.P = P; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
 }
+async function chargeProspects() {
+  const lit = () => new URLSearchParams({ vue: S.F.prospects, region: S.F.region, n: S.F.prospectsN }).toString(), q = lit();
+  try { const R = await appel('GET', '/api/prospects?' + q); if (q === lit()) S.R = R; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
+}
 /** L'historique se lit avec du réseau : il n'est jamais gardé sur le téléphone. S.F.pile : les fiches ouvertes, la dernière est affichée. */
 async function chargeHisto() {
   const T = S.E.historique, type = T.includes(S.F.histo) ? S.F.histo : T[0], p = S.F.pile.at(-1), q = new URLSearchParams(p ? { type: p.type, id: p.id } : { type, q: S.V['hi-q'] ?? '', n: S.F.histoN });
@@ -69,6 +73,7 @@ async function recharge(discret) {
     S.E = E; S.file = creeFile(E.moi.id); S.photos = await Photos.enAttente(E.moi.id); S.horsLigne = false; veilleSuivi(); garde(CLE_ETAT, JSON.stringify(E));
     if (S.vue === 'commander' || !S.vue) await planning();
     if (S.vue === 'pistes') await chargePistes();
+    if (S.vue === 'prospects') await chargeProspects();
     if (S.vue === 'historique' && !discret) await chargeHisto();
   } catch (e) {
     if (e instanceof SansReseau) { S.horsLigne = !!S.E; if (S.E) S.photos = await Photos.enAttente(S.E.moi.id); }
@@ -101,9 +106,9 @@ async function agit(type, donnees, libelle, bravo) {
 const ouvre = html => { dlg.innerHTML = html + '<p id="avis" role="alert"></p>'; if (!dlg.open) dlg.showModal(); };
 dlg.addEventListener('close', () => { eteint?.(); eteint = null; if (attend) dessine(); });
 
-const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id), chantier = ref => S.P.pistes.find(c => c.ref === ref);
+const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id), chantier = ref => S.P.pistes.find(c => c.ref === ref), loueur = siren => S.R.prospects.find(c => c.siren === siren);
 const vide = (...ids) => { for (const id of ids) delete S.V[id]; };
-const va = v => { S.vue = v; S.menu = false; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, historique: chargeHisto, trajets: chargeTrajets }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
+const va = v => { S.vue = v; S.menu = false; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, historique: chargeHisto, trajets: chargeTrajets }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
 const verifieBenne = (num, vol) => {
   const b = S.E.bennes?.find(b => cle(b.num) === cle(num));
   if (!cle(num)) return 'Scanne ou tape le numéro de la benne.';
@@ -141,7 +146,7 @@ const A = {
   async sortirQuandMeme() {
     try { await appel('POST', '/api/deconnexion', {}); } catch (e) { if (dlg.open) dlg.close(); dit(e instanceof SansReseau ? 'Il faut du réseau pour quitter ton compte.' : e.message); return; }
     Suivi.arrete(); if (dlg.open) dlg.close();
-    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.H = S.M = S.fiche = S.trajet = null; S.F.pile = []; S.vue = ''; S.entree = 'connexion'; dessine();
+    garde(CLE_ETAT, null); S.E = null; S.file = null; S.V = {}; S.K = {}; S.P = S.R = S.H = S.M = S.fiche = S.trajet = null; S.F.pile = []; S.vue = ''; S.entree = 'connexion'; dessine();
   },
   oublie: v => { S.file.oublie(v); dessine(); },
   ferme: () => dlg.close(),
@@ -317,6 +322,17 @@ const A = {
   pisteRefusOk: v => agit('refusPiste', { ref: v }, 'Refus', 'Refus noté. Cette entreprise ne te sera plus proposée.'),
   leverRefus: v => agit('leverRefus', { siren: v }, 'Refus', 'Refus annulé.'),
 
+  // Loueurs à démarcher
+  async prospectsVue(v) { S.F.prospects = v; S.F.prospectsN = 30; await chargeProspects(); dessine(); },
+  async prospectsPlus() { S.F.prospectsN += 30; await chargeProspects(); dessine(); },
+  prospectContacte: v => ouvre(dialogues.prospectContacte(loueur(v))),
+  prospectContacteOk: v => agit('suivreProspect', { siren: v, statut: 'contactee', note: val('pr-note') }, 'Loueur', 'Enregistré.'),
+  prospectSansInteret: v => agit('suivreProspect', { siren: v, statut: 'sans_interet' }, 'Loueur', 'Écarté. Tu peux le retrouver dans « Écartés ».'),
+  prospectRemettre: v => agit('suivreProspect', { siren: v, statut: 'contacter' }, 'Loueur', 'Remis dans « À contacter ».'),
+  prospectRefus: v => ouvre(dialogues.prospectRefus(loueur(v))),
+  prospectRefusOk: v => agit('refusProspect', { siren: v }, 'Refus', 'Refus noté. Cette entreprise ne sera plus proposée.'),
+  leverRefusProspect: v => agit('leverRefusProspect', { siren: v }, 'Refus', 'Refus annulé. L’entreprise reviendra au prochain chargement de la liste.'),
+
   // Parc, équipe, réglages
   filtre: v => { S.F.filtre = S.F.filtre === v ? '' : v; dessine(); },
   async ajouterBennes() { const n = val('b-num'), nb = Number(val('b-nb') || 1); if (await agit('ajouterBennes', { num: n, vol: Number(val('b-vol') || 8), nb }, 'Bennes', nb > 1 ? nb + ' bennes ajoutées.' : 'Benne ajoutée.')) { vide('b-num', 'b-nb'); dessine(); } },
@@ -360,6 +376,7 @@ document.addEventListener('change', async e => {
     t.blur(); await recharge(); dit(S.photos.length ? 'Photo gardée. Elle partira dès que tu captes.' : 'Photo envoyée.');
     return;
   }
+  if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
   if (['re-mois', 're-client'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
 });
 document.addEventListener('submit', async e => {
@@ -372,7 +389,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'f-inscription') await appel('POST', '/api/inscription', d);
     if (f.id === 'f-lien') { await appel('POST', '/api/lien/utiliser', { jeton: S.lien.jeton, mdp: d.mdp }); history.replaceState(null, '', '/'); S.lien = null; }
     if (f.id === 'f-reprise') { await appel('POST', '/api/reprise', d); dlg.close(); await recharge(); await A.creerCode(); return; }
-    S.V = {}; S.P = null; S.vue = ''; await recharge();
+    S.V = {}; S.P = null; S.R = null; S.vue = ''; await recharge();
   } catch (x) { b.disabled = false; dit(x.message); }
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (attend && !occupe()) dessine(); }, 200));

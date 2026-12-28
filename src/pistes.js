@@ -1,5 +1,6 @@
 import { droitsDe } from './droits.js';
 import { situe, lieu, distance as km } from './lieux.js';
+import { accord, ecarte } from './oppositions.js';
 import { jourDe, ecart } from './metier.js';
 import { Refus } from './refus.js';
 
@@ -36,12 +37,12 @@ export function pistes(db, u, { vue, n } = {}, t = Date.now()) {
   const v = VUES.includes(vue) ? vue : VUES[0], max = Math.min(500, Math.max(30, Number(n) || 30));
   const { maj, total } = db.un('SELECT max(maj) AS maj, count(*) AS total FROM chantiers');
   const refus = db.tous('SELECT siren, nom, le FROM refus WHERE loueur=? ORDER BY le DESC', org);
-  const montre = c => { const d = ou && km(ou, c), { points, raisons } = rang(c, d ?? Infinity, jour); return { ...c, distance: d === null || d === undefined ? null : Math.round(d), points, raisons }; };
-  const SUIVI = `SELECT c.*, s.statut, s.note, s.le FROM pistes s JOIN chantiers c ON c.ref=s.chantier WHERE s.loueur=? AND s.statut=?`;
+  const montre = c => { const d = ou && km(ou, c), { points, raisons } = rang(c, d ?? Infinity, jour), { oppose, ...x } = c; return { ...x, accord: accord(oppose), distance: d === null || d === undefined ? null : Math.round(d), points, raisons }; };
+  const SUIVI = `SELECT c.*, s.statut, s.note, s.le, o.oppose FROM pistes s JOIN chantiers c ON c.ref=s.chantier LEFT JOIN oppositions o ON o.siren=c.siren WHERE s.loueur=? AND s.statut=?`;
   const suivis = statut => db.tous(SUIVI + ' ORDER BY s.le DESC', org, statut).map(montre);
   // Un carré autour du dépôt d'abord, le cercle exact ensuite.
   const dLat = zone.rayon / 111, dLon = ou ? dLat / Math.cos(ou.lat * Math.PI / 180) : 0;
-  const aContacter = ou ? db.tous(`SELECT c.* FROM chantiers c WHERE c.lat BETWEEN ? AND ? AND c.lon BETWEEN ? AND ?
+  const aContacter = ou ? db.tous(`SELECT c.*, o.oppose FROM chantiers c LEFT JOIN oppositions o ON o.siren=c.siren WHERE o.oppose IS NOT 1 AND c.lat BETWEEN ? AND ? AND c.lon BETWEEN ? AND ?
       AND NOT EXISTS (SELECT 1 FROM pistes s WHERE s.loueur=? AND s.chantier=c.ref) AND NOT EXISTS (SELECT 1 FROM refus r WHERE r.loueur=? AND r.siren=c.siren)`,
   ou.lat - dLat, ou.lat + dLat, ou.lon - dLon, ou.lon + dLon, org, org)
     .filter(c => zone.types.includes(c.type) && km(ou, c) <= zone.rayon).map(montre).sort((a, b) => b.points - a.points || a.distance - b.distance || a.ref.localeCompare(b.ref)) : [];
@@ -75,6 +76,7 @@ export function chargeChantiers(db, records, t = Date.now()) {
       const k = Object.keys(c);
       db.fait(`INSERT INTO chantiers (${k.join(',')}) VALUES (${k.map(() => '?').join(',')}) ON CONFLICT (ref) DO UPDATE SET ${k.slice(1).map(x => `${x}=excluded.${x}`).join(',')}`, ...Object.values(c));
     }
+    ecarte(db);
     db.fait('DELETE FROM chantiers WHERE maj<>? AND NOT EXISTS (SELECT 1 FROM pistes s WHERE s.chantier=chantiers.ref)', t);
   });
   return { charges: L.length, ignores: records.length - L.length };

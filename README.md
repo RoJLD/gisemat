@@ -38,6 +38,7 @@ Tout est dans le dossier `marque/` : le nom et les couleurs dans `marque.json`, 
 - **Relevé du mois :** par client et par chantier. Ce n'est pas une facture.
 - **Plateforme :** suivi de toutes les entreprises, contrôle de leurs documents, suspension motivée, commission estimée.
 - **Pistes :** le loueur voit les chantiers publics autour de son dépôt (démolitions, locaux, logements), classés avec la raison du rang. Il note qui il a contacté, écarte ce qui ne l'intéresse pas, et une entreprise qui refuse ne lui est plus proposée. Son suivi n'est vu d'aucun autre loueur, et l'appli n'envoie aucun message.
+- **Loueurs à démarcher :** réservé à la plateforme. Les entreprises à qui proposer l'appli, par région, classées avec la raison du rang. Même suivi que les pistes. Après un refus, seuls le nom, le SIREN et la date sont gardés, et l'entreprise ne revient pas.
 - **Photos :** réduites sur le téléphone, sans position GPS, gardées jusqu’au retour du réseau. Elles sont stockées dans la base : 3 Mo et 20 photos par commande au plus.
 - **Aide et support :** les demandes ne sont lues que par leur auteur et la plateforme.
 - **Carte en direct :** les bennes sont placées par leur traceur, sinon à l’endroit de la pose, sinon à l’adresse exacte. Une benne qui s’éloigne de plus de 300 m sans camion en route, ou un traceur muet depuis 48 h, est signalé. Le fond vient du Plan IGN et les adresses de la Base Adresse Nationale : l’IGN reçoit le texte des adresses et la zone affichée. `GEOCODAGE=0` coupe la recherche d’adresses.
@@ -72,6 +73,8 @@ Copie `.env.example` en `.env`, puis lance `node --env-file=.env src/serveur.js`
 - Une copie de la base est faite chaque jour dans `sauvegardes/`, à côté d'elle, et les 7 dernières sont gardées. Copie-les aussi ailleurs : elles sont sur le même disque et contiennent les documents déposés.
 - Accès à la vue de la plateforme : `npm run operateur -- adresse@exemple.fr "Prénom Nom"`.
 - Liste des chantiers de l'écran « Pistes » : `npm run chantiers -- chemin/chantiers.json`, avec les mêmes variables que le serveur. À relancer à chaque nouvelle liste : le suivi des loueurs est gardé. Le fichier ne va jamais dans ce dépôt.
+- Loueurs à démarcher : `npm run prospects -- liste.csv sites.csv`. Les fichiers se complètent par SIREN et ne vont jamais dans ce dépôt.
+- Refus du démarchage : `npm run oppositions` interroge l'API Recherche d'entreprises et écarte les sociétés qui s'opposent au démarchage. À lancer après chaque liste de chantiers, et une fois par mois. Compte environ 5 entreprises par seconde. Tant qu'une société n'est pas vérifiée, l'écran l'indique.
 - Mot de passe oublié par le patron : `npm run lien -- adresse@exemple.fr`, avec les mêmes variables que le serveur.
 
 ## Relier une bascule
@@ -94,6 +97,8 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/actions.js` | Toutes les actions, avec le droit demandé pour chacune |
 | `src/etat.js` | Ce que chaque personne a le droit de recevoir |
 | `src/pistes.js` | Chantiers publics : chargement, zone du loueur, classement |
+| `src/prospects.js` | Loueurs à démarcher : chargement et classement |
+| `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |
 

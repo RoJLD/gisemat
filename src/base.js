@@ -234,6 +234,16 @@ CREATE INDEX journalParCommande ON journal(commande) WHERE commande IS NOT NULL;
 ALTER TABLE commandes ADD COLUMN closLe INTEGER;
 UPDATE commandes SET closLe=coalesce(peseLe, cree) WHERE statut IN ('terminee','refusee','annulee');
 CREATE INDEX commandesCloses ON commandes(closLe) WHERE closLe IS NOT NULL;
+`, `
+-- Loueurs à qui proposer l'appli : vus de la plateforme seulement. faits : ce que disent les listes publiques et leur site.
+CREATE TABLE prospects (
+  siren TEXT PRIMARY KEY, nom TEXT NOT NULL, cp TEXT NOT NULL, ville TEXT NOT NULL, faits TEXT NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'contacter' CHECK (statut IN ('contacter','contactee','sans_interet')), note TEXT NOT NULL DEFAULT '', le INTEGER, maj INTEGER NOT NULL
+) STRICT;
+-- Liste d'opposition : on ne garde que de quoi reconnaître l'entreprise.
+CREATE TABLE prospectsRefus (siren TEXT PRIMARY KEY, nom TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
+-- Ce que dit la base officielle : 1, l'entreprise refuse d'être démarchée. NULL : pas de réponse.
+CREATE TABLE oppositions (siren TEXT PRIMARY KEY, oppose INTEGER CHECK (oppose IN (0,1)), verifie INTEGER NOT NULL) STRICT;
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */
