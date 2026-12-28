@@ -88,7 +88,7 @@ const page = (L, n) => ({ total: L.length, lignes: L.slice(0, n) });
 
 /** Les étapes d'une commande, sans prix. Les noms ne sortent pas de l'entreprise qui a fait le travail. */
 const ETAPES = ['Reprise du tableur', 'Commande acceptée', 'Commande acceptée automatiquement', 'Autre date proposée', 'Date changée', 'Camion en route', 'Enlèvement demandé', 'Commande refusée', 'Commande annulée', 'Pose sans signature', 'Enlèvement sans signature'];
-const INTERNES = ['Proposée aux confrères', 'Plus proposée aux confrères', 'Rendue au confrère', 'Problème réglé'], PESEES = ['Bon corrigé'];
+const INTERNES = ['Proposée aux confrères', 'Plus proposée aux confrères', 'Rendue au confrère', 'Problème réglé'], PESEES = ['Vidage à l’exutoire', 'Bon corrigé'];
 function etapes(db, u, d, c, v) {
   const a = acces(u, d), chezMoi = u.role === 'loueur' && executant(c) === u.organisation;
   // Le confrère voit la commande à partir du moment où il l'a prise.

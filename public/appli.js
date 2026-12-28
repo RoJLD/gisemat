@@ -7,6 +7,7 @@ import { scanne } from './scan.js';
 import { resultatAchat, champsAchat } from './achat.js';
 import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
 import { MODELE } from './importe.js';
+import { demande, table, csv } from './registre.js';
 import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
 import { deplace } from './repartir.js';
@@ -86,6 +87,11 @@ async function chargeHisto() {
   if (p?.trajet) return;
   try { const r = await appel('GET', `/api/${p ? 'fiche' : 'historique'}?${q}`); if (S.F.pile.at(-1) === p) { if (p) S.fiche = r; else S.H = r; } } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else { dit(e.message); if (p) S.F.pile.pop(); } }
 }
+/** Le registre se lit avec du réseau : il n'est jamais gardé sur le téléphone. */
+async function chargeRegistre() {
+  const lit = () => new URLSearchParams(demande(S)).toString(), q = lit();
+  try { const G = await appel('GET', '/api/registre?' + q); if (q === lit()) S.G = G; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
+}
 async function chargeTrajets() { try { S.M = await appel('GET', '/api/mes-trajets'); } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); } }
 async function ouvreTrajet(d) {
   if (dlg.open) dlg.close();
@@ -99,6 +105,7 @@ async function recharge(discret) {
     if (S.vue === 'commander' || !S.vue) await planning();
     if (S.vue === 'pistes') await chargePistes();
     if (S.vue === 'achat') await chargeAchat();
+    if (S.vue === 'registre') await chargeRegistre();
     if (S.vue === 'facturation') await chargeFacturation();
     if (S.vue === 'prospects') await chargeProspects();
     if (['marche', 'annonces'].includes(S.vue)) await chargeMarche();
@@ -136,7 +143,7 @@ dlg.addEventListener('close', () => { eteint?.(); eteint = null; if (attend) des
 
 const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id), chantier = ref => S.P.pistes.find(c => c.ref === ref), loueur = siren => S.R.prospects.find(c => c.siren === siren);
 const vide = (...ids) => { for (const id of ids) delete S.V[id]; };
-const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, marche: chargeMarche, annonces: chargeMarche, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
+const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, marche: chargeMarche, annonces: chargeMarche, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation, registre: chargeRegistre }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
 const verifieBenne = (num, vol) => {
   const b = S.E.bennes?.find(b => cle(b.num) === cle(num));
   if (!cle(num)) return 'Scanne ou tape le numéro de la benne.';
@@ -345,8 +352,19 @@ const A = {
   },
   annulerPose: v => ouvre(dialogues.annulerPose(par(v))),
   annulerPoseOk: v => agit('annulerPose', { id: v }, 'Annuler la pose', 'Pose annulée. La benne est libre et la commande est à poser.'),
+  vider: v => ouvre(dialogues.vider(S, par(v))),
+  viderOk(v) {
+    const d = { id: v, exutoire: val('vi-ou'), plein: poids('vi-plein'), vide: poids('vi-vide'), ticket: val('vi-ticket'), constate: val('vi-dechet'), bonEtat: val('vi-etat') === 'oui' };
+    if (!d.exutoire) { dit('Choisis où tu as vidé la benne.'); return; }
+    if (![d.plein, d.vide].every(n => Number.isInteger(n) && n > 0)) { dit('Tape les deux poids en kg.'); return; }
+    if (d.vide >= d.plein) { dit('Le poids vide doit être plus petit que le poids plein.'); return; }
+    return agit('viderExutoire', d, `Vidage de ${par(v).num}`, r => `Vidage enregistré, ${r.net} kg net.`);
+  },
+  exutoire: v => ouvre(dialogues.exutoire(S, S.E.exutoires.find(e => e.id === v))),
+  exutoireOk: v => agit('enregistrerExutoire', { ...(v ? { id: v } : {}), nom: val('xu-nom'), siret: val('xu-siret'), adresse: val('xu-adresse'), traitements: Object.fromEntries(Object.keys(S.E.dechets).map(k => [k, { code: val('xu-c-' + k), final: val('xu-f-' + k) }])) }, 'Exutoire', 'Exutoire enregistré.'),
+  retirerExutoire: v => agit('retirerExutoire', { id: v }, 'Exutoire', 'Site retiré. Les vidages passés restent.'),
   corriger: v => ouvre(dialogues.corriger(S, par(v))),
-  corrigerOk: v => agit('corrigerPesee', { id: v, plein: poids('co-plein'), vide: poids('co-vide'), constate: val('co-dechet') }, 'Correction', 'Bon corrigé.'),
+  corrigerOk: v => agit('corrigerPesee', { id: v, plein: poids('co-plein'), vide: poids('co-vide'), constate: val('co-dechet'), ...($('co-ticket') ? { exutoire: val('co-exutoire'), ticket: val('co-ticket') } : {}) }, 'Correction', 'Bon corrigé.'),
   // Plateforme, documents, matière et relevé
   suspendre: v => ouvre(dialogues.suspendre(S.E.prestataires.find(p => p.id === v))),
   suspendreOk: v => agit('suspendre', { id: v, motif: val('su-motif') }, 'Suspendre', 'Entreprise suspendue.'),
@@ -377,7 +395,13 @@ const A = {
     try { await envoieFichier('/api/document?' + new URLSearchParams({ type: v, expire, nom: f.name }), f); } catch (e) { dit(e.message); return; }
     vide('do-d-' + v); await recharge(); dit('Document déposé. Il sera contrôlé par la plateforme.');
   },
-  async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, vers: val('so-v') }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v'); dessine(); } },
+  async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, camion: val('so-c') || null, ...(val('so-x') ? { exutoire: val('so-x'), ticket: val('so-t') } : { vers: val('so-v') }) }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v', 'so-t'); dessine(); } },
+  registreCopier: () => copieTable(table(S.G)),
+  registreFichier() {
+    const a = document.createElement('a'), url = URL.createObjectURL(new Blob([csv(table(S.G))], { type: 'text/csv;charset=utf-8' }));
+    a.href = url; a.download = `registre-${S.G.type}-${S.G.periode}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  async registreIdentite() { const K = ['raison', 'siret', 'adresse', 'recepisse', 'traitement']; if (await agit('reglerRegistre', Object.fromEntries(K.map(k => [k, val('rg-' + k)])), 'Registre', 'Enregistré.')) vide(...K.map(k => 'rg-' + k)); },
   copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), S.E.dechets[c.constate], c.net, ...(prix ? [c.total] : [])])]); },
   copier() {
     const L = S.commandes.filter(c => c.net), d = S.E.dechets, prix = L.some(c => 'total' in c);
@@ -592,7 +616,8 @@ document.addEventListener('change', async e => {
   if (t.id === 'pr-region') { S.F.region = t.value; S.F.prospectsN = 30; t.blur(); await chargeProspects(); dessine(); return; }
   if (t.id === 'fa-mois') { S.V[t.id] = t.value; t.blur(); await chargeFacturation(); dessine(); return; }
   if (t.dataset.attribue) { t.blur(); await agit('attribuer', { ids: t.dataset.attribue.split(','), chauffeur: t.value || null }, 'Attribuer un arrêt', t.value ? 'Arrêt attribué.' : 'L’arrêt est de nouveau à attribuer.'); dessine(); return; }
-  if (['re-mois', 're-client', 'client', 'rp-jour'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+  if (['re-mois', 're-client', 'client', 'rp-jour', 'so-x'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+  if (['rg-type', 'rg-periode'].includes(t.id)) { S.V[t.id] = t.value; chargeRegistre().then(() => S.vue === 'registre' && dessine()); dessine(); }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();

@@ -13,6 +13,8 @@ import { litSignature } from './signatures.js';
 import { actionsMarche, enAnnonce, achete } from './marche.js';
 import { importe } from './importe.js';
 import { tientClients, litFacturation, litTarifs, differences } from './clients.js';
+import { litIdentite, identiteDe } from './registre.js';
+import { litExutoire, traitementDe, changementsExutoire } from './exutoires.js';
 import { trace, jourDePose } from './corrections.js';
 import * as m from './metier.js';
 
@@ -46,9 +48,9 @@ export function commandeVue(db, u, droits, id) {
   return c;
 }
 
-/** Entré moins sorti, par matière. La matière est chez celui qui a pesé la benne, ou qui l'a achetée. annonce : la part déjà proposée sur la place de marché. */
+/** Entré moins sorti, par matière. La matière est chez celui qui a pesé la benne, sauf si elle a été vidée ailleurs, ou chez celui qui l'a achetée. annonce : la part déjà proposée sur la place de marché. */
 export const stock = (db, prestataire) => Object.fromEntries(Object.keys(m.DECHETS).map(d => {
-  const entre = db.un("SELECT coalesce(sum(net),0) AS kg FROM commandes WHERE coalesce(confieA, prestataire)=? AND statut='terminee' AND constate=?", prestataire, d).kg + achete(db, prestataire, d), annonce = enAnnonce(db, prestataire, d);
+  const entre = db.un("SELECT coalesce(sum(net),0) AS kg FROM commandes WHERE coalesce(confieA, prestataire)=? AND statut='terminee' AND constate=? AND exutoire IS NULL", prestataire, d).kg + achete(db, prestataire, d), annonce = enAnnonce(db, prestataire, d);
   const sorti = db.un('SELECT coalesce(sum(kg),0) AS kg FROM sorties WHERE prestataire=? AND dechet=?', prestataire, d).kg;
   return [d, { entre, sorti, reste: entre - sorti, ...(annonce ? { annonce } : {}) }];
 }));
@@ -229,6 +231,11 @@ export function actions(db, comptes, bascule, positions, identite) {
     return p;
   };
   /** Le poids de la bascule est relu ici : l'écran ne peut pas en inventer un et le dire automatique. */
+  const exutoire = (x, id) => {
+    const e = db.un("SELECT * FROM exutoires WHERE id=? AND loueur=? AND etat='ok'", String(id), x.u.organisation);
+    if (!e) throw new Refus('Choisis un exutoire de ta liste.', 404);
+    return e;
+  };
   const poids = (x, d) => (d.bascule === true ? { kg: entier(bascule.lit(x.u.organisation), 1, 60000, 'le poids de la bascule'), par: 'bascule' } : { kg: entier(d.kg, 1, 60000, 'le poids, en kg'), par: 'main' });
 
   const LISTE = {
@@ -513,23 +520,52 @@ export function actions(db, comptes, bascule, positions, identite) {
       note(x, c, 'Pesée vide', `${vide} kg, ${p.par}`); previens(x, c, `ta benne est pesée, ${r.net} kg net. Le bon est dans l’appli.`);
       return { net: r.net };
     }],
+    /** La benne est vidée chez un autre : les deux poids viennent du bon de ce site, et la matière n'entre pas au dépôt. */
+    viderExutoire: [ou(interne('camions', 2), interne('bascule', 2)), (x, d) => {
+      const c = terrain(x, d.id, 'enlevee'), e = exutoire(x, d.exutoire), plein = entier(d.plein, 1, 60000, 'le poids plein'), vide = entier(d.vide, 1, 60000, 'le poids vide');
+      if (c.plein) throw new Refus('La pesée de cette benne a déjà commencé au dépôt.', 409);
+      if (vide >= plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
+      const constate = parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté'), r = m.pesee(c, grilleDe(db, c.client), plein, vide, constate);
+      change(c, { ...r, pleinPar: 'exutoire', videPar: 'exutoire', exutoire: e.id, ticket: libre(d.ticket, 40), ...traitementDe(e, constate), statut: 'terminee', peseLe: x.le, pesePar: x.u.nom }); peseConfrere(c);
+      if (d.bonEtat !== true) { db.change('bennes', c.benne, { etat: 'controle' }); note(x, null, 'Benne à contrôler', '', c.benne); }
+      note(x, c, 'Vidage à l’exutoire', `${e.nom}, ${r.net} kg`); previens(x, c, `ta benne est pesée, ${r.net} kg net. Le bon est dans l’appli.`);
+      return { net: r.net };
+    }],
+    enregistrerExutoire: [interne('bascule', 3), (x, d) => {
+      const o = litExutoire(d), avant = d.id ? exutoire(x, d.id) : null;
+      if (db.tous("SELECT id, nom FROM exutoires WHERE loueur=? AND etat='ok'", x.u.organisation).some(e => e.id !== avant?.id && e.nom.toLowerCase() === o.nom.toLowerCase())) throw new Refus(`Tu as déjà un exutoire ${o.nom}. Si c’est un autre site, ajoute la ville.`);
+      if (!avant) { const id = randomUUID(); db.ajoute('exutoires', { id, loueur: x.u.organisation, ...o, cree: x.t }); note(x, null, 'Exutoire ajouté', o.nom, id); return { id }; }
+      const quoi = changementsExutoire(avant, o);
+      if (!quoi) throw new Refus('Rien n’a changé.');
+      db.change('exutoires', avant.id, o); note(x, null, 'Exutoire changé', quoi, avant.id);
+      return { id: avant.id };
+    }],
+    reglerRegistre: [ou(interne('finances', 3), interne('bascule', 3)), (x, d) => {
+      const { o, quoi } = litIdentite(identiteDe(db, x.u.organisation), d);
+      if (!quoi) throw new Refus('Rien n’a changé.');
+      db.change('organisations', x.u.organisation, { registre: JSON.stringify(o) }); note(x, null, 'Registre des déchets réglé', quoi);
+    }],
+    retirerExutoire: [interne('bascule', 3), (x, d) => { const e = exutoire(x, d.id); db.change('exutoires', e.id, { etat: 'retire' }); note(x, null, 'Exutoire retiré', e.nom, e.id); }],
     corrigerPesee: [interne('bascule', 3), (x, d) => {
       const c = terrain(x, d.id, 'terminee'), plein = entier(d.plein, 1, 60000, 'le poids plein'), vide = entier(d.vide, 1, 60000, 'le poids vide');
       if (c.closLe < m.archivesAvant(x.t)) throw new Refus('Cette commande est archivée. Elle ne se modifie plus.', 409);
       if (vide >= plein) throw new Refus('Le poids vide doit être plus petit que le poids plein.');
       const constate = parmi(d.constate, Object.keys(m.DECHETS), 'le déchet constaté');
-      trace(db, x, c, { plein: [c.plein, plein], vide: [c.vide, vide], constate: [c.constate, constate] });
+      const nomDe = id => db.un('SELECT nom FROM exutoires WHERE id=?', id).nom, e = !c.exutoire ? null : d.exutoire && d.exutoire !== c.exutoire ? exutoire(x, d.exutoire) : db.un('SELECT * FROM exutoires WHERE id=?', c.exutoire), ticket = e && d.ticket !== undefined ? libre(d.ticket, 40) : c.ticket;
+      // Le traitement noté le jour du vidage reste, sauf si le site ou le déchet change.
+      const traite = e && (e.id !== c.exutoire || constate !== c.constate || !c.traitement || !c.traitementFinal) ? traitementDe(e, constate) : { traitement: c.traitement, traitementFinal: c.traitementFinal };
+      trace(db, x, c, { plein: [c.plein, plein], vide: [c.vide, vide], constate: [c.constate, constate], ...(e ? { exutoire: [nomDe(c.exutoire), e.nom], ticket: [c.ticket, ticket], traitement: [c.traitement, traite.traitement] } : {}) });
       note(x, c, 'Bon corrigé', `Avant : ${c.plein} kg plein, ${c.vide} kg vide, ${m.DECHETS[c.constate].toLowerCase()}`);
-      change(c, { ...m.pesee(c, grilleDe(db, c.client), plein, vide, constate), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) }); peseConfrere(c);
+      change(c, { ...m.pesee(c, grilleDe(db, c.client), plein, vide, constate), ...(e ? { exutoire: e.id, ticket, ...traite } : {}), ...(plein !== c.plein ? { pleinPar: 'main' } : {}), ...(vide !== c.vide ? { videPar: 'main' } : {}) }); peseConfrere(c);
     }],
     brancherBascule: [interne('bascule', 3), x => { const cle = bascule.cree(x.u.organisation); note(x, null, 'Clé de bascule créée'); return { secret: cle }; }],
 
     // ---- Matière
     sortirMatiere: [interne('matiere', 2), (x, d) => {
-      const dechet = parmi(d.dechet, Object.keys(m.DECHETS), 'la matière'), kg = entier(d.kg, 1, 1e7, 'la quantité, en kg'), vers = texte(d.vers, 'la destination'), { reste, annonce = 0 } = stock(db, x.u.organisation)[dechet];
+      const dechet = parmi(d.dechet, Object.keys(m.DECHETS), 'la matière'), kg = entier(d.kg, 1, 1e7, 'la quantité, en kg'), e = d.exutoire ? exutoire(x, d.exutoire) : null, vers = e?.nom ?? texte(d.vers, 'la destination'), k = d.camion ? camion(x, d.camion) : null, { reste, annonce = 0 } = stock(db, x.u.organisation)[dechet];
       if (kg > reste) throw new Refus(`Il ne reste que ${Math.max(0, reste).toLocaleString('fr-FR')} kg en stock.`);
       if (kg > reste - annonce) throw new Refus(`${annonce.toLocaleString('fr-FR')} kg sont dans tes annonces. Retire l’annonce d’abord.`);
-      db.ajoute('sorties', { prestataire: x.u.organisation, dechet, kg, vers, par: x.u.nom, le: x.t }); note(x, null, 'Sortie de matière', `${kg} kg, ${dechet}, vers ${vers}`);
+      db.ajoute('sorties', { prestataire: x.u.organisation, dechet, kg, vers, par: x.u.nom, le: x.t, ...(e ? { exutoire: e.id, ticket: libre(d.ticket, 40), ...traitementDe(e, dechet) } : {}), camion: k?.id ?? null }); note(x, null, 'Sortie de matière', `${kg} kg, ${dechet}, vers ${vers}`);
     }],
 
     // ---- Place de marché
