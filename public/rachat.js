@@ -21,7 +21,7 @@ const CHAMPS = {
   rotations: ['Bennes que tu viderais chez lui, par mois', (c, S) => S.A?.rotations ?? null], economie: ['Économie sur chacune'], autres: ['Autres économies par an'], fusion: ['Coût de la fusion : travaux, logiciels, départs'],
   ...Object.fromEntries(SCENARIOS.flatMap(([k, , p, a, d]) => [[k + '-perte', ['Clients perdus, en %', () => p]], [k + '-atteint', ['Économies atteintes, en %', () => a]], [k + '-duree', ['Mois pour y arriver', () => d]]])),
 };
-const cibleDe = S => S.R?.cibles.find(c => c.id === S.F.cible);
+const cibleDe = S => S.X?.cibles.find(c => c.id === S.F.cible);
 const depart = (S, c, k) => { const v = c.prive.hypotheses?.[k] ?? CHAMPS[k][1]?.(c, S); return v === null || v === undefined ? '' : String(v).replace('.', ','); };
 const lit = (S, c, k) => { const t = String(S.V['ra-' + k] ?? depart(S, c, k)).replace(/[\s\u00a0€%]/g, '').replace('−', '-').replace(',', '.'); return t === '' ? null : Number.isFinite(Number(t)) ? Number(t) : NaN; };
 /** Ce qui est tapé, pour l'enregistrer. Renvoie null si un champ est illisible. */
@@ -105,7 +105,7 @@ ${f.parcelle || f.zones.length ? `<section class="pile"><h2>Le terrain du siège
 }
 
 export function vueRachat(S) {
-  const R = S.R;
+  const R = S.X;
   if (!R) return `<h1>Racheter une exploitation</h1>${choixAchat(S)}<p>${S.horsLigne ? 'Il faut du réseau pour voir les exploitations.' : 'Chargement…'}</p>`;
   const c = cibleDe(S);
   if (c) return detail(S, c);
