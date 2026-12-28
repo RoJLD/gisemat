@@ -3,6 +3,8 @@ import { jourDe } from './metier.js';
 import { COMMANDE, executant } from './visible.js';
 import { siretValide } from './clients.js';
 import { finalDe, FINALS, TRAITEMENTS } from './exutoires.js';
+import { reglagesDe } from './actions.js';
+import { receveur, vendeur } from './marche.js';
 import { Refus } from './refus.js';
 
 // Les colonnes suivent l'arrêté du 31 mai 2021 : article 1 (entrants), article 2 (sortants), article 3 (transport).
@@ -65,18 +67,22 @@ export function registre(db, u, { type, periode }) {
   const traitement = c => (c.exutoire ? traite(c.traitement, c.traitementFinal) : traite(c.statut === 'terminee' ? depot(c).traitement : '', finalDe(depot(c).traitement)));
   const commandes = (ou, quand) => db.tous(`${COMMANDE} WHERE ${ou} AND c.${quand}>=? AND c.${quand}<? ORDER BY c.${quand}`, org, du, au).filter(c => dans(c[quand]));
   const sorties = () => db.tous('SELECT s.*, k.plaque FROM sorties s LEFT JOIN camions k ON k.id=s.camion WHERE s.prestataire=? AND s.le>=? AND s.le<? ORDER BY s.le', org, du, au).filter(s => dans(s.le));
+  // La matière achetée à un autre professionnel, sauf si le vendeur la déclare sortie du statut de déchet.
+  const achats = () => db.tous("SELECT * FROM lots WHERE objet='matiere' AND statut='conclu' AND (organisation=?1 OR preneur=?1) AND regime IS NOT 'produit'", org).filter(l => receveur(l) === org && dans(l.concluLe));
   const versDe = s => (s.exutoire ? site(s.exutoire) : { nom: s.vers }), bordereau = ['Bordereau (s’il y en a un)', ''], plusieurs = [...qui('Producteur', { nom: 'Plusieurs producteurs' }).slice(0, 1), ['Communes d’origine (codes INSEE)', '', 1]];
   let L;
   if (u.role === 'chantier') L = commandes('k.organisation=?', 'enleveLe').map(c => {
-    // Le client ne sait pas qu'un confrère est passé : son loueur doit compléter ces cases.
-    const cache = !!c.confieA, vide = cache ? {} : null;
+    // Le loueur choisit si son client connaît le confrère. Sinon, ces cases restent à compléter.
+    const cache = !!c.confieA && !reglagesDe(db, c.prestataire).nomConfrere, vide = cache ? {} : null;
     return [c.ref, [['Date d’expédition', date(c.enleveLe), 1], ...dechet(c.constate ?? c.dechet), ['Quantité (t)', tonnes(c.net), 1], bordereau, ...qui('Producteur', producteur(c)), ['Lieu de prise en charge', c.adresse, 1], ...transporteur(vide ?? depot(c)), ...qui('Destinataire', vide ?? arrivee(c)), ...(cache ? traite() : traitement(c)), ...PARTICULIERS]];
   });
   else if (choisi === 'transport') L = [
     ...commandes('coalesce(c.confieA, c.prestataire)=?', 'enleveLe').map(c => [c.ref, [['Date d’enlèvement', date(c.enleveLe), 1], ['Date de déchargement', date(c.peseLe), 1], ...dechet(c.constate ?? c.dechet), ['Quantité (t)', tonnes(c.net), 1], bordereau, ['Immatriculation', plaqueDe(c) ?? '', 1], ...qui('Producteur', vuProducteur(c)), ['Communes d’origine (codes INSEE)', ''], ...qui('Remis par', vuProducteur(c)), ['Lieu de prise en charge', c.adresse, 1], ...qui('Destinataire', arrivee(c)), ...PARTICULIERS], c.enleveLe]),
     ...sorties().filter(s => s.camion).map(s => [s.ticket || 'Sortie ' + s.id, [['Date d’enlèvement', date(s.le), 1], ['Date de déchargement', date(s.le), 1], ...dechet(s.dechet), ['Quantité (t)', tonnes(s.kg), 1], bordereau, ['Immatriculation', s.plaque ?? '', 1], ['Producteur', 'Plusieurs producteurs', 1], ['SIRET (producteur)', ''], ['Adresse (producteur)', ''], plusieurs[1], ...qui('Remis par', loueur(org)), ['Lieu de prise en charge', loueur(org).adresse ?? '', 1], ...qui('Destinataire', versDe(s)), ...PARTICULIERS], s.le]),
   ].sort((a, b) => a[2] - b[2]);
-  else if (choisi === 'entrants') L = commandes("c.exutoire IS NULL AND c.statut='terminee' AND coalesce(c.confieA, c.prestataire)=?", 'peseLe').map(c => [c.ref, [['Date de réception', date(c.peseLe), 1], ...dechet(c.constate), ['Quantité (t)', tonnes(c.net), 1], bordereau, ...qui('Producteur', vuProducteur(c)), ...qui('Expéditeur', vuProducteur(c)), ['Lieu de prise en charge', c.adresse, 1], ...transporteur(loueur(org)), ['Code de traitement', loueur(org).traitement ?? '', 1], ...PARTICULIERS]]);
+  else if (choisi === 'entrants') L = [...commandes("c.exutoire IS NULL AND c.statut='terminee' AND coalesce(c.confieA, c.prestataire)=?", 'peseLe').map(c => [c.ref, [['Date de réception', date(c.peseLe), 1], ...dechet(c.constate), ['Quantité (t)', tonnes(c.net), 1], bordereau, ...qui('Producteur', vuProducteur(c)), ...qui('Expéditeur', vuProducteur(c)), ['Lieu de prise en charge', c.adresse, 1], ...transporteur(loueur(org)), ['Code de traitement', loueur(org).traitement ?? '', 1], ...PARTICULIERS], c.peseLe]),
+    ...achats().map(l => ['Achat ' + l.id.slice(0, 8), [['Date de réception', date(l.concluLe), 1], ...dechet(l.dechet), ['Quantité (t)', tonnes(l.kgReel), 1], bordereau, ['Producteur', 'Plusieurs producteurs', 1], ['SIRET (producteur)', ''], ['Adresse (producteur)', ''], ...qui('Expéditeur', loueur(vendeur(l))), ['Lieu de prise en charge', l.sens === 'offre' ? l.ville : loueur(vendeur(l)).adresse ?? '', 1], ...transporteur({}), ['Code de traitement', loueur(org).traitement ?? '', 1], ...PARTICULIERS], l.concluLe]),
+  ].sort((a, b) => a[2] - b[2]);
   else L = sorties().map(s => [s.ticket || 'Sortie ' + s.id, [['Date d’expédition', date(s.le), 1], ...dechet(s.dechet), ['Quantité (t)', tonnes(s.kg), 1], bordereau, ['Adresse du dépôt', loueur(org).adresse ?? '', 1], ...plusieurs, ...transporteur(s.camion ? loueur(org) : {}), ...qui('Destinataire', versDe(s)), ...traite(s.traitement, s.traitementFinal), ...PARTICULIERS]]);
   return {
     types, type: choisi, periode, colonnes: ['Bon', ...(L[0]?.[1] ?? []).map(x => x[0]), 'À compléter'],

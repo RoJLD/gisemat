@@ -1,7 +1,7 @@
 import { droitsDe } from './droits.js';
 import { COMMANDE, vueDe, executant } from './visible.js';
 import { distance, lieu, norme } from './lieux.js';
-import { montre } from './etat.js';
+import { montre, confrere } from './etat.js';
 import { Refus } from './refus.js';
 import { SIGNATURES } from './signatures.js';
 import { voitClients } from './clients.js';
@@ -37,7 +37,7 @@ function montree(db, u, d, c, t) {
   const { client, ...o } = montre(c, v, details, recue ? { ...d, prix: 0 } : d, t);
   if (v.suivi && !recue && acces(u, d).clients) o.nomClient = db.un('SELECT nom FROM clients WHERE id=?', c.client).nom;
   if (recue) o.recue = db.un('SELECT nom FROM organisations WHERE id=?', c.prestataire).nom;
-  if (u.role === 'chantier') o.nomLoueur = db.un('SELECT nom FROM organisations WHERE id=?', c.prestataire).nom;
+  if (u.role === 'chantier') Object.assign(o, { nomLoueur: db.un('SELECT nom FROM organisations WHERE id=?', c.prestataire).nom }, confrere(db, c));
   if (c.closLe && c.closLe < m.archivesAvant(t)) o.archive = true;
   return o;
 }

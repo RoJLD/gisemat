@@ -58,12 +58,21 @@ test('chacun ne lit que son registre', async () => {
   await k.patron.agit('reglerRegistre', { recepisse: 'R-2' }); assert.match(A.db.un("SELECT detail FROM journal WHERE quoi='Registre des déchets réglé' ORDER BY id DESC").detail, /R-2, avant R-1/);
 });
 
-test('le confrère ne lit pas le nom du client, et le client ne lit pas celui du confrère', async () => {
+test('le confrère ne lit pas le nom du client, et le client lit celui du confrère si son loueur le veut', async () => {
   const k = await monte(), confrere = await A.entreprise('Confrère'); await confrere.agit('ajouterBennes', { num: 'C-1', vol: 8, nb: 1 }); await confrere.agit('reglerRegistre', { raison: 'CONFRERE TEST' });
   await confrere.agit('relierConfrere', { code: (await k.patron.agit('codeConfrere', {})).codeLoueur });
   await k.siege.agit('commander', demande()); const { id } = (await k.patron.etat()).commandes[0];
   A.db.fait("UPDATE commandes SET confieA=(SELECT id FROM organisations WHERE nom='Confrère'), statut='enlevee', enleveLe=? WHERE id=?", Date.now(), id);
   const R = await lit(confrere, 'transport'); assert.equal(R.lignes.length, 1); assert.ok(!JSON.stringify(R).includes('BTP')); assert.ok(R.lignes[0].manque.includes('Producteur'));
-  const C = await lit(k.siege, 'sortants'); assert.ok(!JSON.stringify(C).includes('CONFRERE')); assert.ok(C.lignes[0].manque.includes('Transporteur'));
+  assert.equal(objets(await lit(k.siege, 'sortants'))[0].Transporteur, 'CONFRERE TEST');
+  await k.patron.agit('regler', { nomConfrere: 0 }); const C = await lit(k.siege, 'sortants'); assert.ok(!JSON.stringify(C).includes('CONFRERE')); assert.ok(C.lignes[0].manque.includes('Transporteur'));
   assert.equal((await lit(k.patron, 'transport')).lignes.length, 0);
+});
+
+test('la matière achetée entre au registre, sauf si ce n’est plus un déchet', async () => {
+  const k = await monte(), vendeur = await A.entreprise('Vendeur'); await vendeur.agit('reglerRegistre', { raison: 'VENDEUR TEST' });
+  const org = async v => A.db.un('SELECT organisation, id FROM utilisateurs WHERE id=?', (await v.etat()).moi.id), v = await org(vendeur), a = await org(k.patron);
+  for (const [id, regime] of [['lot-un', 'dechet'], ['lot-deux', 'produit']]) A.db.ajoute('lots', { id, organisation: v.organisation, auteur: v.id, sens: 'offre', objet: 'matiere', dechet: 'metaux', kg: 900, regime, ville: '69200 Vénissieux', note: '', tel: '', prix: 10, portee: 'tous', statut: 'conclu', preneur: a.organisation, preneurPar: a.id, concluLe: Date.now(), kgReel: 850, cree: Date.now() });
+  const E = objets(await lit(k.patron, 'entrants')); assert.deepEqual(E.map(l => [l.Bon, l['Expéditeur'], l['Quantité (t)'], l['Code déchet']]), [['Achat lot-un', 'VENDEUR TEST', '0,850', '17 04 07']]);
+  assert.ok(E[0].manque.includes('Transporteur')); assert.equal((await lit(vendeur, 'entrants')).lignes.length, 0);
 });

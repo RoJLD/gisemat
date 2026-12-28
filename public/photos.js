@@ -15,6 +15,11 @@ async function reduit(fichier) {
   t.width = Math.round(i.width * k); t.height = Math.round(i.height * k); t.getContext('2d').drawImage(i, 0, 0, t.width, t.height); i.close();
   return new Promise((ok, non) => t.toBlob(b => (b ? ok(b) : non(new Error())), 'image/jpeg', 0.75));
 }
+/** La photo d'une annonce part tout de suite : elle se dépose au bureau, avec du réseau. */
+export async function envoieLot(id, fichier) {
+  let image; try { image = await reduit(fichier); } catch { throw new Error('Cette image ne s’ouvre pas. Choisis-en une autre.'); }
+  await envoieFichier('/api/photo-lot?' + new URLSearchParams({ id }), image);
+}
 export async function garde(utilisateur, commande, moment, fichier) {
   let image; try { image = await reduit(fichier); } catch { throw new Error('Cette image ne s’ouvre pas. Reprends la photo.'); }
   try { await fais('readwrite', s => s.put({ id: crypto.randomUUID(), utilisateur, commande, moment, le: Date.now(), image })); } catch { throw new Error('Plus de place sur ce téléphone pour garder la photo.'); }

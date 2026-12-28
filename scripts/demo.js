@@ -88,6 +88,8 @@ const roule = () => {
   const i = Math.floor(pas / PAS) % tour.length, [a, b] = [tour[i], tour[(i + 1) % tour.length]], f = (pas++ % PAS) / PAS;
   conduit('simule', 1, Date.now()); fais(gens.simule, 'demarrerSuivi', {}); positions.camion(gens.simule, { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, precision: 12 });
 };
+// Le bureau a donné l'échange de demain à Dominique. Les autres arrêts restent à répartir.
+fais(patron, 'attribuer', { ids: [c], chauffeur: gens.chauffeur.id });
 roule(); setInterval(roule, 6000).unref();
 
 // Le même chantier travaille avec un deuxième loueur, et une recyclerie a son propre compte.
@@ -109,7 +111,7 @@ fais(patron2, 'relierClient', { code: codeLoueur });
 fais(parMail('siege@demo.test'), 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(Date.now())[1], creneau: 0, prio: false });
 // Les deux loueurs sont confrères : le deuxième cherche quelqu'un pour une commande.
 fais(patron2, 'relierConfrere', { code: fais(patron, 'codeConfrere', {}).codeLoueur });
-fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240 });
+fais(patron2, 'confier', { id: db.un('SELECT id FROM commandes WHERE prestataire=?', patron2.organisation).id, zone: '13001 Marseille', prix: 240, tonnes: 2, prixSup: 120 });
 // Un autre client attend l'appel de la plateforme.
 const { lien: lienSiege2 } = fais(patron, 'inviter', { nom: 'Morgan, siège', email: 'siege2@demo.test', profils: ['siege'], client: fais(patron, 'ajouterClient', { nom: 'Maçonnerie Modèle (fictif)' }).id });
 await comptes.utiliseLien({ jeton: lienSiege2.split('/').at(-1), mdp: MDP }, 'demo');
@@ -157,8 +159,22 @@ fais(patron, 'noterFacturation', { raison: 'Bennes du Rhône (fictif)', siren: '
 for (const [t, prix] of [[Date.parse(mois + '-01T10:00:00Z') - 6 * J, 260], [Date.now() - 4 * J, 310]]) {
   const alix = parMail('siege@demo.test');
   const { ref } = fais(alix, 'commander', { loueur: patron2.organisation, dechet: 'bois', vol: 8, adresse: '20 avenue Fictive, 13001 Marseille', contactNom: 'Alix', contactTel: '', sol: 'prive', jour: joursReservables(t)[1], creneau: 1, prio: false }, t), { id } = db.un('SELECT id FROM commandes WHERE ref=?', ref);
-  fais(patron2, 'confier', { id, zone: '13001 Marseille', prix }, t); fais(patron, 'prendre', { id: db.un("SELECT id FROM besoins WHERE commande=? AND statut='ouvert'", id).id }, t);
+  fais(patron2, 'confier', { id, zone: '13001 Marseille', prix, tonnes: 2, prixSup: 120 }, t); fais(patron, 'prendre', { id: db.un("SELECT id FROM besoins WHERE commande=? AND statut='ouvert'", id).id }, t);
   pose(id, 'B-104', t + J); fais(alix, 'demanderEnlevement', { id, jour: joursReservables(t + J)[1], creneau: 1 }, t + J);
   fais(gens.chauffeur, 'enlever', { id, num: 'B-104' }, t + 2 * J); fais(gens.bascule, 'peserPlein', { id, kg: 13900 }, t + 2 * J); fais(gens.bascule, 'peserVide', { id, kg: 11200, constate: 'bois', bonEtat: true }, t + 2 * J);
 }
+
+// La place de marché, avec des lots inventés. Fermée par défaut : la plateforme l'ouvre.
+const recyclerie = parMail('recyclerie@demo.test');
+fais(plateforme, 'ouvrirMarche', { ouvert: true });
+const lot = (u, o) => fais(u, 'publierLot', { sens: 'offre', objet: 'matiere', regime: 'dechet', portee: 'tous', tel: '04 00 00 00 10', note: '', ...o }).id;
+lot(recyclerie, { dechet: 'metaux', kg: 6000, ville: '69800 Saint-Priest', prix: 1500, note: 'Profilés et tôles, triés, en vrac.' });
+lot(recyclerie, { dechet: 'platre', kg: 9000, ville: '69800 Saint-Priest', prix: -450, regime: 'inconnu', note: 'Plaques propres, sans isolant.' });
+lot(recyclerie, { sens: 'recherche', dechet: 'bois', kg: 10000, ville: '69800 Saint-Priest', prix: 200, note: 'Bois non traité seulement.' });
+lot(patron2, { objet: 'benne', vol: 8, nombre: 2, etat: 'use', annee: 2016, ville: '13001 Marseille', prix: 1800, note: 'Portes battantes, peinture à refaire.' });
+lot(patron2, { objet: 'camion', systeme: 'bras', etat: 'bon', annee: 2017, km: 380000, ville: '13001 Marseille', prix: 42000, note: 'Contrôle technique à jour, visite sur rendez-vous.' });
+lot(patron2, { sens: 'recherche', objet: 'benne', vol: 15, nombre: 3, ville: '13001 Marseille', prix: 6000 });
+const reserve = lot(patron, { dechet: 'gravats', kg: 20000, ville: '69200 Vénissieux', prix: 120 });
+lot(patron, { dechet: 'bois', kg: 4000, ville: '69200 Vénissieux', prix: 0 });
+fais(recyclerie, 'reserverLot', { id: reserve, tel: '04 00 00 00 11' });
 serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens), 'siege2', 'patron2', 'recyclerie', 'plateforme'].map(k => k + '@demo.test').join(', ')}`));
