@@ -11,7 +11,7 @@ export const PROBLEMES = ['Accès impossible', 'Personne sur place', 'Benne surc
 export const REGLAGES = {
   v8: 290, v10: 330, v15: 390, v20: 450, v30: 560,
   gravats: 0, melange: 110, bois: 20, metaux: -120, platre: 90, cartons: -60,
-  prio: 60, jours: 10, rappel: 3, location: 8,
+  prio: 60, passage: 90, jours: 10, rappel: 3, location: 8,
   incGravats: 10, incAutres: 2, supGravats: 40, supAutres: 160,
   camions: 1, arretsJour: 9, prioMax: 3, auto: 1, sms: 1, suivi: 0, nomConfrere: 1,
 };
@@ -20,8 +20,10 @@ export const REGLAGES = {
 export const reglageValide = (k, v) => typeof v === 'number' && Number.isFinite(v) && v >= (Object.hasOwn(DECHETS, k) ? -5000 : 0) && v <= 5000 && (k.startsWith('inc') || Number.isInteger(v));
 
 const FUSEAU = 'Europe/Paris';
-export const jourDe = t => new Intl.DateTimeFormat('sv-SE', { timeZone: FUSEAU }).format(t);
-export const heureDe = t => Number(new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, hour: '2-digit', hourCycle: 'h23' }).format(t));
+// Préparer un format coûte bien plus que s'en servir : un seul de chaque.
+const JOUR = new Intl.DateTimeFormat('sv-SE', { timeZone: FUSEAU }), HEURE = new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, hour: '2-digit', hourCycle: 'h23' });
+export const jourDe = t => JOUR.format(t);
+export const heureDe = t => Number(HEURE.format(t));
 const enDate = j => new Date(j + 'T00:00:00Z');
 export const plus = (j, n) => { const d = enDate(j); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /**
@@ -78,6 +80,8 @@ export function disponibles({ bennes, commandes }, vol, jour, t, { sauf, ferme =
 /** Le client attend la première benne libre, jusqu'à fileMax. Passé ce jour, la commande redevient une demande à traiter. */
 export const enFile = (c, jour) => c.statut === 'attente' && !!c.fileMax && c.fileMax >= jour;
 export const FILE_MAX = 60;
+/** Commandes qu'un même client peut avoir en file chez un loueur. Chacune est relue à chaque changement du planning. */
+export const FILE_CLIENT = 20;
 /**
  * Premier passage possible pour une commande en file, ou null. Jamais le jour même : le client doit être prévenu avant.
  * Les demandes arrivées avant elle gardent leur benne, celles arrivées après ne comptent pas.
@@ -86,8 +90,10 @@ export function placeEnFile({ bennes, commandes, reglages }, c, t) {
   const devant = commandes.filter(x => x.statut !== 'attente' || x.cree < c.cree || (x.cree === c.cree && x.id < c.id)), p = { bennes, commandes, reglages };
   for (const jour of joursReservables(t)) {
     if (jour === jourDe(t) || jour < c.jour || jour > c.fileMax) continue;
+    // La benne d'abord : sans elle, inutile de chercher un créneau.
+    if (disponibles({ bennes, commandes: devant }, c.vol, jour, t, { sauf: c.id }) < 1) continue;
     const creneau = CRENEAUX.findIndex((_, i) => !empechement(p, { jour, creneau: i, prio: false, sol: c.sol, sauf: c.id }, t));
-    if (creneau >= 0 && disponibles({ bennes, commandes: devant }, c.vol, jour, t, { sauf: c.id }) > 0) return { jour, creneau };
+    if (creneau >= 0) return { jour, creneau };
   }
   return null;
 }
@@ -126,7 +132,8 @@ export function pesee(c, reglages, plein, vide, constate) {
 }
 /** Ce que le poids ajoute au prix du confrère, d'après ce qu'il a accepté. */
 export const surpoidsConfrere = (b, net) => (b.tonnes === null ? 0 : Math.round(Math.max(0, net / 1000 - b.tonnes) * b.prixSup));
-export const total = c => c.prix + c.location + c.surpoids + c.tri + c.prixPrioEnl;
+/** Une commande annulée ne coûte que les passages à vide déjà facturés. */
+export const total = c => (c.statut === 'annulee' ? 0 : c.prix + c.location + c.surpoids + c.tri + c.prixPrioEnl) + (c.prixVide ?? 0);
 /** Commission sur une affaire apportée, en euros, au centime près. null tant que le taux n'est pas fixé. */
 export const commission = (prix, taux) => (taux === null ? null : Math.round(prix * taux) / 100);
 export const cleBenne = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');

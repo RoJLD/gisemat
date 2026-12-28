@@ -7,12 +7,13 @@ import { scanne } from './scan.js';
 import { resultatAchat, champsAchat } from './achat.js';
 import { resultatRachat, champsRachat, hypotheses, voitRachat, litMois } from './rachat.js';
 import { MODELE } from './importe.js';
+import { demandeBilan, tableBilan } from './bilan.js';
 import { demande, table, csv } from './registre.js';
 import { changements, cleChamp } from './clients.js';
 import { peutCorriger, prixCorrige } from './corrections.js';
 import { deplace } from './repartir.js';
 import { lisFec, decode, nomFec } from './fec.js';
-import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, choisi, cleK, lignesReleve, arretEnCours, arretsAFaire } from './vues.js';
+import { VUES, jourPlus, aTracer, onglets, connexion, esc, dateLongue, dialogues, estOuvert, choisi, cleK, lignesReleve, dateReleve, arretEnCours, arretsAFaire } from './vues.js';
 // Après vues.js, dont ce module dépend
 import * as Signature from './signature.js';
 
@@ -20,7 +21,7 @@ const $ = id => document.getElementById(id), app = $('appli'), dlg = $('dlg');
 /** E : état reçu du serveur. V : textes saisis. F : choix faits. K : planning par taille et emplacement. */
 const S = { E: null, V: {}, F: { dechet: 'gravats', vol: 8, sol: 'prive', jour: '', creneau: -1, prio: false, source: 'Téléphone', profils: [], qui: 'interne', filtre: '', pistes: 'contacter', pistesN: 30, prospects: 'contacter', prospectsN: 30, region: 'ara', histo: '', histoN: 30, pile: [] }, K: {}, P: null, A: null, X: null, W: null, R: null, Q: null, vue: '', file: null, attente: [], horsLigne: false, entree: 'connexion', lien: null, commandes: [], photos: [] };
 // Le numéro change quand la forme de l'état change : un ancien état gardé sur le téléphone n'est pas relu.
-const CLE_ETAT = 'uw-etat-6';
+const CLE_ETAT = 'uw-etat-7';
 let minuteur, eteint = null, attend = false;
 
 const dit = t => { const m = dlg.open && dlg.querySelector('#avis') || $('message'); m.textContent = t; clearTimeout(minuteur); minuteur = setTimeout(() => { m.textContent = ''; }, 5000); };
@@ -87,6 +88,10 @@ async function chargeHisto() {
   if (p?.trajet) return;
   try { const r = await appel('GET', `/api/${p ? 'fiche' : 'historique'}?${q}`); if (S.F.pile.at(-1) === p) { if (p) S.fiche = r; else S.H = r; } } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else { dit(e.message); if (p) S.F.pile.pop(); } }
 }
+async function chargeBilan() {
+  const lit = () => new URLSearchParams(demandeBilan(S)).toString(), q = lit();
+  try { const B = await appel('GET', '/api/bilan?' + q); if (q === lit()) S.B = B; } catch (e) { if (e instanceof SansReseau) S.horsLigne = true; else dit(e.message); }
+}
 /** Le registre se lit avec du réseau : il n'est jamais gardé sur le téléphone. */
 async function chargeRegistre() {
   const lit = () => new URLSearchParams(demande(S)).toString(), q = lit();
@@ -106,6 +111,7 @@ async function recharge(discret) {
     if (S.vue === 'pistes') await chargePistes();
     if (S.vue === 'achat') await chargeAchat();
     if (S.vue === 'registre') await chargeRegistre();
+    if (S.vue === 'bilan') await chargeBilan();
     if (S.vue === 'facturation') await chargeFacturation();
     if (S.vue === 'prospects') await chargeProspects();
     if (['marche', 'annonces'].includes(S.vue)) await chargeMarche();
@@ -143,7 +149,7 @@ dlg.addEventListener('close', () => { eteint?.(); eteint = null; if (attend) des
 
 const val = id => ($(id)?.value ?? S.V[id] ?? '').trim(), poids = id => Number(val(id).replace(/kg/i, '').replace(/\s/g, '')), par = id => S.commandes.find(c => c.id === id), chantier = ref => S.P.pistes.find(c => c.ref === ref), loueur = siren => S.R.prospects.find(c => c.siren === siren);
 const vide = (...ids) => { for (const id of ids) delete S.V[id]; };
-const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, marche: chargeMarche, annonces: chargeMarche, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation, registre: chargeRegistre }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
+const va = v => { S.vue = v; S.menu = false; S.F.client = ''; S.F.pile = []; S.trajet = S.fiche = null; const charge = { commander: planning, pistes: chargePistes, prospects: chargeProspects, marche: chargeMarche, annonces: chargeMarche, historique: chargeHisto, trajets: chargeTrajets, achat: chargeAchat, facturation: chargeFacturation, registre: chargeRegistre, bilan: chargeBilan }[v]; if (charge) charge().then(() => S.vue === v && dessine()); dessine(); scrollTo(0, 0); };
 const verifieBenne = (num, vol) => {
   const b = S.E.bennes?.find(b => cle(b.num) === cle(num));
   if (!cle(num)) return 'Scanne ou tape le numéro de la benne.';
@@ -235,8 +241,9 @@ const A = {
   reprendre: () => ouvre(dialogues.reprendre(S)),
   async demanderVerification() { if (await agit('demanderVerification', { siren: val('id-siren') }, 'Vérification', 'Demande envoyée.')) { vide('id-siren'); dessine(); } },
   async prouverIdentite() { if (await agit('prouverIdentite', { code: val('id-code') }, 'Identité', 'Identité vérifiée.')) { vide('id-code'); dessine(); } },
-  identite: v => ouvre(dialogues.identite(S.E.identites.find(x => x.utilisateur === v))),
-  async codeIdentite(v) { const r = await agit('codeIdentite', { id: v, contact: val('id-contact') }, 'Identité'); if (r) ouvre(dialogues.code(r.codeIdentite, 'Code à dicter à l’entreprise')); },
+  // La demande telle qu'elle est affichée : si elle change pendant l'appel, le serveur refuse le code.
+  identite: v => { S.appel = S.E.identites.find(x => x.utilisateur === v); ouvre(dialogues.identite(S.appel)); },
+  async codeIdentite(v) { const r = await agit('codeIdentite', { id: v, siren: S.appel.siren, contact: val('id-contact') }, 'Identité'); if (r) ouvre(dialogues.code(r.codeIdentite, 'Code à dicter à l’entreprise')); },
   refuserIdentite: v => agit('refuserIdentite', { id: v, motif: val('id-motif') }, 'Identité', 'Demande refusée.'),
   finirLien: v => ouvre(dialogues.finirLien(S, v)),
   async finirLienOui(v) {
@@ -280,6 +287,10 @@ const A = {
     if (k === 'decaler') return agit('decaler', { id: c.id, ...p }, 'Changer la date', 'Date changée.');
     return agit('demanderEnlevement', { id: c.id, ...p, prio: S.F.prioEnl, remplacer: S.F.mode === 'remplacer' }, 'Enlèvement', r => (r.ref ? `Échange demandé. Nouvelle commande ${r.ref}.` : 'Enlèvement demandé.'));
   },
+  ecarterSignalement: v => agit('ecarterSignalement', { id: v }, 'Signalement écarté', 'Signalement écarté.'),
+  ecarterBenne: v => agit('ecarterSignalement', { signalement: Number(v) }, 'Signalement réglé', 'Signalement réglé.'),
+  facturerPassage: v => { const [id, passage] = v.split('|'); return agit('deciderPassage', { id, passage: Number(passage), facture: true }, 'Passage à vide', 'Passage à vide facturé.'); },
+  offrirPassage: v => { const [id, passage] = v.split('|'); return agit('deciderPassage', { id, passage: Number(passage), facture: false }, 'Passage à vide', 'Passage à vide non facturé.'); },
   regler_pb: v => agit('reglerProblemes', { id: v }, 'Problème réglé', 'Problème réglé.'),
 
   commande: v => ouvre(dialogues.commande(S, par(v))),
@@ -315,9 +326,10 @@ const A = {
   async cleTraceurs() { const r = await agit('cleTraceurs', {}, 'Traceurs'); if (r) ouvre(dialogues.cle(r.secret, 'Clé des traceurs', 'au fabricant des traceurs')); },
   signaler: v => ouvre(dialogues.probleme(S, par(v))),
   async signalerOk(v) {
-    const f = $('p-photo').files[0], adresse = par(v).adresse, d = { id: v, type: val('p-type'), note: val('p-note') };
-    if (f) try { await Photos.garde(S.E.moi.id, v, 'Problème', f); } catch (e) { dit(e.message); return; }
-    await agit('signaler', d, 'Problème à ' + adresse, 'Problème signalé.');
+    const f = $('p-photo').files[0], adresse = par(v).adresse, d = { id: v, type: val('p-type'), note: val('p-note') }, aVide = val('p-vide') === 'oui';
+    if (aVide && !f) { dit('Prends une photo : elle sert de preuve au passage à vide.'); return; }
+    if (f) try { const photo = await Photos.garde(S.E.moi.id, v, 'Problème', f); if (aVide) d.passage = { photo }; } catch (e) { dit(e.message); return; }
+    await agit('signaler', d, 'Problème à ' + adresse, aVide ? 'Passage à vide noté.' : 'Problème signalé.');
     if (f) S.photos = await Photos.enAttente(S.E.moi.id);
   },
   point: v => { S.F.point = v; dessine(); },
@@ -409,13 +421,14 @@ const A = {
     vide('do-d-' + v); await recharge(); dit('Document déposé. Il sera contrôlé par la plateforme.');
   },
   async sortirMatiere() { const n = poids('so-kg'); if (!Number.isInteger(n) || n < 1) { dit('Tape la quantité en kg.'); return; } if (await agit('sortirMatiere', { dechet: val('so-d'), kg: n, camion: val('so-c') || null, ...(val('so-x') ? { exutoire: val('so-x'), ticket: val('so-t') } : { vers: val('so-v') }) }, 'Sortie', 'Sortie enregistrée.')) { vide('so-kg', 'so-v', 'so-t'); dessine(); } },
+  bilanCopier: () => copieTable(tableBilan(S, S.B)),
   registreCopier: () => copieTable(table(S.G)),
   registreFichier() {
     const a = document.createElement('a'), url = URL.createObjectURL(new Blob([csv(table(S.G))], { type: 'text/csv;charset=utf-8' }));
     a.href = url; a.download = `registre-${S.G.type}-${S.G.periode}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
   async registreIdentite() { const K = ['raison', 'siret', 'adresse', 'recepisse', 'traitement']; if (await agit('reglerRegistre', Object.fromEntries(K.map(k => [k, val('rg-' + k)])), 'Registre', 'Enregistré.')) vide(...K.map(k => 'rg-' + k)); },
-  copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), S.E.dechets[c.constate], c.net, ...(prix ? [c.total] : [])])]); },
+  copierReleve() { const { L } = lignesReleve(S), prix = L[0] && 'total' in L[0]; return copieTable([['Chantier', 'Client', 'Bon', 'Date', 'Déchet', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.adresse, S.E.clients?.find(x => x.id === c.client)?.nom ?? S.E.moi.entreprise, c.ref, new Date(dateReleve(c)).toLocaleDateString('fr-FR'), c.net ? S.E.dechets[c.constate] : 'Annulée, passage à vide', c.net ?? 0, ...(prix ? [c.total] : [])])]); },
   copier() {
     const L = S.commandes.filter(c => c.net), d = S.E.dechets, prix = L.some(c => 'total' in c);
     return copieTable([['Bon', 'Date', 'Adresse', 'Benne', 'Déchet', 'Plein kg', 'Vide kg', 'Net kg', ...(prix ? ['Total HT'] : [])], ...L.map(c => [c.ref, new Date(c.peseLe).toLocaleDateString('fr-FR'), c.adresse, c.num, d[c.constate], c.plein, c.vide, c.net, ...(prix ? [c.total ?? ''] : [])])]);
@@ -547,6 +560,8 @@ const A = {
   filtre: v => { S.F.filtre = S.F.filtre === v ? '' : v; dessine(); },
   async ajouterBennes() { const n = val('b-num'), nb = Number(val('b-nb') || 1); if (await agit('ajouterBennes', { num: n, vol: Number(val('b-vol') || 8), nb }, 'Bennes', nb > 1 ? nb + ' bennes ajoutées.' : 'Benne ajoutée.')) { vide('b-num', 'b-nb'); dessine(); } },
   benne: v => ouvre(dialogues.benne(S, v)),
+  etiquetteNeuve: v => ouvre(dialogues.etiquetteNeuve(S, v)),
+  renouvelerEtiquette: v => agit('renouvelerEtiquette', { num: v }, 'Étiquette', 'Nouvelle étiquette prête à imprimer.'),
   retirerBenne: v => agit('retirerBenne', { num: v }, 'Retirer', 'Benne retirée du parc.'),
   remettreBenne: v => agit('remettreBenne', { num: v }, 'Contrôle', 'Benne remise au parc.'),
   imprimer: () => print(),
@@ -630,6 +645,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'fa-mois') { S.V[t.id] = t.value; t.blur(); await chargeFacturation(); dessine(); return; }
   if (t.dataset.attribue) { t.blur(); await agit('attribuer', { ids: t.dataset.attribue.split(','), chauffeur: t.value || null }, 'Attribuer un arrêt', t.value ? 'Arrêt attribué.' : 'L’arrêt est de nouveau à attribuer.'); dessine(); return; }
   if (['re-mois', 're-client', 'client', 'rp-jour', 'so-x'].includes(t.id)) { S.V[t.id] = t.value; dessine(); }
+  if (['bi-periode', 'bi-chantier', 'bi-client'].includes(t.id)) { S.V[t.id] = t.value; if (t.id === 'bi-client') vide('bi-chantier'); chargeBilan().then(() => S.vue === 'bilan' && dessine()); }
   if (['rg-type', 'rg-periode'].includes(t.id)) { S.V[t.id] = t.value; chargeRegistre().then(() => S.vue === 'registre' && dessine()); dessine(); }
 });
 document.addEventListener('submit', async e => {
@@ -641,6 +657,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'f-connexion') await appel('POST', '/api/connexion', d);
     if (f.id === 'f-inscription') await appel('POST', '/api/inscription', d);
     if (f.id === 'f-lien') { await appel('POST', '/api/lien/utiliser', { jeton: S.lien.jeton, mdp: d.mdp }); history.replaceState(null, '', '/'); S.lien = null; }
+    if (f.id === 'f-mdp') { await appel('POST', '/api/mot-de-passe', d); f.reset(); b.disabled = false; dit('Mot de passe changé. Tes autres appareils sont déconnectés.'); return; }
     if (f.id === 'f-reprise') { await appel('POST', '/api/reprise', d); dlg.close(); await recharge(); await A.creerCode(); return; }
     S.V = {}; S.P = null; S.R = S.Q = null; S.A = S.B = S.X = S.W = null; S.F.cible = S.F.brouillon = ''; S.vue = ''; await recharge();
   } catch (x) { b.disabled = false; dit(x.message); }
