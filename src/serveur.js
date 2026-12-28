@@ -9,6 +9,7 @@ import { actions } from './actions.js';
 import { etat, calendrier } from './etat.js';
 import { facteur } from './sms.js';
 import { Refus } from './refus.js';
+import { NOM } from './marque.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url)), M = join(RACINE, 'node_modules');
 const VENDEURS = {
@@ -27,7 +28,7 @@ const ENTETES = {
 /** Les fichiers sont chargés une fois : seules ces adresses existent. */
 function fichiers() {
   const F = new Map(), h = createHash('sha256');
-  const ajoute = (url, chemin) => { const corps = readFileSync(chemin); h.update(url).update(corps); F.set(url, { corps, type: TYPES[extname(chemin)] }); };
+  const ajoute = (url, chemin) => { const brut = readFileSync(chemin), corps = /\.(html|js|webmanifest)$/.test(url) && !url.startsWith('/vendor/') ? Buffer.from(String(brut).replaceAll('__NOM__', NOM)) : brut; h.update(url).update(corps); F.set(url, { corps, type: TYPES[extname(chemin)] }); };
   for (const f of readdirSync(join(RACINE, 'public')).sort()) ajoute('/' + f, join(RACINE, 'public', f));
   for (const [url, chemin] of Object.entries(VENDEURS)) ajoute(url, chemin);
   F.set('/', F.get('/index.html')); F.delete('/index.html');
@@ -95,11 +96,11 @@ export function creeServeur(config) {
 
 export const configEnv = (e = process.env) => ({
   base: e.BASE || join(RACINE, 'donnees/uberwaste.db'), production: e.PRODUCTION === '1', proxy: e.PROXY === '1', codeInscription: e.CODE_INSCRIPTION || '',
-  sms: { cle: e.BREVO_CLE || '', expediteur: e.SMS_EXPEDITEUR || 'UberWaste' },
+  sms: { cle: e.BREVO_CLE || '', expediteur: e.SMS_EXPEDITEUR || NOM },
 });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { serveur } = creeServeur(configEnv()), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
-  serveur.listen(port, hote, () => console.log(`UberWaste : http://${hote}:${port}`));
+  serveur.listen(port, hote, () => console.log(`${NOM} : http://${hote}:${port}`));
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { serveur.close(() => process.exit(0)); serveur.closeIdleConnections(); setTimeout(() => process.exit(0), 5000).unref(); });
 }

@@ -34,7 +34,7 @@ export function onglets(S) {
 }
 export const estOuvert = (S, v) => { const { client, droits: d } = S.E.moi; return v === 'commander' ? client || d.commandes >= 2 : v === 'etiquettes' ? d.parc >= 1 : false; };
 
-const marque = '<div class="logo"><img src="/logo-negatif.svg" alt="UberWaste"></div>';
+const marque = '<div class="logo"><img src="/logo-negatif.svg" alt="__NOM__"></div>';
 const mdpNeuf = '<label>Mot de passe, 10 caractères au moins<input name="mdp" type="password" autocomplete="new-password" minlength="10" required></label>';
 export function connexion(S) {
   if (S.entree === 'lien' && S.lien) return `<div class="entree">${marque}<h1>Bienvenue ${esc(S.lien.nom)}</h1><p>Choisis ton mot de passe pour rejoindre ${esc(S.lien.entreprise)}. Tu te connecteras avec ${esc(S.lien.email)}.</p><form id="f-lien"><input type="hidden" autocomplete="username" value="${esc(S.lien.email)}">${mdpNeuf}<button class="go" type="submit">Entrer dans l’appli</button></form></div>`;

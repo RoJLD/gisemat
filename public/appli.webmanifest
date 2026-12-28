@@ -1,5 +1,5 @@
 {
-  "name": "UberWaste", "short_name": "UberWaste", "lang": "fr", "start_url": "/", "display": "standalone",
+  "name": "__NOM__", "short_name": "__NOM__", "lang": "fr", "start_url": "/", "display": "standalone",
   "background_color": "#ffffff", "theme_color": "#16211F",
   "icons": [
     { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png" },

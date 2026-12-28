@@ -1,0 +1,23 @@
+# Démo gratuite, avec des données fictives remises à zéro à chaque réveil.
+# Pour de vrais clients : plan payant, disque, « npm start » et les variables de .env.example.
+services:
+  - type: web
+    name: uberwaste-demo
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run demo
+    healthCheckPath: /api/sante
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: HOST
+        value: 0.0.0.0
+      - key: PRODUCTION
+        value: "1"
+      - key: PROXY
+        value: "1"
+      - key: MDP_DEMO
+        sync: false

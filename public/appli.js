@@ -18,7 +18,7 @@ function dessine() {
   if (!L.some(o => o[0] === S.vue) && !(estOuvert(S, S.vue))) S.vue = L[0][0];
   const f = document.activeElement?.id, ouverts = [...document.querySelectorAll('details')].filter(d => d.open).map(d => d.id);
   const envoi = S.attente.filter(a => !a.erreur), echecs = S.attente.filter(a => a.erreur);
-  app.innerHTML = `<div class="cadre"><aside><img src="/logo-negatif.svg" alt="UberWaste"><nav aria-label="Principal">${L.map(([k, n, b]) => `<button id="nav-${k}" data-a="va" data-v="${k}" ${k === S.vue ? 'aria-current="page"' : ''}>${n}<span>${b || ''}</span></button>`).join('')}</nav>
+  app.innerHTML = `<div class="cadre"><aside><img src="/logo-negatif.svg" alt="__NOM__"><nav aria-label="Principal">${L.map(([k, n, b]) => `<button id="nav-${k}" data-a="va" data-v="${k}" ${k === S.vue ? 'aria-current="page"' : ''}>${n}<span>${b || ''}</span></button>`).join('')}</nav>
 <div id="qui"><span>${esc(S.E.moi.nom)}<br>${esc(S.E.moi.nomClient ?? S.E.moi.entreprise)}</span><button data-a="sortir">Quitter</button></div></aside><main>
 ${S.horsLigne ? `<p class="alerte ecran"><strong>Sans réseau.</strong> Tu vois les dernières données reçues${envoi.length ? `. ${envoi.length > 1 ? envoi.length + ' actions partiront' : 'Une action partira'} dès que tu captes` : ''}.</p>` : envoi.length ? `<p class="alerte ecran">${envoi.length > 1 ? envoi.length + ' actions en cours' : 'Une action en cours'} d’envoi.</p>` : ''}
 ${echecs.map(a => `<div class="alerte rang bords ecran"><span><strong>À revoir : ${esc(a.libelle)}</strong><br>${esc(a.erreur)}</span><button data-a="oublie" data-v="${a.op}">J’ai compris</button></div>`).join('')}

@@ -1,17 +1,23 @@
 // Remplit une base à part avec une entreprise fictive, puis lance l'appli. La base est recréée à chaque lancement.
 import { rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { creeServeur, configEnv } from '../src/serveur.js';
 import { joursReservables } from '../src/metier.js';
 
-const base = new URL('../donnees/demo.db', import.meta.url).pathname, MDP = 'demo-uberwaste', port = Number(process.env.PORT) || 3000;
+const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
+// Sur cet ordinateur, le mot de passe est connu de tous. En ligne, il faut en choisir un.
+const local = ['127.0.0.1', 'localhost'].includes(hote), MDP = process.env.MDP_DEMO || (local ? 'demo-uberwaste' : '');
+if (MDP.length < 10) { console.error('Choisis un mot de passe de démo d’au moins 10 caractères dans MDP_DEMO.'); process.exit(1); }
 for (const f of [base, base + '-wal', base + '-shm']) rmSync(f, { force: true });
-const { serveur, db, comptes, agit } = creeServeur({ ...configEnv({}), base });
+const CODE = local ? '' : randomUUID();
+const { serveur, db, comptes, agit } = creeServeur({ ...configEnv({ PRODUCTION: process.env.PRODUCTION, PROXY: process.env.PROXY }), base, codeInscription: CODE });
 
 const J = 864e5, t0 = Date.now() - 20 * J, compte = id => { const u = db.un('SELECT * FROM utilisateurs WHERE id=?', id); return { ...u, profils: JSON.parse(u.profils) }; };
 const parMail = email => compte(db.un('SELECT id FROM utilisateurs WHERE email=?', email).id);
 const fais = (u, type, donnees, t = Date.now()) => agit(u, { op: randomUUID(), type, donnees, faitLe: t }, t);
-await comptes.inscrit({ entreprise: 'Bennes du Rhône (fictif)', nom: 'Camille, patron', email: 'patron@demo.test', mdp: MDP }, 'demo');
+// En ligne, le code est inventé à chaque lancement : personne d'autre ne peut créer d'entreprise dans la démo.
+await comptes.inscrit({ code: CODE, entreprise: 'Bennes du Rhône (fictif)', nom: 'Camille, patron', email: 'patron@demo.test', mdp: MDP }, 'demo');
 const patron = parMail('patron@demo.test');
 fais(patron, 'regler', { camions: 2 }, t0);
 for (const [num, vol, nb] of [['B-101', 8, 4], ['B-201', 10, 3], ['B-301', 15, 3], ['B-401', 30, 2]]) fais(patron, 'ajouterBennes', { num, vol, nb }, t0);
@@ -31,4 +37,4 @@ const c = commande(Date.now() - 6 * J, { vol: 15 }); pose(c, 'B-301', Date.now()
 const d = commande(Date.now() - 6 * J, { dechet: 'cartons', vol: 30, adresse: '8 allée Modèle, 69100 Villeurbanne' }); pose(d, 'B-401', Date.now() - 5 * J); enl(d, Date.now() - 2 * J); fais(gens.chauffeur, 'enlever', { id: d, num: 'B-401' }, Date.now() - 36e5);
 commande(Date.now(), { prio: true }); commande(Date.now(), { dechet: 'platre', vol: 10, sol: 'rue', adresse: '4 quai du Test, 69007 Lyon' });
 
-serveur.listen(port, '127.0.0.1', () => console.log(`Démo : http://localhost:${port}\nMot de passe de tous les comptes : ${MDP}\nComptes : ${['patron', ...Object.keys(gens)].map(k => k + '@demo.test').join(', ')}`));
+serveur.listen(port, hote, () => console.log(`Démo : http://${local ? 'localhost' : hote}:${port}\n${local ? `Mot de passe de tous les comptes : ${MDP}\n` : ''}Comptes : ${['patron', ...Object.keys(gens)].map(k => k + '@demo.test').join(', ')}`));

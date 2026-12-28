@@ -13,7 +13,15 @@ npm run demo
 
 Ouvre l'adresse affichée. La démo utilise une entreprise fictive avec un compte par rôle, et repart de zéro à chaque lancement.
 
+## Essayer sur un téléphone
+
+[Lancer la démo sur Render](https://render.com/deploy?repo=https://github.com/RoJLD/uberwaste). C'est gratuit : `render.yaml` décrit le service, et Render demande un mot de passe pour les comptes de démo. La démo s'endort après 15 minutes sans visite, se réveille en une minute environ et repart alors de zéro. N'y mets aucune vraie donnée.
+
 Le scan demande `localhost` ou une adresse en `https` : sur un téléphone, il faut donc une version en ligne.
+
+## Changer le nom
+
+Le nom est dans `src/marque.js`, les logos et icônes dans `public/`.
 
 ## Ce que fait le MVP
 
