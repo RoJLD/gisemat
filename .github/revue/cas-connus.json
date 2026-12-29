@@ -1,0 +1,4 @@
+[
+  { "nom": "PR 30, photo réutilisée pour facturer deux passages", "base": "3fb431d75be7c422319cf8fa1093ee07a6e9bae1", "tete": "9e74fa4ef7cfc5279f9e475ac808088a4b0277ce", "fichiers": ["src/passages.js"] },
+  { "nom": "PR 38, accès des clients visibles depuis la recyclerie", "base": "b2a69105821cec8ab6c471b55b79a94782a9a1ac", "tete": "2006c566d39e0b7a0b1cad416274f9207974df1e", "fichiers": ["src/actions.js", "src/etat.js"] }
+]

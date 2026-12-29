@@ -119,6 +119,19 @@ curl -X POST https://adresse-de-l-appli/api/bascule \
 
 L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lecture de l'indicateur dépend de sa marque et reste à écrire avec le premier pilote.
 
+## Fusionner une PR
+
+Quand les tests d'une PR sont verts, Claude la relit : accès, argent, données, tests affaiblis. Il écrit son avis dans la PR. La règle est dans `.github/revue/regle.json` :
+
+- `fusion` : `a-blanc` dit seulement ce qui aurait été fusionné, `active` fusionne pour de bon.
+- `accord` : les sujets où Robin décide toujours, même si la revue ne trouve rien.
+- `zones` : les fichiers qui relèvent de chaque sujet. Claude peut en ajouter pour une PR, jamais en retirer.
+- `libres` : les fichiers du serveur sans risque particulier. Un fichier de `src/` qui n'est classé nulle part demande un accord.
+
+Une PR n'est jamais fusionnée seule si elle s'appuie sur une autre PR, si elle n'est pas à jour avec `main`, si elle vient d'une copie du dépôt ou si la revue est incomplète. Une PR ne peut pas changer sa propre revue : tout est lu dans `main`.
+
+**Mise en route :** crée l'environnement `revue` dans les réglages du dépôt, limité à la branche `main`, avec le secret `CLAUDE_CODE_OAUTH_TOKEN` donné par `claude setup-token`. Sans ce secret, rien ne se lance. Lance ensuite « Essai de la revue » dans l'onglet Actions : elle rejoue des défauts déjà corrigés (`.github/revue/cas-connus.json`) et dit si la revue les voit. Ajoutes-y chaque défaut qui passe entre les mailles. Pour tout arrêter, désactive « Revue » dans l'onglet Actions.
+
 ## Code
 
 | Fichier | Rôle |

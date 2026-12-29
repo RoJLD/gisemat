@@ -1,0 +1,99 @@
+# Relit chaque PR quand ses tests sont verts. Ce fichier est toujours pris dans main : une PR ne peut pas changer sa propre revue.
+name: Revue
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: revue-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}-${{ github.event.workflow_run.event }}
+  cancel-in-progress: true
+env:
+  SHA: ${{ github.event.workflow_run.head_sha }}
+  BRANCHE: ${{ github.event.workflow_run.head_branch }}
+jobs:
+  trier:
+    if: >-
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && startsWith(github.event.workflow_run.path, '.github/workflows/tests.yml')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      numero: ${{ steps.tri.outputs.numero }}
+      base: ${{ steps.tri.outputs.base }}
+      zones: ${{ steps.tri.outputs.zones }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tri
+        run: node .github/revue/revue.js trier
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # Seul ce travail reçoit l'accès à Claude, et il ne peut rien écrire sur GitHub.
+  relire:
+    needs: trier
+    if: needs.trier.outputs.numero != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: revue
+    permissions:
+      contents: read
+    outputs:
+      faite: ${{ steps.revue.outputs.faite }}
+      revue: ${{ steps.revue.outputs.revue }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Préparer la lecture
+        env:
+          BASE: ${{ needs.trier.outputs.base }}
+        run: |
+          git fetch -q origin "$SHA" "$BASE"
+          .github/revue/prepare.sh "$BASE" "$SHA" "$RUNNER_TEMP/lecture"
+          npm install --global @anthropic-ai/claude-code@2.1.358
+      - id: revue
+        name: Relire
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo "Pas encore de jeton Claude : pas de revue."; exit 0; fi
+          echo "faite=oui" >> "$GITHUB_OUTPUT"
+          .github/revue/relis.sh "$RUNNER_TEMP/lecture" "$RUNNER_TEMP/resultat.json" || echo "Claude n'a pas terminé."
+          jq '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' "$RUNNER_TEMP/resultat.json" || true
+          echo "revue=$(jq -c '.structured_output // empty' "$RUNNER_TEMP/resultat.json" || true)" >> "$GITHUB_OUTPUT"
+
+  # Aucune commande ni aucun texte de la PR n'est exécuté ici : seulement la règle, lue dans main.
+  verdict:
+    needs: [trier, relire]
+    if: ${{ !cancelled() && needs.trier.outputs.numero != '' && needs.relire.outputs.faite == 'oui' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node .github/revue/revue.js verdict
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NUMERO: ${{ needs.trier.outputs.numero }}
+          ZONES_VUES: ${{ needs.trier.outputs.zones }}
+          REVUE: ${{ needs.relire.outputs.revue }}

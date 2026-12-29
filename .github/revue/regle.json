@@ -1,0 +1,14 @@
+{
+  "fusion": "a-blanc",
+  "auteurs": ["RoJLD"],
+  "tests": ["tests (22)", "tests (24)"],
+  "accord": ["acces", "argent", "donnees", "ligne", "inconnu"],
+  "zones": {
+    "acces": { "nom": "accès et vie privée", "fichiers": ["src/actions.js", "src/comptes.js", "src/droits.js", "src/etat.js", "src/identite.js", "src/photos.js", "src/positions.js", "src/serveur.js", "src/signalements.js", "src/visible.js", "src/adresse.js", "src/historique.js", "src/documents.js", "src/signatures.js", "src/refus.js", "scripts/lien.js", "scripts/operateur.js", "test/cloisons.test.js"] },
+    "argent": { "nom": "argent", "fichiers": ["src/actions.js", "src/clients.js", "src/facturation.js", "src/marche.js", "src/metier.js", "src/passages.js", "public/facturation.js"] },
+    "donnees": { "nom": "données existantes", "fichiers": ["src/base.js", "src/corrections.js", "src/importe.js", "src/registre.js", "src/sauvegarde.js"] },
+    "ligne": { "nom": "mise en ligne", "fichiers": [".github/", ".dockerignore", ".env.example", "Dockerfile", "package.json", "package-lock.json", "render.yaml"] },
+    "inconnu": { "nom": "fichier du serveur pas encore classé", "fichiers": [] }
+  },
+  "libres": ["src/achat.js", "src/bascule.js", "src/bilan.js", "src/cibles.js", "src/depot.js", "src/exutoires.js", "src/lieux.js", "src/marque.js", "src/oppositions.js", "src/pistes.js", "src/prospects.js", "src/sms.js", "src/ventes.js"]
+}
