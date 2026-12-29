@@ -195,7 +195,7 @@ export function actions(db, comptes, bascule, positions, identite) {
   /** Une personne de mon organisation, dans l'activité où je suis, ou d'un client dont je gère les accès. */
   const personne = (x, id) => {
     const p = db.un(`SELECT u.*, o.gerant FROM ${MEMBRES} u JOIN organisations o ON o.id=u.organisation WHERE u.id=?1 AND u.actif=1 AND (u.organisation<>?2 OR u.role=?3)`, String(id), x.u.organisation, x.u.role);
-    if (!p || ![p.organisation, p.gerant].includes(x.u.organisation)) throw new Refus('Cette personne est introuvable.', 404);
+    if (!p || (p.organisation !== x.u.organisation && !(x.u.role === 'loueur' && p.gerant === x.u.organisation))) throw new Refus('Cette personne est introuvable.', 404);
     // Après la fin de la relation, les accès du client ne servent plus qu'à relire son historique : le loueur n'y touche plus.
     if (p.organisation !== x.u.organisation && db.un('SELECT finLe FROM clients WHERE prestataire=? AND organisation=?', x.u.organisation, p.organisation)?.finLe) throw new Refus('La relation avec ce client est terminée. Tu ne gères plus ses accès.', 403);
     return p;
@@ -258,7 +258,8 @@ export function actions(db, comptes, bascule, positions, identite) {
     if (!f) throw new Refus('Choisis le loueur.');
     return f;
   };
-  const gere = (x, organisation) => db.un('SELECT gerant FROM organisations WHERE id=?', organisation).gerant === x.u.organisation;
+  /** Seule l'activité de loueur gère les accès des clients. */
+  const gere = (x, organisation) => x.u.role === 'loueur' && db.un('SELECT gerant FROM organisations WHERE id=?', organisation).gerant === x.u.organisation;
   const fermeAcces = id => { P.arrete(db, id, Date.now()); db.fait('DELETE FROM sessions WHERE utilisateur=?', id); db.fait('DELETE FROM liens WHERE utilisateur=?', id); db.fait('DELETE FROM verifications WHERE utilisateur=?', id); };
   const nomLibre = (x, nom) => {
     const deja = db.tous('SELECT nom, finLe FROM clients WHERE prestataire=?', x.u.organisation).find(c => c.nom.toLowerCase() === nom.toLowerCase());

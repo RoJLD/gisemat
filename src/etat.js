@@ -44,7 +44,7 @@ const nommes = L => L.map(role => ({ role, nom: ROLES[role].nom }));
 /** Mon organisation dans l'activité où je suis, et les clients dont je gère les accès. client : la fiche de ce client chez moi. */
 const equipe = (db, u) => db.tous(`SELECT u.id, u.nom, u.email, u.role, k.id AS client, u.profils, u.mdp IS NOT NULL AS pret
   FROM ${MEMBRES} u JOIN organisations o ON o.id=u.organisation LEFT JOIN clients k ON k.organisation=o.id AND k.prestataire=o.gerant
-  WHERE u.actif=1 AND ((o.id=? AND u.role=?) OR (o.gerant=? AND k.finLe IS NULL)) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.role, u.organisation).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
+  WHERE u.actif=1 AND ((o.id=? AND u.role=?) OR (o.gerant=? AND k.finLe IS NULL)) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.role, u.role === 'loueur' ? u.organisation : null).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
 
 /** ou : la condition qui choisit les commandes, sur la table commandes nommée c. Les archives se lisent dans l'historique. */
 function lit(db, ou, id, t) {
