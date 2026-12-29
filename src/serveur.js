@@ -164,7 +164,7 @@ export function creeServeur(config) {
     db.fait('DELETE FROM operations WHERE le<?', Date.now() - 60 * 864e5);
   }, 60e3).unref();
   serveur.on('close', () => { clearInterval(minuteur); db.ferme(); });
-  return { serveur, db, comptes: C, agit, envoie, positions: T, situeAdresses };
+  return { serveur, db, comptes: C, agit, envoie, positions: T, situeAdresses, routes: Object.keys(ROUTES) };
 }
 
 export const configEnv = (e = process.env) => ({

@@ -933,6 +933,8 @@ export function actions(db, comptes, bascule, positions, identite) {
       return r;
     });
   };
+  /** Toutes les actions : test/cloisons.test.js les essaie une par une. */
+  agit.types = Object.keys(LISTE);
   /** Le temps qui passe ouvre aussi des dates : à appeler régulièrement. */
   agit.sertFiles = (t = Date.now()) => {
     for (const { prestataire } of db.tous("SELECT DISTINCT prestataire FROM commandes WHERE statut='attente' AND fileMax>=?", m.jourDe(t))) db.transaction(() => sertFile(prestataire, t));

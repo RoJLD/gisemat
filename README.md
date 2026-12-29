@@ -149,6 +149,6 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/droits.js` | Profils et domaines |
 | `public/reseau.js` | File d'attente sans réseau |
 
-`npm test` lance les tests. Ne mets jamais de donnée réelle, de clé ni de mot de passe dans ce dépôt.
+`npm test` lance les tests. `test/cloisons.test.js` crée deux entreprises et fait essayer chaque lecture et chaque action par chaque profil, sur ce qui est à une autre entreprise, à un autre client ou à une autre activité. Une action nouvelle y est essayée d'office. Une activité nouvelle demande d'y écrire qui peut lire et changer quoi. Ne mets jamais de donnée réelle, de clé ni de mot de passe dans ce dépôt.
 
 Tous droits réservés : le code est visible, mais aucune licence de réutilisation n'est accordée.
