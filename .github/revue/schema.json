@@ -1,19 +1,176 @@
 {
-  "type": "object", "additionalProperties": false,
-  "required": ["suppositions", "complet", "resume", "graves", "autres", "zones"],
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "suppositions",
+    "complet",
+    "resume",
+    "graves",
+    "autres",
+    "zones"
+  ],
   "properties": {
-    "suppositions": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["avant", "maintenant", "endroits"], "properties": { "avant": { "type": "string" }, "maintenant": { "type": "string" }, "endroits": { "type": "array", "items": { "type": "string" } } } } },
-    "complet": { "type": "boolean" },
-    "resume": { "type": "string" },
-    "graves": { "type": "array", "items": { "$ref": "#/$defs/defaut" } },
-    "autres": { "type": "array", "items": { "$ref": "#/$defs/defaut" } },
+    "suppositions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "avant",
+          "maintenant",
+          "endroits"
+        ],
+        "properties": {
+          "avant": {
+            "type": "string"
+          },
+          "maintenant": {
+            "type": "string"
+          },
+          "endroits": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "complet": {
+      "type": "boolean"
+    },
+    "resume": {
+      "type": "string"
+    },
+    "graves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fichier",
+          "ligne",
+          "titre",
+          "scenario"
+        ],
+        "properties": {
+          "fichier": {
+            "type": "string"
+          },
+          "ligne": {
+            "type": "integer"
+          },
+          "titre": {
+            "type": "string"
+          },
+          "scenario": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "autres": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fichier",
+          "ligne",
+          "titre",
+          "scenario"
+        ],
+        "properties": {
+          "fichier": {
+            "type": "string"
+          },
+          "ligne": {
+            "type": "integer"
+          },
+          "titre": {
+            "type": "string"
+          },
+          "scenario": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "zones": {
-      "type": "object", "additionalProperties": false, "required": ["acces", "argent", "donnees", "ligne"],
-      "properties": { "acces": { "$ref": "#/$defs/zone" }, "argent": { "$ref": "#/$defs/zone" }, "donnees": { "$ref": "#/$defs/zone" }, "ligne": { "$ref": "#/$defs/zone" } }
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "acces",
+        "argent",
+        "donnees",
+        "ligne"
+      ],
+      "properties": {
+        "acces": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "touche",
+            "raison"
+          ],
+          "properties": {
+            "touche": {
+              "type": "boolean"
+            },
+            "raison": {
+              "type": "string"
+            }
+          }
+        },
+        "argent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "touche",
+            "raison"
+          ],
+          "properties": {
+            "touche": {
+              "type": "boolean"
+            },
+            "raison": {
+              "type": "string"
+            }
+          }
+        },
+        "donnees": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "touche",
+            "raison"
+          ],
+          "properties": {
+            "touche": {
+              "type": "boolean"
+            },
+            "raison": {
+              "type": "string"
+            }
+          }
+        },
+        "ligne": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "touche",
+            "raison"
+          ],
+          "properties": {
+            "touche": {
+              "type": "boolean"
+            },
+            "raison": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
-  },
-  "$defs": {
-    "defaut": { "type": "object", "additionalProperties": false, "required": ["fichier", "ligne", "titre", "scenario"], "properties": { "fichier": { "type": "string" }, "ligne": { "type": "integer" }, "titre": { "type": "string" }, "scenario": { "type": "string" } } },
-    "zone": { "type": "object", "additionalProperties": false, "required": ["touche", "raison"], "properties": { "touche": { "type": "boolean" }, "raison": { "type": "string" } } }
   }
 }
