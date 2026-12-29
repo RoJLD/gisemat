@@ -20,6 +20,15 @@ Cherche ce que la modification introduit, aggrave ou rend possible :
 
 **Cloisonnement.** Pour chaque action et chaque lecture concernée, compare qui pouvait et qui peut maintenant : une autre entreprise, la même entreprise dans une autre activité (loueur, chantier, recyclerie), un client et son loueur, un chef de chantier et son siège, un confrère, une personne sans compte. Vérifier l'entreprise ne suffit pas : il faut aussi vérifier l'activité en cours et les droits de la personne. Contrôle la lecture et l'écriture, car l'une peut être protégée sans l'autre.
 
+**Questions à te poser pour chaque PR :**
+- À qui est l'objet demandé ? Avoir le droit d'agir ne dit pas que cet objet est à soi.
+- La PR ajoute-t-elle un rôle, une activité ou un lien ? Quelles règles supposaient qu'il n'y en avait qu'un ?
+- Une preuve est-elle liée à ce qu'elle prouve, et revérifiée quand on s'en sert ?
+- Que révèle la réponse en plus de ce qui est demandé, refus et messages d'erreur compris ?
+- Qu'est-ce qui peut se répéter sans fin ?
+
+**Ce que les tests ne voient pas.** Si `code/test/cloisons.test.js` existe, il essaie déjà chaque lecture et chaque action d'un profil sur ce qui est à une autre entreprise, un autre client ou une autre activité. Insiste donc sur le reste : les commandes confiées entre confrères, les annonces du marché, les actions de la plateforme, les envois de photos, de documents, de positions et de trajets, et les différences entre deux profils d'une même activité. Si la PR élargit `LIT`, `CHANGE` ou `SANS_TEMOIN` dans ce test, vérifie dans le code que c'est justifié. Sinon, c'est un test affaibli, donc un défaut grave.
+
 Suis chaque valeur nouvelle depuis la requête jusqu'à la base, et demande-toi ce que ferait un client, un chauffeur ou un confrère malhonnête.
 
 `graves` : un défaut réel, avec un scénario précis que tu as vérifié dans le code, qui expose des données, contourne un droit, fausse de l'argent, abîme des données ou affaiblit les tests.

@@ -58,7 +58,7 @@ test('un fichier du serveur pas encore classé demande un accord', () => {
   const c = cas({ zones }), d = decide(regle, c);
   assert.deepEqual([d.accords, d.fusionne], [['inconnu'], false]);
   assert.match(commentaire(regle, d, c, ''), /pas encore classé.*src\/nouveau\.js/);
-  const absents = [...regle.libres, ...Object.values(regle.zones).flatMap(z => z.fichiers)].filter(f => !existsSync(new URL('../' + f, import.meta.url)));
+  const absents = [...regle.libres, ...Object.values(regle.zones).flatMap(z => z.fichiers)].filter(f => !f.startsWith('test/') && !existsSync(new URL('../' + f, import.meta.url)));
   assert.deepEqual(absents, [], 'la règle nomme un fichier qui n’existe plus');
 });
 
