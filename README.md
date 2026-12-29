@@ -103,7 +103,7 @@ Copie `.env.example` en `.env`, puis lance `node --env-file=.env src/serveur.js`
 - Accès à la vue de la plateforme : `npm run operateur -- adresse@exemple.fr "Prénom Nom"`.
 - Listes de l'écran « Pistes » : `npm run chantiers -- chemin/chantiers.json chemin/marches.json`, avec les mêmes variables que le serveur. Le second fichier, les marchés publics, est facultatif : charger l'un ne touche pas à l'autre. Un marché sans code postal est ignoré. À relancer à chaque nouvelle liste : le suivi des loueurs est gardé. Ces fichiers ne vont jamais dans ce dépôt.
 - Liste de l'écran « Ventes à surveiller » : `npm run ventes -- 01,03,07,15,26,38,42,43,63,69,73,74 [ventes-passees.csv…]`, à relancer chaque semaine. Le premier argument donne les départements à surveiller. Les fichiers facultatifs sont ceux des [cessions de fonds de commerce](https://www.data.gouv.fr/) (Licence Ouverte), à ne pas mettre dans ce dépôt.
-- Loueurs à démarcher : `npm run prospects -- liste.csv sites.csv`. Les fichiers se complètent par SIREN et ne vont jamais dans ce dépôt.
+- Loueurs à démarcher : `npm run prospects -- liste.csv sites.csv`. Les fichiers se complètent par SIREN et ne vont jamais dans ce dépôt. `npm run prospects -- --cherche ara,idf` ajoute les collecteurs et récupérateurs de déchets d'une ou plusieurs régions, trouvés dans l'annuaire public des entreprises, sans ceux qui refusent le démarchage. Rien ne leur est envoyé.
 - Refus du démarchage : `npm run oppositions` interroge l'API Recherche d'entreprises et écarte les sociétés qui s'opposent au démarchage. À lancer après chaque liste de chantiers, et une fois par mois. Compte environ 5 entreprises par seconde. Tant qu'une société n'est pas vérifiée, l'écran l'indique.
 - Mot de passe oublié par le patron : `npm run lien -- adresse@exemple.fr`, avec les mêmes variables que le serveur.
 
@@ -141,6 +141,7 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 | `src/ventes.js`, `scripts/ventes.js` | Ventes à surveiller : lecture des annonces légales, classement, suivi |
 | `src/marche.js` | Place de marché : annonces, réservation, départ d'un lot |
 | `src/prospects.js` | Loueurs à démarcher : chargement et classement |
+| `src/kit/prospects.js` | Recherche dans l'annuaire des entreprises, copiée d'[app-kit](https://github.com/RoJLD/app-kit) : ne pas la modifier ici |
 | `src/oppositions.js` | Refus du démarchage : contrôle auprès de la base officielle |
 | `src/facturation.js` | Abonnements, commissions et brouillons du mois |
 | `src/identite.js` | Vérification de l'identité d'un chantier |
@@ -151,4 +152,8 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 
 `npm test` lance les tests. `test/cloisons.test.js` crée deux entreprises et fait essayer chaque lecture et chaque action par chaque profil, sur ce qui est à une autre entreprise, à un autre client ou à une autre activité. Une action nouvelle y est essayée d'office. Une activité nouvelle demande d'y écrire qui peut lire et changer quoi. Ne mets jamais de donnée réelle, de clé ni de mot de passe dans ce dépôt.
 
-Tous droits réservés : le code est visible, mais aucune licence de réutilisation n'est accordée.
+## Licence
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md) : tu peux lire, essayer, modifier et partager ce code pour tout usage non commercial. Pour t'en servir dans une activité payante ou le vendre, demande d'abord une licence commerciale en ouvrant une issue dans ce dépôt.
+
+Le code copié dans `src/kit` est sous [licence MIT](src/kit/LICENSE). Les bibliothèques installées, les polices et les données publiques gardent leur propre licence. Les centres des communes (`data/communes.json`) viennent de geo.api.gouv.fr, sous [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence).

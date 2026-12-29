@@ -1,5 +1,6 @@
+import { findCompanies } from './kit/prospects.js';
 import { situe } from './lieux.js';
-import { accord, opposee } from './oppositions.js';
+import { accord, noteOpposition, opposee } from './oppositions.js';
 import { Refus } from './refus.js';
 
 // Les loueurs à qui proposer l'appli. Seule la plateforme les voit. L'appli classe, elle ne contacte personne.
@@ -72,8 +73,12 @@ function faits(x) {
 
 /** Ajoute ou complète des loueurs. Plusieurs listes se complètent par SIREN. Le suivi reste, et une entreprise qui a refusé ne revient pas. */
 export function chargeProspects(db, texte, t = Date.now()) {
-  const L = lignes(texte), bilan = { charges: 0, refuses: 0, opposees: 0, ignores: 0 };
+  const L = lignes(texte);
   if (!L.length || !('siren' in L[0]) || !('nom' in L[0])) throw new Refus('Ce fichier n’est pas une liste d’entreprises avec les colonnes « siren » et « nom ».');
+  return charge(db, L, t);
+}
+function charge(db, L, t) {
+  const bilan = { charges: 0, refuses: 0, opposees: 0, ignores: 0 };
   db.transaction(() => {
     // Sans nouvelle depuis 3 ans, on ne garde pas une entreprise.
     db.fait('DELETE FROM prospects WHERE maj<?1 AND coalesce(le, 0)<?1', t - 3 * 365 * 864e5);
@@ -90,4 +95,24 @@ export function chargeProspects(db, texte, t = Date.now()) {
     }
   });
   return bilan;
+}
+
+// Collecte et récupération de déchets. Les tailles de l'Insee vont ici de 1 à 199 salariés : ni coquille vide, ni grand groupe.
+const LOUEURS = { id: 'loueurs', naf: ['38.11Z', '38.32Z'], sizes: ['01', '02', '03', '11', '12', '21', '22'] };
+/** L'annuaire ne connaît pas les départements « 20 » et « 97 » des codes postaux. */
+const DEPARTEMENTS = { 20: ['2A', '2B'], 97: ['971', '972', '973', '974', '976'], 98: [] };
+
+/** Cherche des loueurs dans l'annuaire public, région par région, et les ajoute à la liste. Ne contacte personne. */
+export async function chercheLoueurs(db, regions, { directory, t = Date.now() } = {}) {
+  const inconnue = regions.find(r => !Object.hasOwn(REGIONS, r));
+  if (!regions.length || inconnue !== undefined) throw new Refus(`Choisis une ou plusieurs régions : ${Object.keys(REGIONS).join(', ')}.`);
+  const areas = regions.map(r => ({ name: r, departments: REGIONS[r][1].split(' ').flatMap(d => DEPARTEMENTS[d] ?? [d]) }));
+  const r = await findCompanies({ areas, profiles: [LOUEURS], max: Infinity }, { directory, refused: db.tous('SELECT siren FROM prospectsRefus').map(x => x.siren) });
+  // On ne note le refus du démarchage que des entreprises que l'appli connaît déjà : les autres n'ont pas à y entrer.
+  const connues = new Set(db.tous('SELECT siren FROM prospects UNION SELECT siren FROM chantiers').map(x => x.siren));
+  for (const siren of r.left.objecting) if (connues.has(siren)) noteOpposition(db, siren, true, t);
+  for (const c of r.companies) noteOpposition(db, c.siren, c.consent === null ? null : false, t);
+  // Une entreprise déjà dans la liste garde son adresse : l'annuaire peut répondre avec un autre de ses sites.
+  const L = r.companies.map(c => ({ siren: c.siren, nom: c.name, cp: db.un('SELECT 1 FROM prospects WHERE siren=?', c.siren) ? '' : c.postcode, ville: c.city, categorie_insee: c.category ?? '', dirigeant_societe: c.ledByCompany ? 'oui' : '' }));
+  return { ...charge(db, L, t), trouvees: r.found, ecartees: r.left.objecting.length, coupees: r.cut.map(x => x.area) };
 }

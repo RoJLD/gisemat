@@ -1,6 +1,6 @@
 FROM node:24-alpine
 WORKDIR /appli
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json LICENSE.md ./
 RUN npm ci --omit=dev
 COPY src src
 COPY data data

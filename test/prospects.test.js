@@ -1,7 +1,9 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { lance, MDP } from './outils.js';
-import { chargeProspects, rangLoueur, REGIONS } from '../src/prospects.js';
+import { chargeProspects, chercheLoueurs, rangLoueur, REGIONS } from '../src/prospects.js';
 
 let A, op;
 before(async () => {
@@ -60,4 +62,36 @@ test('le suivi reste après un nouveau chargement, et une fiche oubliée 3 ans d
 test('le rang et les régions', () => {
   assert.equal(rangLoueur({}).points, 0); assert.equal(rangLoueur({ bennes: true, parc: 120, camions: 14, pme: true, lu: true, tri: true }).points, 110);
   const D = Object.values(REGIONS).flatMap(r => r[1].split(' ')); assert.equal(new Set(D).size, D.length); assert.equal(D.length, 97);
+});
+
+// Un annuaire inventé, sans réseau.
+const lieu = o => ({ etat_administratif: 'A', statut_diffusion_etablissement: 'O', activite_principale: '38.11Z', code_postal: '69400', libelle_commune: 'VILLEFRANCHE-SUR-SAONE', tranche_effectif_salarie: '11', ...o });
+const fiche = (siren, nom, o = {}, l = {}) => ({ siren, nom_raison_sociale: nom, etat_administratif: 'A', statut_diffusion: 'O', opposition_diffusion_commerciale: false, categorie_entreprise: 'PME', siege: { departement: '69' }, dirigeants: [{ type_dirigeant: 'personne physique', nom: 'SECRET' }], matching_etablissements: [lieu(l)], ...o });
+const cherche = (F, regions = ['ara']) => { const vues = []; return chercheLoueurs(A.db, regions, { directory: { page: async q => { vues.push(q.departement); return { results: F, total_pages: 1 }; } } }).then(b => ({ ...b, vues })); };
+
+test('la recherche dans l’annuaire ajoute des loueurs, sans ceux qui refusent le démarchage ni aucune personne', async () => {
+  charge(LISTE); A.db.fait('DELETE FROM oppositions'); await op.agit('refusProspect', { siren: '000000003' });
+  const b = await cherche([
+    fiche('000000002', 'GRAND, ET FILS', { opposition_diffusion_commerciale: true }), fiche('000000003', 'LOIN'), fiche('000000004', 'NOUVEAU'), fiche('000000005', 'FILIALE', { opposition_diffusion_commerciale: null, dirigeants: [{ type_dirigeant: 'personne morale', qualite: 'Président de SAS' }] }),
+    fiche('000000006', 'OPPOSÉ', { opposition_diffusion_commerciale: true }), fiche('000000001', 'PETIT', {}, { code_postal: '01000', libelle_commune: 'BOURG-EN-BRESSE' }),
+  ]);
+  assert.deepEqual([b.charges, b.ecartees], [3, 2]);
+  const P = (await voit()).prospects, de = nom => P.find(p => p.nom === nom);
+  assert.deepEqual(P.map(p => p.nom).sort(), ['FILIALE', 'NOUVEAU', 'PETIT']);
+  assert.deepEqual([de('NOUVEAU').accord, de('FILIALE').accord], [true, null]);
+  assert.ok(de('NOUVEAU').raisons.includes('c’est une PME, sans société dirigeante connue')); assert.ok(de('FILIALE').raisons.includes('c’est une PME'));
+  // Une fiche déjà là garde son adresse et ses camions.
+  assert.equal(de('PETIT').ville, 'Villefranche-sur-Saône'); assert.ok(de('PETIT').raisons.some(r => r.includes('6 camions')));
+  assert.equal(A.db.un('SELECT 1 FROM oppositions WHERE siren=?', '000000006'), undefined);
+  assert.ok(!JSON.stringify(A.db.tous('SELECT * FROM prospects')).includes('SECRET'));
+});
+
+test('la recherche demande les départements de l’annuaire, et refuse une région inconnue', async () => {
+  assert.deepEqual((await cherche([], ['cor', 'om'])).vues, ['2A,2B', '971,972,973,974,976']);
+  await assert.rejects(cherche([], ['lune']), /régions/); await assert.rejects(cherche([], []), /régions/);
+});
+
+test('le fichier copié du kit n’a pas été modifié ici', () => {
+  const lis = f => readFileSync(new URL(`../src/kit/${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(createHash('sha256').update(lis('prospects.js')).digest('hex'), JSON.parse(lis('origine.json')).sha256);
 });
