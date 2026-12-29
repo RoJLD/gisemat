@@ -91,3 +91,12 @@ test('changer de mot de passe garde l’activité en cours', async () => {
   const { patron } = await double(); await passe(patron, 'recyclerie');
   assert.equal((await patron.post('/api/mot-de-passe', { ancien: MDP, mdp: MDP + '-2' })).code, 200); assert.equal((await patron.etat()).moi.role, 'recyclerie');
 });
+
+test('les accès des clients se gèrent depuis l’activité de loueur, pas depuis une autre', async () => {
+  const { patron, responsable } = await double(), { id: client } = await patron.agit('ajouterClient', { nom: 'BTP Exemple' }), siege = await A.invite(patron, ['siege'], client), chef = await A.invite(patron, ['chef'], client);
+  const { id } = (await siege.etat()).moi, { id: parti, email } = (await chef.etat()).moi; await patron.agit('retirerAcces', { id: parti });
+  assert.ok(!(await responsable.etat()).equipe.some(p => p.id === id));
+  for (const [type, d] of [['nouveauLien', {}], ['changerProfils', { profils: ['siege'] }], ['retirerAcces', {}]]) await refus(responsable.agit(type, { id, ...d }), 404);
+  await refus(responsable.agit('inviter', { nom: 'X', email, profils: ['acheteur'] }), 400, /déjà un compte/);
+  assert.ok((await patron.etat()).equipe.some(p => p.id === id)); assert.ok((await patron.agit('nouveauLien', { id })).lien); assert.ok((await patron.agit('inviter', { nom: 'X', email, profils: ['chef'], client })).lien);
+});
