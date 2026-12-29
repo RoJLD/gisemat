@@ -2,10 +2,11 @@
 // Seuls des codes d'activité, des départements et des SIREN d'entreprises sont envoyés aux registres publics.
 import { readFileSync } from 'node:fs';
 import { ouvreBase } from '../src/base.js';
+import { createDirectory } from '../src/kit/prospects.js';
 import { ACTIVITES, annoncesDe, cessionDe, chargeVentes } from '../src/ventes.js';
 import { configEnv } from '../src/serveur.js';
 
-const ANNUAIRE = 'https://recherche-entreprises.api.gouv.fr/search', BODACC = 'https://bodacc-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/annonces-commerciales/records';
+const BODACC = 'https://bodacc-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/annonces-commerciales/records';
 const attends = ms => new Promise(f => setTimeout(f, ms));
 async function json(url, params, essais = 4) {
   for (let i = 1; ; i++) {
@@ -16,17 +17,14 @@ async function json(url, params, essais = 4) {
   }
 }
 async function entreprises(departements) {
-  const M = new Map();
-  for (const activite of Object.keys(ACTIVITES)) for (let page = 1, pages = 1; page <= pages; page++) {
+  const M = new Map(), annuaire = createDirectory();
+  for (const activite of Object.keys(ACTIVITES)) {
     // Une entreprise fermée au registre peut encore avoir une liquidation en cours : on ne filtre pas.
-    const r = await json(ANNUAIRE, { activite_principale: activite, departement: departements, per_page: '25', page: String(page) }); pages = Math.min(400, r.total_pages ?? 1);
-    for (const e of r.results ?? []) {
+    for await (const e of annuaire.all({ activite_principale: activite, departement: departements })) {
       if (e.complements?.est_entrepreneur_individuel || (e.statut_diffusion ?? 'O') !== 'O' || !e.nom_raison_sociale) continue;
       const s = departements.split(',').includes(e.siege?.departement) ? e.siege : e.matching_etablissements?.[0] ?? e.siege, lat = Number(s?.latitude), lon = Number(s?.longitude);
       if (lat && lon) M.set(e.siren, { nom: e.nom_raison_sociale, activite, ville: s.libelle_commune ?? '', lat, lon });
     }
-    // L'annuaire accepte 7 demandes par seconde
-    await attends(160);
   }
   return M;
 }
