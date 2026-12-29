@@ -156,4 +156,4 @@ L'appli n'accepte qu'un poids stable reçu depuis moins de 10 secondes. La lectu
 
 [PolyForm Noncommercial 1.0.0](LICENSE.md) : tu peux lire, essayer, modifier et partager ce code pour tout usage non commercial. Pour t'en servir dans une activité payante ou le vendre, demande d'abord une licence commerciale en ouvrant une issue dans ce dépôt.
 
-Les bibliothèques installées, les polices et les données publiques gardent leur propre licence. Les centres des communes (`data/communes.json`) viennent de geo.api.gouv.fr, sous [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence).
+Le code copié dans `src/kit` est sous [licence MIT](src/kit/LICENSE). Les bibliothèques installées, les polices et les données publiques gardent leur propre licence. Les centres des communes (`data/communes.json`) viennent de geo.api.gouv.fr, sous [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence).
