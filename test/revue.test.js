@@ -98,3 +98,12 @@ test('la préparation ne garde ni lien vers l’extérieur, ni réglage pour Cla
     assert.match(readFileSync(join(d, 'sortie/modification.diff'), 'utf8'), /proc\/self\/environ/);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
+
+test('quand Claude échoue, le journal dit pourquoi sans montrer de clé', { skip: process.platform === 'win32' }, () => {
+  const d = mkdtempSync(join(tmpdir(), 'relis-'));
+  try {
+    writeFileSync(join(d, 'claude'), `#!/bin/sh\ncat > /dev/null\necho '{"is_error":true,"result":"Jeton refusé sk-ant-oat01-Ab_c"}'\nexit 1\n`, { mode: 0o755 });
+    const dit = execFileSync(fileURLToPath(new URL('../.github/revue/relis.sh', import.meta.url)), [d, join(d, 'r.json')], { encoding: 'utf8', env: { ...process.env, PATH: d + ':' + process.env.PATH } });
+    assert.match(dit, /Jeton refusé \[clé masquée\]/);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});

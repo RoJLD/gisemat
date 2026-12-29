@@ -70,7 +70,7 @@ jobs:
         run: |
           if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo "Pas encore de jeton Claude : pas de revue."; exit 0; fi
           echo "faite=oui" >> "$GITHUB_OUTPUT"
-          .github/revue/relis.sh "$RUNNER_TEMP/lecture" "$RUNNER_TEMP/resultat.json" || echo "Claude n'a pas terminé."
+          .github/revue/relis.sh "$RUNNER_TEMP/lecture" "$RUNNER_TEMP/resultat.json"
           jq '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' "$RUNNER_TEMP/resultat.json" || true
           echo "revue=$(jq -c '.structured_output // empty' "$RUNNER_TEMP/resultat.json" || true)" >> "$GITHUB_OUTPUT"
 
