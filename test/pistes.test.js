@@ -1,9 +1,15 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { lance, MDP } from './outils.js';
-import { chargeChantiers, rang } from '../src/pistes.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ouvreBase } from '../src/base.js';
+import { chargeChantiers, rang, zoneDe } from '../src/pistes.js';
 import { jourDe } from '../src/metier.js';
 
+// La version juste avant les marchés publics.
+const AVANT = 32;
 let A;
 before(async () => { A = await lance(); });
 after(() => A.ferme());
@@ -81,4 +87,40 @@ test('la liste : accents réparés, lignes inutilisables ignorées, chantiers su
   assert.deepEqual(refs(await voit(v)), ['test:6']); assert.deepEqual(refs(await voit(v, 'contactees')), ['test:1']);
   assert.throws(() => chargeChantiers(B.db, []), /reste comme avant/); assert.throws(() => chargeChantiers(B.db, undefined)); assert.equal((await voit(v)).total, 2);
   await B.ferme();
+});
+
+const marche = (id, o = {}) => ({ source_family: 'waste.contract', entity_id: 'contract:' + id, kind: 'demolition', name: 'RETENUE ' + id, siren: '10000000' + id, title: 'Démolition d’une halle à Vénissieux', postcode: '69200', notified: ilYA(30), months: 4, no_prospecting: false, company_read: new Date().toISOString(), ...o });
+
+test('un marché public se distingue d’un permis, et ses refus de démarchage sont déjà connus', async () => {
+  const B = await lance(), v = await B.entreprise(); await v.agit('placerDepot', { adresse: '69200 Vénissieux' });
+  const r = chargeChantiers(B.db, [permis(1), marche(1), marche(2, { kind: 'shell', title: null, postcode: '01390' }), marche(3, { no_prospecting: true }), marche(4, { postcode: null }), marche(5, { kind: 'autre' }), marche(6, { name: null }), marche(7, { no_prospecting: null })], 1);
+  assert.deepEqual(r, { charges: 5, ignores: 3 });
+  const P = await voit(v), par = Object.fromEntries(P.pistes.map(c => [c.ref, c])), c = par['contract:1'];
+  assert.deepEqual(Object.keys(par).sort(), ['contract:1', 'contract:2', 'contract:7', 'test:1']);
+  assert.deepEqual([c.type, c.nom, c.ville, c.mois, c.accord], ['marcheDemolition', 'RETENUE 1', 'Vénissieux', 4, true]); assert.equal(c.objet, 'Démolition d’une halle à Vénissieux');
+  assert.ok(c.raisons.includes('c’est l’entreprise retenue pour les travaux')); assert.ok(!par['test:1'].raisons.join().includes('retenue')); assert.equal(par['contract:7'].accord, null);
+  assert.deepEqual([par['contract:2'].type, par['contract:2'].ville], ['marcheGrosOeuvre', 'secteur 01390']);
+  await v.agit('reglerPistes', { rayon: 30, types: ['marcheDemolition'] }); assert.deepEqual(refs(await voit(v)).sort(), ['contract:1', 'contract:7']);
+  await B.ferme();
+});
+
+test('charger les marchés ne retire pas les permis, et inversement', async () => {
+  const B = await lance(), n = () => B.db.tous('SELECT ref FROM chantiers ORDER BY ref').map(x => x.ref);
+  chargeChantiers(B.db, [permis(1), permis(2)], 1); chargeChantiers(B.db, [marche(1), marche(2)], 2); assert.deepEqual(n(), ['contract:1', 'contract:2', 'test:1', 'test:2']);
+  chargeChantiers(B.db, [permis(1)], 3); assert.deepEqual(n(), ['contract:1', 'contract:2', 'test:1']);
+  chargeChantiers(B.db, [marche(2, { no_prospecting: true, company_read: '2020-01-01T00:00:00Z' })], 4); assert.deepEqual(n(), ['contract:2', 'test:1']);
+  await B.ferme();
+});
+
+test('une ancienne base garde ses chantiers et son suivi, et voit aussi les marchés', () => {
+  const d = mkdtempSync(join(tmpdir(), 'uw-')), chemin = join(d, 'x.db'), avant = ouvreBase(chemin, AVANT);
+  for (const id of ['a', 'b']) avant.ajoute('organisations', { id, nom: id, cree: 1 });
+  avant.fait("INSERT INTO chantiers VALUES ('p:1','demolition','000000001','M','RUE','69200','Vénissieux',45,4,'2026-01-01',NULL,NULL,1)");
+  avant.fait("INSERT INTO pistes VALUES ('a','p:1','contactee','Ma note',1)");
+  avant.fait('INSERT INTO zones VALUES (?,20,?)', 'a', '["demolition","locaux","logements"]'); avant.fait('INSERT INTO zones VALUES (?,20,?)', 'b', '["locaux"]'); avant.ferme();
+  const db = ouvreBase(chemin);
+  assert.deepEqual({ ...db.un('SELECT c.ref, c.objet, p.note FROM pistes p JOIN chantiers c ON c.ref=p.chantier') }, { ref: 'p:1', objet: null, note: 'Ma note' });
+  assert.equal(zoneDe(db, 'a').types.length, 5); assert.deepEqual(zoneDe(db, 'b').types, ['locaux']);
+  assert.throws(() => db.fait("INSERT INTO pistes VALUES ('a','absent','contactee','',1)"));
+  db.ferme(); rmSync(d, { recursive: true });
 });

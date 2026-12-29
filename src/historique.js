@@ -87,7 +87,7 @@ const LISTES = {
 const page = (L, n) => ({ total: L.length, lignes: L.slice(0, n) });
 
 /** Les étapes d'une commande, sans prix. Les noms ne sortent pas de l'entreprise qui a fait le travail. */
-const ETAPES = ['Reprise du tableur', 'Commande acceptée', 'Commande acceptée automatiquement', 'Autre date proposée', 'Date changée', 'Camion en route', 'Enlèvement demandé', 'Commande refusée', 'Commande annulée', 'Pose sans signature', 'Enlèvement sans signature'];
+const ETAPES = ['Reprise du tableur', 'Commande acceptée', 'Commande acceptée automatiquement', 'Autre date proposée', 'Date changée', 'Camion en route', 'Enlèvement demandé', 'Commande refusée', 'Commande annulée', 'Benne signalée pleine', 'Signalement écarté', 'Passage à vide', 'Passage à vide facturé', 'Passage à vide non facturé', 'Pose sans signature', 'Enlèvement sans signature'];
 const INTERNES = ['Proposée aux confrères', 'Plus proposée aux confrères', 'Rendue au confrère', 'Problème réglé'], PESEES = ['Vidage à l’exutoire', 'Bon corrigé'];
 function etapes(db, u, d, c, v) {
   const a = acces(u, d), chezMoi = u.role === 'loueur' && executant(c) === u.organisation;
@@ -127,7 +127,7 @@ const FICHES = {
   client(db, u, d, id) {
     if (!voitClients(u)) throw new Refus('Tu n’as pas le droit de voir cette fiche.', 403);
     if (!db.un('SELECT 1 FROM clients WHERE id=? AND prestataire=?', id, u.organisation)) throw introuvable('Ce client');
-    const quoi = ['Client renommé', 'Fiche client changée', ...(d.prix ? ['Prix négociés changés'] : [])];
+    const quoi = ['Client renommé', 'Fiche client changée', 'Relation terminée', 'Relation reprise', ...(d.prix ? ['Prix négociés changés'] : [])];
     return { type: 'client', id, changements: db.tous('SELECT quoi, detail, par, le FROM journal WHERE objet=? AND organisation=? ORDER BY le DESC, id DESC LIMIT 100', id, u.organisation).filter(j => quoi.includes(j.quoi)) };
   },
   commande(db, u, d, id, t) {

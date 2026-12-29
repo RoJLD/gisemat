@@ -377,6 +377,53 @@ CREATE TABLE tarifsLoueur (
 ALTER TABLE sorties ADD COLUMN lot TEXT REFERENCES lots(id);
 UPDATE sorties SET lot=(SELECT l.id FROM lots l WHERE l.objet='matiere' AND l.statut='conclu' AND l.dechet=sorties.dechet AND l.kgReel=sorties.kg AND l.concluLe=sorties.le
   AND CASE l.sens WHEN 'offre' THEN l.organisation ELSE l.preneur END=sorties.prestataire);
+`, `
+-- Le code secret de l'étiquette collée sur la benne : lui seul permet de la signaler pleine sans compte. jetonLe : quand il a été refait. commande vide : la benne n'était sur aucun chantier.
+ALTER TABLE bennes ADD COLUMN jeton TEXT;
+ALTER TABLE bennes ADD COLUMN jetonLe INTEGER NOT NULL DEFAULT 0;
+UPDATE bennes SET jeton=lower(hex(randomblob(12)));
+CREATE UNIQUE INDEX bennesParJeton ON bennes(jeton);
+CREATE TRIGGER bennesJeton AFTER INSERT ON bennes WHEN NEW.jeton IS NULL BEGIN UPDATE bennes SET jeton=lower(hex(randomblob(12))) WHERE id=NEW.id; END;
+CREATE TABLE signalements (
+  id INTEGER PRIMARY KEY, benne TEXT NOT NULL REFERENCES bennes(id), commande TEXT REFERENCES commandes(id), nom TEXT NOT NULL, note TEXT NOT NULL, le INTEGER NOT NULL,
+  etat TEXT NOT NULL DEFAULT 'ouvert' CHECK (etat IN ('ouvert','vu','ecarte')), par TEXT, faitLe INTEGER
+) STRICT;
+CREATE INDEX signalementsParBenne ON signalements(benne, le);
+CREATE INDEX signalementsParCommande ON signalements(commande) WHERE etat='ouvert';
+`, `
+-- Un camion venu pour rien. photo : la preuve, choisie par le téléphone, qui peut arriver après. metres : distance au chantier, si le chauffeur partageait sa position.
+CREATE TABLE passagesVides (
+  id INTEGER PRIMARY KEY, commande TEXT NOT NULL REFERENCES commandes(id), type TEXT NOT NULL, note TEXT NOT NULL, photo TEXT NOT NULL UNIQUE, metres INTEGER,
+  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), par TEXT NOT NULL, le INTEGER NOT NULL, recu INTEGER NOT NULL,
+  etat TEXT NOT NULL DEFAULT 'declare' CHECK (etat IN ('declare','facture','offert')), montant INTEGER, decidePar TEXT, decideLe INTEGER, CHECK ((etat='facture') = (montant IS NOT NULL))
+) STRICT;
+CREATE INDEX passagesVidesParCommande ON passagesVides(commande);
+-- fraisVide : le tarif connu quand la commande a été passée. Vide pour les commandes d'avant. prixVide : la somme facturée.
+ALTER TABLE commandes ADD COLUMN fraisVide INTEGER;
+ALTER TABLE commandes ADD COLUMN prixVide INTEGER NOT NULL DEFAULT 0;
+`, `
+-- Fin de la relation entre un client et un loueur. La fiche et ses commandes restent. finPar : le rôle de celui qui l'a décidée, seul à pouvoir revenir dessus sans code.
+ALTER TABLE clients ADD COLUMN finLe INTEGER;
+ALTER TABLE clients ADD COLUMN finPar TEXT CHECK (finPar IN ('loueur','chantier'));
+`, `
+-- Une personne peut tenir plusieurs rôles dans son organisation. Son premier rôle reste dans utilisateurs, les autres sont ici.
+CREATE TABLE casquettes (
+  utilisateur TEXT NOT NULL REFERENCES utilisateurs(id), role TEXT NOT NULL CHECK (role IN ('loueur','chantier','recyclerie')), profils TEXT NOT NULL, PRIMARY KEY (utilisateur, role)
+) STRICT;
+-- Le rôle choisi sur cet appareil. Vide : le premier.
+ALTER TABLE sessions ADD COLUMN role TEXT;
+`, `
+-- Les marchés publics attribués, à côté des permis. objet et mois ne servent qu'à eux. Qui suivait tous les permis voit aussi les marchés.
+CREATE TABLE chantiers2 (
+  ref TEXT PRIMARY KEY, type TEXT NOT NULL CHECK (type IN ('demolition','locaux','logements','marcheDemolition','marcheGrosOeuvre')), siren TEXT NOT NULL, nom TEXT NOT NULL,
+  adresse TEXT NOT NULL, cp TEXT NOT NULL, ville TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
+  accorde TEXT NOT NULL, commence TEXT, taille REAL, maj INTEGER NOT NULL, objet TEXT, mois INTEGER
+) STRICT;
+INSERT INTO chantiers2 SELECT *, NULL, NULL FROM chantiers;
+DROP TABLE chantiers;
+ALTER TABLE chantiers2 RENAME TO chantiers;
+CREATE INDEX chantiersParLieu ON chantiers(lat, lon);
+UPDATE zones SET types='["demolition","locaux","logements","marcheDemolition","marcheGrosOeuvre"]' WHERE types='["demolition","locaux","logements"]';
 `];
 
 /** jusqua : version à atteindre, pour tester le passage d'une ancienne base à la nouvelle. */

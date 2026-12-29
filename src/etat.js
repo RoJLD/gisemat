@@ -1,17 +1,20 @@
 import { droitsDe, ROLES } from './droits.js';
+import { MEMBRES } from './comptes.js';
 import { chauffeursDe, grilleDe, planning, reglagesDe, stock, commandeVue, tauxConfreres } from './actions.js';
 import { Refus } from './refus.js';
 import { vueDe, executant, COMMANDE } from './visible.js';
 import { resumeMarche } from './marche.js';
 import { identites } from './identite.js';
 import { exutoiresDe, TRAITEMENTS } from './exutoires.js';
+import { signaleeDe, signaleesAilleurs } from './signalements.js';
+import { passagesDe } from './passages.js';
 import { typesDe } from './registre.js';
 import { SIGNATURES } from './signatures.js';
 import { lieu } from './lieux.js';
 import { ouEst, suitBenne, camions, voitCamions, suiviDe, camionDe } from './positions.js';
 import * as m from './metier.js';
 
-const PRIX = ['prix', 'locJour', 'tonnesIncluses', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl'];
+const PRIX = ['prix', 'locJour', 'tonnesIncluses', 'prixSup', 'location', 'surpoids', 'tri', 'prixPrioEnl', 'prixVide', 'fraisVide'];
 const BASE = ['id', 'ref', 'statut', 'dechet', 'vol', 'adresse', 'cree'];
 const SUIVI = ['client', 'source', 'contactNom', 'contactTel', 'sol', 'jour', 'creneau', 'jourDemande', 'fileMax', 'prio', 'echangeDe', 'joursInclus', 'motif', 'route', 'poseLe', 'receptionne', 'enlJour', 'enlCreneau', 'enlPrio', 'enleveLe'];
 const PESEE = ['plein', 'vide', 'pleinPar', 'videPar', 'net', 'constate', 'peseLe', 'exutoire', 'exutoireNom', 'ticket', 'traitement', 'traitementFinal'];
@@ -22,11 +25,12 @@ export function etat(db, u, t = Date.now()) {
   if (u.plateforme) return etatPlateforme(db, u, t);
   const d = droitsDe(u), org = u.organisation;
   const r = {
-    moi: { id: u.id, nom: u.nom, email: u.email, role: u.role, client: u.role === 'chantier', droits: d, entreprise: db.un('SELECT nom FROM organisations WHERE id=?', org).nom },
+    moi: { id: u.id, nom: u.nom, email: u.email, role: u.role, client: u.role === 'chantier', droits: d, entreprise: db.un('SELECT nom FROM organisations WHERE id=?', org).nom, roles: nommes(u.roles.map(x => x.role)) },
     jour: m.jourDe(t), jours: m.joursReservables(t), creneaux: m.CRENEAUX.map(c => c.nom), dechets: m.DECHETS, volumes: m.VOLUMES, problemes: m.PROBLEMES,
     sujets: m.SUJETS, tickets: tickets(db, u), commandes: [],
   };
   if (d.equipe) { r.equipe = equipe(db, u); r.profils = ROLES[u.role].profils; }
+  if (d.equipe >= 3) { const pris = new Set(db.tous('SELECT role FROM roles WHERE organisation=?', org).map(x => x.role)); r.activites = nommes(Object.keys(ROLES).filter(k => !pris.has(k))); }
   const registres = typesDe(u);
   if (Object.keys(registres).length) r.registre = registres;
   const place = resumeMarche(db, u, d);
@@ -36,10 +40,11 @@ export function etat(db, u, t = Date.now()) {
   return r;
 }
 
-/** Mon organisation, et les clients dont je gère les accès. client : la fiche de ce client chez moi. */
+const nommes = L => L.map(role => ({ role, nom: ROLES[role].nom }));
+/** Mon organisation dans l'activité où je suis, et les clients dont je gère les accès. client : la fiche de ce client chez moi. */
 const equipe = (db, u) => db.tous(`SELECT u.id, u.nom, u.email, u.role, k.id AS client, u.profils, u.mdp IS NOT NULL AS pret
-  FROM utilisateurs u JOIN organisations o ON o.id=u.organisation LEFT JOIN clients k ON k.organisation=o.id AND k.prestataire=o.gerant
-  WHERE u.actif=1 AND (o.id=? OR o.gerant=?) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.organisation).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
+  FROM ${MEMBRES} u JOIN organisations o ON o.id=u.organisation LEFT JOIN clients k ON k.organisation=o.id AND k.prestataire=o.gerant
+  WHERE u.actif=1 AND ((o.id=? AND u.role=?) OR (o.gerant=? AND k.finLe IS NULL)) ORDER BY u.nom COLLATE NOCASE`, u.organisation, u.role, u.organisation).map(x => ({ ...x, profils: JSON.parse(x.profils) }));
 
 /** ou : la condition qui choisit les commandes, sur la table commandes nommée c. Les archives se lisent dans l'historique. */
 function lit(db, ou, id, t) {
@@ -56,23 +61,32 @@ export function montre(c, v, { db, problemes, photos, signatures }, d, t) {
   if (v.suivi && !['terminee', 'refusee', 'annulee'].includes(c.statut)) o.ou = ouEst(db, c).ou;
   if (v.suivi) o.signatures = (signatures.get(c.id) ?? []).map(({ commande, ...s }) => s);
   if (v.suivi) o.problemes = (problemes.get(c.id) ?? []).map(x => ({ type: x.type, note: x.note, le: x.le }));
+  if (v.suivi) { const p = passagesDe(db, c, d.prix); if (p.length) o.passages = p; }
+  // Sans pesée, le relevé range ces frais au mois de l'annulation.
+  if (d.prix && c.statut === 'annulee' && c.prixVide) o.factureLe = c.closLe;
   if (d.prix) o.total = m.total(c) + (c.statut === 'posee' ? m.locationDue(c, t) : 0);
   if (c.statut === 'posee') o.reste = c.joursInclus - m.ecart(m.jourDe(c.poseLe), m.jourDe(t));
   return o;
 }
 
-/** Le client apprend qu'un confrère intervient, et son nom si le loueur l'a permis. */
-export const confrere = (db, c) => (c.confieA ? { confrere: reglagesDe(db, c.prestataire).nomConfrere ? db.un('SELECT nom FROM organisations WHERE id=?', c.confieA).nom : true } : {});
+/** Le client apprend qu'un confrère intervient, et son nom si le loueur l'a permis. Sinon, le site de vidage est masqué aussi : son nom dirait souvent qui est le confrère. */
+export const confrere = (db, c) => {
+  if (!c.confieA) return {};
+  if (!reglagesDe(db, c.prestataire).nomConfrere) return { confrere: true, exutoire: undefined, exutoireNom: undefined, ticket: undefined };
+  return { confrere: db.un('SELECT nom FROM organisations WHERE id=?', c.confieA).nom };
+};
 
+const signalee = (db, c) => { const s = signaleeDe(db, c); return s ? { signalee: s } : {}; };
 function vueChantier(db, u, d, t) {
   const { commandes, details } = lit(db, 'c.client IN (SELECT id FROM clients WHERE organisation=?)', u.organisation, t);
-  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu, k.id AS fiche, k.tarifs FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, fiche, tarifs, ...o }) => {
+  const loueurs = db.tous('SELECT o.id, o.nom, o.suspendu, k.id AS fiche, k.tarifs, k.finLe, k.finPar FROM clients k JOIN organisations o ON o.id=k.prestataire WHERE k.organisation=? ORDER BY o.nom COLLATE NOCASE', u.organisation).map(({ suspendu, fiche, tarifs, finLe, finPar, ...o }) => {
     const g = grilleDe(db, fiche);
-    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, ...(d.prix ? { tarifs: g, negocie: tarifs !== '{}' } : {}) };
+    return { ...o, ...(suspendu ? { suspendu: true } : {}), rappel: g.rappel, joursInclus: g.jours, frais: g.passage > 0, ...(finLe ? { fin: finLe, finParMoi: finPar === 'chantier' } : d.prix ? { tarifs: g, negocie: tarifs !== '{}' } : {}) };
   });
+  const actifs = loueurs.filter(l => !l.fin);
   // Le chantier connaît son loueur, pas le numéro de sa fiche chez lui.
-  const L = commandes.flatMap(c => { const v = vueDe(u, c, d); if (!v) return []; const { client, ...o } = montre(c, v, details, d, t); return [{ ...o, loueur: c.prestataire, ...confrere(db, c) }]; });
-  return { loueurs, ...(loueurs.length && loueurs.every(l => l.suspendu) ? { suspendu: true } : {}), commandes: L };
+  const L = commandes.flatMap(c => { const v = vueDe(u, c, d); if (!v) return []; const { client, ...o } = montre(c, v, details, d, t); return [{ ...o, loueur: c.prestataire, ...confrere(db, c), ...signalee(db, c) }]; });
+  return { loueurs, ...(actifs.length && actifs.every(l => l.suspendu) ? { suspendu: true } : {}), commandes: L };
 }
 
 function vueLoueur(db, u, d, t) {
@@ -94,7 +108,7 @@ function vueLoueur(db, u, d, t) {
     const bouge = (d.commandes || d.parc) && executant(c) === org && ouEst(db, c).bouge;
     // Une benne se libère pour cette commande en file, mais c'est au loueur de l'accepter.
     const place = d.commandes && !recue && m.enFile(c, m.jourDe(t)) ? m.placeEnFile(p, c, t) : null;
-    if (!recue) return [{ ...montre(c, v, details, d, t), ...passage, ...(place ? { place } : {}), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix, tonnes: b.tonnes, prixSup: b.prixSup, surpoids: b.surpoids } : {}) } } : {}) }];
+    if (!recue) return [{ ...montre(c, v, details, d, t), ...(d.commandes ? signalee(db, c) : {}), ...passage, ...(place ? { place } : {}), ...(bouge ? { bouge } : {}), ...(c.confieA ? { confie: nomDe.get(c.confieA) } : {}), ...(b && d.commandes ? { besoin: { ouvert: b.statut === 'ouvert', zone: b.zone, ...(d.prix ? { prix: b.prix, tonnes: b.tonnes, prixSup: b.prixSup, surpoids: b.surpoids } : {}) } } : {}) }];
     // Le confrère reçoit de quoi faire le travail, jamais le nom du client ni ce qu'il paie.
     const { client, ...o } = montre(c, v, details, { ...d, prix: 0 }, t);
     return [{ ...o, ...passage, ...(bouge ? { bouge } : {}), recue: nomDe.get(c.prestataire), ...(d.prix ? { prixConfrere: b.prix, surpoidsConfrere: b.surpoids, taux: b.taux, commission: m.commission(b.prix, b.taux) } : {}) }];
@@ -103,7 +117,7 @@ function vueLoueur(db, u, d, t) {
   const occupees = new Map(p.commandes.filter(m.occupe).map(c => [c.benne, c.statut]));
   // Le chauffeur a besoin des numéros pour vérifier un scan sans réseau.
   const { suspendu, depot } = db.un('SELECT suspendu, depot FROM organisations WHERE id=?', org), enRoute = p.commandes.filter(c => c.statut === 'acceptee' && c.route);
-  if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre'), ...(d.parc || d.commandes ? suitBenne(db, b, !occupees.has(b.id), depot, enRoute, t) : {}) }));
+  if (d.parc || d.camions >= 2 || d.commandes || d.bascule >= 2) r.bennes = p.bennes.map(b => ({ num: b.num, vol: b.vol, etat: occupees.get(b.id) ?? (b.etat === 'controle' ? 'controle' : 'libre'), ...(d.parc ? { jeton: b.jeton } : {}), ...(d.parc || d.commandes ? suitBenne(db, b, !occupees.has(b.id), depot, enRoute, t) : {}) }));
   if (voitCamions(d)) r.camions = camions(db, org, t);
   if (d.camions >= 2) { r.flotte = db.tous("SELECT id, nom FROM camions WHERE loueur=? AND etat='ok' ORDER BY nom COLLATE NOCASE", org); r.monCamion = camionDe(db, u.id, t) ?? null; }
   if (d.camions >= 3 || d.commandes) r.chauffeurs = chauffeursDe(db, org);
@@ -117,8 +131,8 @@ function vueLoueur(db, u, d, t) {
     r.arretsFaits = enleves.size + T.filter(c => le(c, 'pose', c.poseLe) && !enleves.has(c.echangeDe)).length;
   }
   // gere : ce loueur gère encore les accès de ce client.
-  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, k.facturation, k.tarifs, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org)
-    .map(({ facturation, tarifs, ...k }) => ({ ...k, ...(d.commandes || d.finances ? { facturation: JSON.parse(facturation) } : {}), ...(d.prix ? { tarifs: JSON.parse(tarifs) } : {}) }));
+  if (d.commandes || d.finances || d.equipe) r.clients = db.tous('SELECT k.id, k.nom, k.facturation, k.tarifs, k.finLe, k.finPar, o.gerant IS k.prestataire AS gere, o.verifieLe IS NOT NULL AS verifie FROM clients k JOIN organisations o ON o.id=k.organisation WHERE k.prestataire=? ORDER BY k.nom COLLATE NOCASE', org)
+    .map(({ facturation, tarifs, finLe, finPar, ...k }) => ({ ...k, ...(finLe ? { fin: finLe, finParMoi: finPar === 'loueur' } : {}), ...(d.commandes || d.finances ? { facturation: JSON.parse(facturation) } : {}), ...(d.prix ? { tarifs: JSON.parse(tarifs) } : {}) }));
   if (d.commandes) r.sms = db.tous('SELECT s.id, s.texte, s.vers, s.statut, s.cree, c.ref FROM sms s JOIN commandes c ON c.id=s.commande WHERE s.prestataire=? ORDER BY s.id DESC LIMIT 50', org);
   if (d.commandes) {
     r.confreres = db.tous('SELECT o.id, o.nom FROM confreres k JOIN organisations o ON o.id=k.confrere WHERE k.loueur=? ORDER BY o.nom COLLATE NOCASE', org);
@@ -128,6 +142,7 @@ function vueLoueur(db, u, d, t) {
       JOIN confreres k ON k.loueur=c.prestataire AND k.confrere=?1 JOIN organisations o ON o.id=c.prestataire WHERE b.statut='ouvert' AND (b.pour IS NULL OR b.pour=?1) AND coalesce(c.fileMax, c.jour)>=?2 ORDER BY c.jour, c.creneau`, org, m.jourDe(t))
       .map(({ prix, taux, tonnes, prixSup, ...b }) => ({ ...b, ...(d.prix ? { prix, taux, tonnes, prixSup, commission: m.commission(prix, taux) } : {}) }));
   }
+  if (d.commandes) r.signalees = signaleesAilleurs(db, org, t);
   if (d.bascule >= 2) r.basculeBranchee = !!db.un('SELECT 1 FROM bascules WHERE prestataire=?', org);
   if (d.camions >= 2 || d.bascule >= 2 || d.matiere >= 2) r.exutoires = exutoiresDe(db, org);
   if (d.bascule >= 3) r.traitements = TRAITEMENTS;
@@ -162,7 +177,7 @@ function etatPlateforme(db, u, t) {
   const limite = t - 30 * 864e5, prestataires = db.tous("SELECT o.id, o.nom, o.suspendu, o.cree FROM organisations o JOIN roles r ON r.organisation=o.id AND r.role='loueur' ORDER BY o.nom COLLATE NOCASE").map(p => ({
     ...p, ...db.un(`SELECT count(*) AS commandes, coalesce(sum(statut IN ('attente','proposee')),0) AS aTraiter, coalesce(sum(statut IN ('posee','pleine')),0) AS surChantier,
       coalesce(sum(statut='terminee'),0) AS terminees, min(CASE WHEN statut='attente' THEN cree END) AS plusVieille,
-      coalesce(sum(CASE WHEN statut='terminee' AND peseLe>=? THEN prix+location+surpoids+tri+prixPrioEnl END),0) AS ht30 FROM commandes WHERE prestataire=?`, limite, p.id),
+      coalesce(sum(CASE WHEN statut='terminee' AND peseLe>=? THEN prix+location+surpoids+tri+prixPrioEnl+prixVide END),0) AS ht30 FROM commandes WHERE prestataire=?`, limite, p.id),
     bennes: db.un("SELECT count(*) AS n FROM bennes WHERE prestataire=? AND etat<>'retiree'", p.id).n, documents: dossier(db, p.id, t),
   }));
   const faites = db.tous("SELECT b.prix, b.taux FROM besoins b JOIN commandes c ON c.id=b.commande WHERE b.statut='pris' AND c.statut='terminee' AND c.peseLe>=?", limite);
@@ -181,7 +196,7 @@ export function calendrier(db, u, { vol, sol, loueur, commande }, t = Date.now()
   if (u.role !== 'chantier' && !d.commandes && d.camions < 2) throw new Refus('Tu n’as pas le droit de voir ce planning.', 403);
   // Pour une commande déjà passée, ce sont les camions de celui qui fait le travail qui comptent.
   const c = commande && commandeVue(db, u, d, commande);
-  if (!c && u.role === 'chantier' && !db.un('SELECT 1 FROM clients WHERE organisation=? AND prestataire=?', u.organisation, loueur)) throw new Refus('Choisis le loueur.', 404);
+  if (!c && u.role === 'chantier' && !db.un('SELECT 1 FROM clients WHERE organisation=? AND prestataire=? AND finLe IS NULL', u.organisation, loueur)) throw new Refus('Choisis le loueur.', 404);
   const p = planning(db, c ? executant(c) : u.role === 'chantier' ? loueur : u.organisation);
   return m.joursReservables(t).map(jour => {
     const creneaux = m.CRENEAUX.map((_, i) => i).filter(creneau => !m.empechement(p, { jour, creneau, prio: false, sol }, t));

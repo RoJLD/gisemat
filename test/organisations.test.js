@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ouvreBase } from '../src/base.js';
-import { lance, demande, MDP } from './outils.js';
+import { lance, demande, MDP, siretTest } from './outils.js';
 
 let A;
 before(async () => { A = await lance(); });
@@ -102,7 +102,7 @@ test('un client créé en double chez deux loueurs redevient une seule organisat
   const un = await loueur('Loueur Un'), deux = await loueur('Loueur Deux');
   const { id: f1 } = await un.agit('ajouterClient', { nom: 'BTP Exemple' }), { id: f2 } = await deux.agit('ajouterClient', { nom: 'BTP Exemple' });
   const siege = await A.invite(un, ['siege'], f1), double = await A.invite(deux, ['chef'], f2);
-  await double.agit('commander', demande()); await reprise(siege);
+  await double.agit('commander', demande()); await reprise(siege); await deux.agit('modifierClient', { id: f2, facturation: { siret: siretTest((await siege.etat()).identite.siren) } });
   const email = (await deux.etat()).equipe.find(p => p.client).email, { codeLoueur } = await siege.agit('creerCode');
   assert.match((await deux.agit('relierClient', { code: codeLoueur })).erreur, /déjà un client/);
   assert.equal((await deux.agit('relierClient', { code: codeLoueur, client: f2 })).id, f2);
@@ -164,7 +164,7 @@ test('une base d’avant les organisations passe à la nouvelle sans rien perdre
     assert.throws(() => v2.fait("UPDATE documents SET prestataire='rien'"), /FOREIGN KEY/);
     assert.equal(v2.un('SELECT organisation FROM tickets').organisation, 'c1'); assert.equal(v2.un("SELECT profils FROM utilisateurs WHERE id='u2'").profils, '["chef"]');
     // Les liens entre tables suivent les nouvelles tables, et sont de nouveau vérifiés.
-    assert.throws(() => v2.fait("INSERT INTO sessions VALUES ('x','personne',1)"), /FOREIGN KEY/);
+    assert.throws(() => v2.fait("INSERT INTO sessions (hash, utilisateur, expire) VALUES ('x','personne',1)"), /FOREIGN KEY/);
     assert.throws(() => v2.fait("UPDATE commandes SET client='rien'"), /FOREIGN KEY/);
     assert.throws(() => v2.fait("UPDATE utilisateurs SET role='recyclerie' WHERE id='u1'"), /FOREIGN KEY/);
     v2.ferme();
