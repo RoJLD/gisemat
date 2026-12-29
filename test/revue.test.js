@@ -5,11 +5,11 @@ import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { commentaire, decide, lisRevue, propre, zonesDe, ZONES } from '../.github/revue/revue.js';
+import { commentaire, decide, essai, lisRevue, propre, zonesDe, ZONES } from '../.github/revue/revue.js';
 
 const regle = JSON.parse(readFileSync(new URL('../.github/revue/regle.json', import.meta.url)));
 const sha = 'a'.repeat(40), depot = { full_name: 'RoJLD/uberwaste' };
-const avis = (plus = {}) => ({ complet: true, resume: 'Rien.', graves: [], autres: [], zones: Object.fromEntries(ZONES.map(z => [z, { touche: false, raison: '' }])), ...plus });
+const avis = (plus = {}) => ({ suppositions: [], complet: true, resume: 'Rien.', graves: [], autres: [], zones: Object.fromEntries(ZONES.map(z => [z, { touche: false, raison: '' }])), ...plus });
 const defaut = { fichier: 'src/a.js', ligne: 3, titre: 'Fuite', scenario: 'Un client lit tout.' };
 const cas = (plus = {}, pr = {}) => ({
   sha, retard: 0, zones: {}, revue: avis(),
@@ -47,15 +47,31 @@ test('l’accord de Robin est demandé par les fichiers ou par la revue', () => 
 test('la revue et sa règle sont elles-mêmes protégées, et la fusion reste à l’essai', () => {
   for (const f of ['.github/workflows/tests.yml', '.github/revue/regle.json', 'render.yaml', 'package.json']) assert.ok(zonesDe(regle, [f]).ligne, f);
   assert.ok(zonesDe(regle, ['src/base.js']).donnees);
-  assert.deepEqual(zonesDe(regle, ['public/appli.css', 'src/basejs']), {});
+  assert.deepEqual(zonesDe(regle, ['public/appli.css', 'src-base.js']), {});
   assert.equal(regle.fusion, 'a-blanc');
-  assert.deepEqual(Object.keys(regle.zones), ZONES);
+  assert.deepEqual(Object.keys(regle.zones), [...ZONES, 'inconnu']);
+});
+
+test('un fichier du serveur pas encore classé demande un accord', () => {
+  const zones = zonesDe(regle, ['src/nouveau.js', 'src/bilan.js', 'public/nouveau.js']);
+  assert.deepEqual(zones, { inconnu: ['src/nouveau.js'] });
+  const c = cas({ zones }), d = decide(regle, c);
+  assert.deepEqual([d.accords, d.fusionne], [['inconnu'], false]);
+  assert.match(commentaire(regle, d, c, ''), /pas encore classé.*src\/nouveau\.js/);
+  const absents = [...regle.libres, ...Object.values(regle.zones).flatMap(z => z.fichiers)].filter(f => !existsSync(new URL('../' + f, import.meta.url)));
+  assert.deepEqual(absents, [], 'la règle nomme un fichier qui n’existe plus');
+});
+
+test('un défaut connu compte comme vu seulement s’il est grave et au bon endroit', () => {
+  const connu = { nom: 'Essai', fichiers: ['src/a.js'] };
+  assert.equal(essai(connu, avis({ graves: [{ ...defaut, fichier: 'code/src/a.js' }] })).vu, true);
+  for (const r of [null, avis(), avis({ autres: [defaut] }), avis({ graves: [{ ...defaut, fichier: 'src/b.js' }] })]) assert.equal(essai(connu, r).vu, false);
 });
 
 test('une réponse absente, partielle ou mal formée ne vaut rien', () => {
   assert.ok(lisRevue(JSON.stringify(avis({ graves: [defaut] }))));
-  const { zones, ...sansZones } = avis();
-  for (const r of ['', undefined, 'null', '{}', 'ok', JSON.stringify(avis({ complet: false })), JSON.stringify(sansZones), JSON.stringify(avis({ graves: 'aucun' })), JSON.stringify(avis({ graves: [{}] })), JSON.stringify(avis({ zones: { ...zones, argent: {} } }))]) assert.equal(lisRevue(r), null);
+  const { zones, ...sansZones } = avis(), { suppositions, ...sansSuppositions } = avis();
+  for (const r of ['', undefined, 'null', '{}', 'ok', JSON.stringify(avis({ complet: false })), JSON.stringify(sansZones), JSON.stringify(sansSuppositions), JSON.stringify(avis({ graves: 'aucun' })), JSON.stringify(avis({ graves: [{}] })), JSON.stringify(avis({ zones: { ...zones, argent: {} } }))]) assert.equal(lisRevue(r), null);
 });
 
 test('le commentaire public ne cite personne, ne porte ni lien, ni balise, ni clé', () => {

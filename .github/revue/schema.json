@@ -1,7 +1,8 @@
 {
   "type": "object", "additionalProperties": false,
-  "required": ["complet", "resume", "graves", "autres", "zones"],
+  "required": ["suppositions", "complet", "resume", "graves", "autres", "zones"],
   "properties": {
+    "suppositions": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["avant", "maintenant", "endroits"], "properties": { "avant": { "type": "string" }, "maintenant": { "type": "string" }, "endroits": { "type": "array", "items": { "type": "string" } } } } },
     "complet": { "type": "boolean" },
     "resume": { "type": "string" },
     "graves": { "type": "array", "items": { "$ref": "#/$defs/defaut" } },
