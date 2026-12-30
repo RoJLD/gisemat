@@ -1,4 +1,4 @@
-# UberWaste
+# Gisemat
 
 Location et suivi de bennes, de la commande au bon de pesée. MVP en cours de construction.
 
@@ -15,7 +15,7 @@ Ouvre l'adresse affichée. La démo utilise une entreprise fictive avec un compt
 
 ## Essayer sur un téléphone
 
-[Lancer la démo sur Render](https://render.com/deploy?repo=https://github.com/RoJLD/uberwaste). C'est gratuit : `render.yaml` décrit le service, et Render demande un mot de passe pour les comptes de démo. La démo s'endort après 15 minutes sans visite, se réveille en une minute environ et repart alors de zéro. N'y mets aucune vraie donnée.
+[Lancer la démo sur Render](https://render.com/deploy?repo=https://github.com/RoJLD/gisemat). C'est gratuit : `render.yaml` décrit le service, et Render demande un mot de passe pour les comptes de démo. La démo s'endort après 15 minutes sans visite, se réveille en une minute environ et repart alors de zéro. N'y mets aucune vraie donnée.
 
 Une fois en ligne, sur le téléphone :
 

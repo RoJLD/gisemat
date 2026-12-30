@@ -168,7 +168,7 @@ export function creeServeur(config) {
 }
 
 export const configEnv = (e = process.env) => ({
-  base: e.BASE || join(RACINE, 'donnees/uberwaste.db'), production: e.PRODUCTION === '1', proxy: e.PROXY === '1', enteteIp: (e.IP_ENTETE || '').toLowerCase(), codeInscription: e.CODE_INSCRIPTION || '',
+  base: e.BASE || join(RACINE, 'donnees/gisemat.db'), production: e.PRODUCTION === '1', proxy: e.PROXY === '1', enteteIp: (e.IP_ENTETE || '').toLowerCase(), codeInscription: e.CODE_INSCRIPTION || '',
   geocodage: { url: e.GEOCODAGE === '0' ? '' : GEOCODEUR },
   registres: { actif: e.REGISTRES !== '0' },
   sms: { cle: e.BREVO_CLE || '', expediteur: e.SMS_EXPEDITEUR || NOM },

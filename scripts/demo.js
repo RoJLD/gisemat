@@ -14,7 +14,7 @@ import { noteOpposition } from '../src/oppositions.js';
 
 const base = fileURLToPath(new URL('../donnees/demo.db', import.meta.url)), port = Number(process.env.PORT) || 3000, hote = process.env.HOST || '127.0.0.1';
 // Sur cet ordinateur, le mot de passe est connu de tous. En ligne, il faut en choisir un.
-const local = ['127.0.0.1', 'localhost'].includes(hote), MDP = process.env.MDP_DEMO || (local ? 'demo-uberwaste' : '');
+const local = ['127.0.0.1', 'localhost'].includes(hote), MDP = process.env.MDP_DEMO || (local ? 'demo-gisemat' : '');
 if (MDP.length < 10) { console.error('Choisis un mot de passe de démo d’au moins 10 caractères dans MDP_DEMO.'); process.exit(1); }
 for (const f of [base, base + '-wal', base + '-shm']) rmSync(f, { force: true });
 const CODE = local ? '' : randomUUID();

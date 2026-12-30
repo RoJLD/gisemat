@@ -6,7 +6,7 @@ import { siretValide } from '../src/clients.js';
 
 export const MDP = 'mot-de-passe-test';
 export async function lance(config = {}) {
-  const s = creeServeur({ base: ':memory:', production: false, proxy: true, coutMdp: 1024, codeInscription: '', sms: { cle: '', expediteur: 'UberWaste' }, ...config });
+  const s = creeServeur({ base: ':memory:', production: false, proxy: true, coutMdp: 1024, codeInscription: '', sms: { cle: '', expediteur: 'Gisemat' }, ...config });
   await new Promise(o => s.serveur.listen(0, '127.0.0.1', o));
   const url = 'http://127.0.0.1:' + s.serveur.address().port;
   let ips = 0;
