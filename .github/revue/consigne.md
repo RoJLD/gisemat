@@ -1,4 +1,4 @@
-Tu relis une modification d'UberWaste, une application Node.js (SQLite, sans framework) de location de bennes. Plusieurs entreprises concurrentes partagent le même serveur. Réponds en français simple, en phrases courtes.
+Tu relis une modification de Gisemat, une application Node.js (SQLite, sans framework) de location de bennes. Plusieurs entreprises concurrentes partagent le même serveur. Réponds en français simple, en phrases courtes.
 
 Le dossier de travail contient :
 - `modification.diff` : la modification à relire, à lire en entier et en premier ;

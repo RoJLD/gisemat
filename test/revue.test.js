@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { commentaire, decide, essai, lisRevue, propre, zonesDe, ZONES } from '../.github/revue/revue.js';
 
 const regle = JSON.parse(readFileSync(new URL('../.github/revue/regle.json', import.meta.url)));
-const sha = 'a'.repeat(40), depot = { full_name: 'RoJLD/uberwaste' };
+const sha = 'a'.repeat(40), depot = { full_name: 'RoJLD/gisemat' };
 const avis = (plus = {}) => ({ suppositions: [], complet: true, resume: 'Rien.', graves: [], autres: [], zones: Object.fromEntries(ZONES.map(z => [z, { touche: false, raison: '' }])), ...plus });
 const defaut = { fichier: 'src/a.js', ligne: 3, titre: 'Fuite', scenario: 'Un client lit tout.' };
 const cas = (plus = {}, pr = {}) => ({
@@ -25,7 +25,7 @@ test('chaque condition manquante suffit à empêcher la fusion', () => {
   const t = cas().tests;
   for (const c of [
     cas({}, { state: 'closed' }), cas({}, { draft: true }), cas({}, { user: { login: 'inconnu' } }),
-    cas({}, { head: { sha: 'b'.repeat(40), repo: depot } }), cas({}, { head: { sha, repo: { full_name: 'autre/uberwaste' } } }), cas({}, { head: { sha, repo: null } }),
+    cas({}, { head: { sha: 'b'.repeat(40), repo: depot } }), cas({}, { head: { sha, repo: { full_name: 'autre/gisemat' } } }), cas({}, { head: { sha, repo: null } }),
     cas({}, { base: { ref: 'claude/autre', repo: depot } }), cas({ retard: 1 }), cas({ retard: undefined }),
     cas({ tests: t.slice(1) }), cas({ tests: [...t, { ...t[0], id: 9, conclusion: 'failure' }] }), cas({ tests: [t[0], { ...t[1], conclusion: null }] }),
     cas({ revue: null }), cas({ revue: avis({ graves: [defaut] }) }),

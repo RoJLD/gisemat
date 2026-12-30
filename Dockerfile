@@ -9,7 +9,7 @@ COPY marque marque
 COPY scripts scripts
 RUN mkdir /donnees && chown node /donnees
 USER node
-ENV HOST=0.0.0.0 PORT=3000 BASE=/donnees/uberwaste.db PRODUCTION=1
+ENV HOST=0.0.0.0 PORT=3000 BASE=/donnees/gisemat.db PRODUCTION=1
 VOLUME /donnees
 EXPOSE 3000
 CMD ["node", "src/serveur.js"]

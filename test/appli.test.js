@@ -262,7 +262,7 @@ test('SMS : envoi, nouvel essai après une panne, arrêt sur un refus', async ()
   await patron.agit('commander', demande({ client, source: 'Téléphone' }));
   const remet = () => B.db.fait("UPDATE sms SET statut='attente', prochain=0"), lit = () => B.db.un('SELECT * FROM sms');
   assert.equal(lit().statut, 'simule');
-  const essai = async rep => { remet(); let envoi; await facteur(B.db, { cle: 'k', expediteur: 'UberWaste', requete: async (u, o) => { envoi = JSON.parse(o.body); return rep(); } })(); return envoi; };
+  const essai = async rep => { remet(); let envoi; await facteur(B.db, { cle: 'k', expediteur: 'Gisemat', requete: async (u, o) => { envoi = JSON.parse(o.body); return rep(); } })(); return envoi; };
   assert.equal((await essai(() => new Response('{}', { status: 201 }))).recipient, '33612345678'); assert.equal(lit().statut, 'envoye');
   await essai(() => new Response('', { status: 503 })); assert.equal(lit().statut, 'attente'); assert.ok(lit().prochain > Date.now());
   await essai(() => new Response('solde', { status: 402 })); assert.equal(lit().statut, 'echec');
